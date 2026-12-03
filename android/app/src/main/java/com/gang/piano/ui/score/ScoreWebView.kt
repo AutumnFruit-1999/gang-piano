@@ -28,7 +28,6 @@ fun ScoreWebView(
     fingeringVisible: Boolean,
     dark: Boolean,
     zoom: Float,
-    topPaddingDp: Int = 6,
     onReady: (Int) -> Unit,
     onError: (String) -> Unit,
     modifier: Modifier = Modifier
@@ -47,6 +46,13 @@ fun ScoreWebView(
             settings.javaScriptEnabled = true
             settings.allowFileAccess = true
             settings.domStorageEnabled = true
+            // 关掉 WebView 自身缩放：视觉视口一旦和布局视口不一致，
+            // getBoundingClientRect 报的位置和实际绘制位置会差几十像素。
+            // 谱面缩放交给 OSMD 的 zoom，不靠 pinch。
+            settings.setSupportZoom(false)
+            settings.builtInZoomControls = false
+            settings.displayZoomControls = false
+            settings.textZoom = 100
             isVerticalScrollBarEnabled = false
             setBackgroundColor(android.graphics.Color.TRANSPARENT)
             webViewClient = object : WebViewClient() {
@@ -60,11 +66,7 @@ fun ScoreWebView(
     DisposableEffect(webView) {
         webView.addJavascriptInterface(
             AndroidBridge(
-                onReady = { count ->
-                    // OSMD 渲染完会带着视口跑偏，这里把原生滚动条拉回顶部
-                    webView.post { webView.scrollTo(0, 0) }
-                    readyRef.value(count)
-                },
+                onReady = { count -> readyRef.value(count) },
                 onError = { errorRef.value(it) }
             ),
             "AndroidBridge"
@@ -75,14 +77,14 @@ fun ScoreWebView(
 
     AndroidView(factory = { webView }, modifier = modifier)
 
-    LaunchedEffect(pageReady, topPaddingDp) {
-        if (!pageReady) return@LaunchedEffect
-        webView.evaluateJavascript("setTopPad($topPaddingDp)", null)
-    }
-
     LaunchedEffect(pageReady, xml) {
         if (!pageReady) return@LaunchedEffect
-        val options = JSONObject().put("fingering", fingeringVisible).toString()
+        // zoom 一起带进去：否则 loadScoreXml 会先按默认缩放排一版，
+        // 紧接着 setZoom 又排一版，白白多渲染一次
+        val options = JSONObject()
+            .put("fingering", fingeringVisible)
+            .put("zoom", zoom.toDouble())
+            .toString()
         webView.evaluateJavascript(
             "loadScoreXml(${JSONObject.quote(xml)}, ${JSONObject.quote(options)})",
             null

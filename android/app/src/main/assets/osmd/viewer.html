@@ -2,7 +2,8 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0">
+<!-- 锁死缩放：视觉视口一旦和布局视口不一致，量出来的坐标和实际绘制会差几十像素 -->
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0, user-scalable=no">
 <title>谱面</title>
 <style>
   html, body {
@@ -11,43 +12,51 @@
     transition: background-color .18s ease;
   }
   body.dark { background: #14161A; }
-  #wrap { padding: 6px 10px 72px 10px; }
+
+  /* 谱面四周留白，纯设计间距 */
+  #wrap { padding: 8px 10px 72px 10px; position: relative; }
+
   #status {
     position: fixed; left: 0; right: 0; top: 0; padding: 8px 12px;
     font: 13px/1.4 -apple-system, "PingFang SC", sans-serif;
     background: #FFF3CD; color: #6B5200; display: none; z-index: 9;
   }
-  /* OSMD 光标是绝对定位的 DOM 元素（id=cursorImg-N），默认亮绿；
-     用滤镜把它转成右手蓝并压淡，当"当前小节高亮"用 */
-  [id^="cursorImg-"] {
-    opacity: 0.55 !important;
-    filter: hue-rotate(105deg) saturate(1.2) !important;
+
+  /* 当前小节高亮：自己画，不用 OSMD 的 cursor */
+  #seek {
+    position: absolute; display: none; z-index: 1;
+    background: rgba(59, 130, 246, .13);
+    border-left: 2px solid rgba(37, 99, 235, .55);
+    border-radius: 3px;
+    pointer-events: none;
   }
 
-  /* 当前小节高亮 */
-  g.vf-measure.current-measure path { fill: #1D6FF2 !important; }
-  g.vf-measure.current-measure rect {
-    fill: rgba(29, 111, 242, 0.12) !important;
-    stroke: rgba(29, 111, 242, 0.55) !important;
-  }
   body.dark g.vf-measure path, body.dark g.vf-measure text,
   body.dark g.vf-stavenote path, body.dark g.vf-stavenote text,
   body.dark g.vf-stem path { fill: #E8E8EA !important; stroke: #E8E8EA !important; }
-  body.dark g.vf-measure.current-measure path { fill: #6FA8FF !important; stroke: #6FA8FF !important; }
 </style>
 </head>
 <body>
 <div id="status"></div>
-<div id="wrap"><div id="score"></div></div>
+<div id="wrap"><div id="score"></div><div id="seek"></div></div>
 
 <script src="osmd.min.js"></script>
 <script>
+(function () {
+  'use strict';
+
   var osmd = null;
-  var measures = [];
-  var currentIndex = -1;
+  var currentIndex = -1;   // 高亮所在小节
+  var wantedIndex = 0;     // 外界希望停在的小节，重排后要重新应用
+  var measureNodes = [];   // 小节序号 -> 该小节在各谱表上的 g.vf-measure 节点
   var lastXml = null;
   var lastOpts = { fingering: true };
-  var zoom = 1.0;
+  var zoom = 0.9;
+  var renderToken = 0;
+  var pendingTimer = null;
+
+  function scoreEl() { return document.getElementById('score'); }
+  function seekEl() { return document.getElementById('seek'); }
 
   function setStatus(msg) {
     var el = document.getElementById('status');
@@ -56,10 +65,51 @@
     el.style.display = 'block';
   }
 
+  function bridge(name, arg) {
+    try {
+      if (window.AndroidBridge && window.AndroidBridge[name]) {
+        window.AndroidBridge[name](arg);
+      }
+    } catch (e) { /* 桥接失败不影响渲染 */ }
+  }
+
+  // ---------------------------------------------------------------- 等待布局稳定
+
+  function nextFrame() {
+    return new Promise(function (resolve) {
+      requestAnimationFrame(function () { resolve(); });
+    });
+  }
+
+  /**
+   * 连续两帧量到同一个尺寸才算"定下来了"。
+   * WebView 首帧常常先给一个偏窄的宽度，紧接着才修正；
+   * 在那之前排出来的版是错的，所以宁可等，不先排一版错的。
+   */
+  async function whenStable(measure, tries) {
+    var prev = null;
+    var same = 0;
+    var last = measure();
+    for (var i = 0; i < (tries || 10); i++) {
+      await nextFrame();
+      var now = measure();
+      if (now && prev && now.w === prev.w && now.h === prev.h && now.w > 0) {
+        same++;
+        if (same >= 2) return now;
+      } else {
+        same = 0;
+      }
+      prev = now;
+      last = now;
+    }
+    return last;
+  }
+
+  // ---------------------------------------------------------------- 小节索引
+
   function collectMeasures() {
     var svg = document.querySelector('#score svg');
     if (!svg) return [];
-    // OSMD 不同版本的输出结构不完全一样，按优先级试几种选择器
     var sels = ['g.vf-measure', 'g[id^="measure-"]', '.vf-measure', 'g.measure'];
     for (var i = 0; i < sels.length; i++) {
       var nodes = svg.querySelectorAll(sels[i]);
@@ -68,18 +118,149 @@
     return [];
   }
 
-  function render(xml, opts) {
-    lastXml = xml;
-    lastOpts = opts || { fingering: true };
-    if (window.AndroidBridge && window.AndroidBridge.onScoreLoading) {
-      window.AndroidBridge.onScoreLoading();
+  /**
+   * OSMD 按「行(谱表) → 小节」的顺序输出 g.vf-measure。
+   * 一行里 x 递增，换行时 x 会跳回左侧，据此切行；
+   * 同一系统的高低两个谱表行长度相同，据此把行并成系统。
+   *
+   * 行的纵向位置用该行各小节的「中位数」而不是最小值：每个系统第一个小节的
+   * 包围盒会把谱号、小节号都算进去，比谱表本身高一截，直接用会让高亮框冒到谱表外面。
+   */
+  function buildMeasureIndex() {
+    var nodes = collectMeasures();
+    if (!nodes.length) return [];
+
+    var rows = [];
+    var cur = null;
+    var lastLeft = -1;
+    for (var i = 0; i < nodes.length; i++) {
+      var r = nodes[i].getBoundingClientRect();
+      if (!cur || r.left <= lastLeft + 1) {
+        cur = { top: [], height: [], nodes: [], left: [], right: [] };
+        rows.push(cur);
+      }
+      cur.nodes.push(nodes[i]);
+      cur.top.push(r.top);
+      cur.height.push(r.height);
+      cur.left.push(r.left + window.scrollX);
+      cur.right.push(r.right + window.scrollX);
+      lastLeft = r.left;
     }
+
+    // 行 → 系统：连续的、小节数相同的行属于同一系统
+    var systems = [];
+    for (var k = 0; k < rows.length; k++) {
+      var lastRow = systems[systems.length - 1];
+      if (lastRow && lastRow[0].nodes.length === rows[k].nodes.length) {
+        lastRow.push(rows[k]);
+      } else {
+        systems.push([rows[k]]);
+      }
+    }
+
+    var scrollY = window.scrollY || 0;
+    var out = [];
+    for (var s = 0; s < systems.length; s++) {
+      var count = systems[s][0].nodes.length;
+      for (var m = 0; m < count; m++) {
+        var left = Infinity, right = -Infinity, top = Infinity, bottom = -Infinity;
+        for (var row = 0; row < systems[s].length; row++) {
+          var rr = systems[s][row];
+          var rowTop = median(rr.top);
+          var rowH = median(rr.height);
+          if (rr.left[m] < left) left = rr.left[m];
+          if (rr.right[m] > right) right = rr.right[m];
+          if (rowTop < top) top = rowTop;
+          if (rowTop + rowH > bottom) bottom = rowTop + rowH;
+        }
+        out.push({ left: left, right: right, top: top + scrollY, bottom: bottom + scrollY });
+      }
+    }
+    return out;
+  }
+
+  function median(list) {
+    var a = list.slice().sort(function (x, y) { return x - y; });
+    var mid = a.length >> 1;
+    return a.length % 2 ? a[mid] : (a[mid - 1] + a[mid]) / 2;
+  }
+
+  // ---------------------------------------------------------------- 高亮
+
+  function paintSeek(index) {
+    var box = seekEl();
+    var c = measureNodes[index];
+    if (!c || !box) {
+      if (box) box.style.display = 'none';
+      return null;
+    }
+
+    box.style.display = 'block';
+    box.style.left = c.left + 'px';
+    box.style.top = c.top + 'px';
+    box.style.width = Math.max(2, c.right - c.left) + 'px';
+    box.style.height = Math.max(2, c.bottom - c.top) + 'px';
+    return c;
+  }
+
+  function applyHighlight() {
+    currentIndex = wantedIndex;
+    var box = paintSeek(wantedIndex);
+    if (!box) return;
+
+    // 停在开头时不跟随，保持页面在顶部
+    if (wantedIndex === 0) {
+      scrollToTop();
+      return;
+    }
+    var scrollY = window.scrollY || 0;
+    var viewH = window.innerHeight;
+    var top = box.top - scrollY;
+    var bottom = box.bottom - scrollY;
+    if (top < 24 || bottom > viewH - 24) {
+      window.scrollTo({ top: Math.max(0, scrollY + top - 12), behavior: 'auto' });
+    }
+  }
+
+  function scrollToTop() {
+    window.scrollTo(0, 0);
+    document.documentElement.scrollTop = 0;
+    document.body.scrollTop = 0;
+  }
+
+  // ---------------------------------------------------------------- 渲染
+
+  /**
+   * 唯一的排版入口。顺序很重要：
+   *   清空容器 → 等宽度稳定 → 加载 → 渲染 → 等画布高度稳定 → 建索引 → 放高亮
+   *
+   * 全程只排一版。之前是"先排一版、发现宽度变了再排第二版"，
+   * 加上用 OSMD 自己的 cursor 做高亮（它的 show()/reset() 会把某一行谱表
+   * 重画一次，且不套用页顶留白），叠起来就是"首帧谱面偏上、顶部多一行"。
+   */
+  async function renderScore(xml, opts) {
+    lastXml = xml;
+    if (opts) lastOpts = opts;
+    var token = ++renderToken;
+
+    bridge('onScoreLoading', null);
     setStatus('正在排版…');
-    document.getElementById('score').innerHTML = '';
+
+    var el = scoreEl();
+    el.innerHTML = '';
+    measureNodes = [];
     currentIndex = -1;
+    seekEl().style.display = 'none';
+
+    await whenStable(function () {
+      return { w: el.clientWidth, h: el.clientHeight };
+    });
+    if (token !== renderToken) return;
 
     osmd = new opensheetmusicdisplay.OpenSheetMusicDisplay('score', {
-      autoResize: true,
+      // 关掉内置 autoResize：它会在我们定位之后自己再排一次，
+      // 重排统一由 renderScore / resize 负责
+      autoResize: false,
       drawTitle: false,
       drawComposer: false,
       drawPartNames: false,
@@ -89,42 +270,63 @@
       drawLyricist: false,
       followCursor: false
     });
-    osmd.Zoom = zoom;
 
-    // 光标默认是亮绿，改成右手蓝并压到半透明，当"当前小节高亮"用
     try {
-      var C = opensheetmusicdisplay.Cursor;
-      if (C && C.cursorOptions) {
-        C.cursorOptions.color = "#1D6FF2";
-        C.cursorOptions.alpha = 0.22;
-      }
-    } catch (e) {}
-
-    osmd.load(xml).then(function () {
-      osmd.render();
-      measures = collectMeasures();
-      currentIndex = -1;
-      window.scrollTo(0, 0);
-      document.documentElement.scrollTop = 0;
-      document.body.scrollTop = 0;
-      setStatus('');
-      if (window.AndroidBridge && window.AndroidBridge.onScoreReady) {
-        window.AndroidBridge.onScoreReady(measures.length);
-      }
-    }).catch(function (e) {
+      await osmd.load(xml);
+    } catch (e) {
       var msg = (e && e.message) ? e.message : String(e);
       setStatus('谱面渲染失败：' + msg);
-      if (window.AndroidBridge && window.AndroidBridge.onScoreError) {
-        window.AndroidBridge.onScoreError(msg);
-      }
+      bridge('onScoreError', msg);
+      return;
+    }
+    if (token !== renderToken) return;
+
+    // 左右留白交给 #wrap，页边距清零让谱面用满宽度；页顶留白是 OSMD 的默认值，
+    // 显式写出来，避免以后默认值变动又把首行推到画布顶上。
+    var rules = osmd.EngravingRules;
+    rules.PageTopMargin = 2;
+    rules.PageTopMarginNarrow = 2;
+    rules.PageLeftMargin = 0;
+    rules.PageRightMargin = 0;
+
+    // Zoom 必须在 render 之前再设一次：load() 会把缩放重置掉
+    osmd.Zoom = zoom;
+    osmd.render();
+
+    // 画布高度也要稳定下来，否则量到的位置还是中间态
+    await whenStable(function () {
+      var svg = el.querySelector('svg');
+      if (!svg) return null;
+      var r = svg.getBoundingClientRect();
+      return { w: Math.round(r.width), h: Math.round(r.height) };
     });
+    if (token !== renderToken) return;
+
+    // 建索引前先回顶：小节的坐标按文档坐标存，滚动偏移必须是 0
+    scrollToTop();
+    measureNodes = buildMeasureIndex();
+    applyHighlight();
+    setStatus('');
+    bridge('onScoreReady', measureNodes.length);
   }
 
-  // Kotlin 入口：loadScoreXml(xmlJsonString, optsJson)
+  /** 缩放、指法开关、转屏都走这里；短时间内多次触发只跑最后一次 */
+  function scheduleRender(delay) {
+    if (pendingTimer) clearTimeout(pendingTimer);
+    pendingTimer = setTimeout(function () {
+      pendingTimer = null;
+      if (lastXml) renderScore(lastXml, null);
+    }, delay || 60);
+  }
+
+  // ---------------------------------------------------------------- 对外接口
+
+  // Kotlin 入口：loadScoreXml(xml, optsJson)
   window.loadScoreXml = function (xml, opts) {
     try {
       var o = opts ? (typeof opts === 'string' ? JSON.parse(opts) : opts) : { fingering: true };
-      render(xml, o);
+      if (typeof o.zoom === 'number') zoom = o.zoom;
+      renderScore(xml, o);
     } catch (e) {
       setStatus('参数错误：' + e);
     }
@@ -132,79 +334,48 @@
 
   window.applyOptions = function (opts) {
     var o = typeof opts === 'string' ? JSON.parse(opts) : opts;
-    var fingeringChanged = !!o.fingering !== !!lastOpts.fingering;
+    if (!!o.fingering === !!lastOpts.fingering) return;
     lastOpts = o;
-    if (fingeringChanged && lastXml) {
-      render(lastXml, o);
-    }
+    scheduleRender();
   };
 
   window.highlightMeasure = function (index) {
-    if (!osmd) return;
+    if (!measureNodes.length) {
+      wantedIndex = index;
+      return;
+    }
+    wantedIndex = index;
     if (index === currentIndex) return;
-
-    // 用 OSMD 光标定位当前小节：它本身就是一个覆盖该小节的元素，
-    // 位置和尺寸都由 OSMD 算好，比自己找 g 节点可靠得多
-    var cursorEl = null;
-    var keepScrollY = window.scrollY;
-    try {
-      var cursor = osmd.cursor;
-      if (cursor) {
-        if (!cursor.isVisible) cursor.show();
-        cursor.reset();
-        for (var k = 0; k < index; k++) cursor.next();
-        cursorEl = document.getElementById(cursor.cursorElementId);
-      }
-    } catch (e) {
-      // 光标不可用时不影响播放
-    }
-    // OSMD 移动光标时会异步改滚动位置，同步还原一次、下一帧再还原一次
-    if (window.scrollY !== keepScrollY) window.scrollTo(0, keepScrollY);
-    setTimeout(function () {
-      if (window.scrollY !== keepScrollY) window.scrollTo(0, keepScrollY);
-    }, 0);
-
-    currentIndex = index;
-
-    if (!cursorEl) return;
-    // 第一小节固定在顶部不动，播放到后面时才跟随
-    if (index === 0) return;
-    var rect = cursorEl.getBoundingClientRect();
-    var viewH = window.innerHeight;
-    if (rect.top < 24 || rect.bottom > viewH - 24) {
-      var targetY = window.scrollY + rect.top - 12;
-      window.scrollTo({ top: Math.max(0, targetY), behavior: 'auto' });
-    }
+    applyHighlight();
   };
 
   window.clearHighlight = function () {
-    if (currentIndex >= 0 && measures[currentIndex]) {
-      measures[currentIndex].classList.remove('current-measure');
-    }
     currentIndex = -1;
+    seekEl().style.display = 'none';
   };
 
   window.setZoom = function (z) {
+    if (Math.abs(z - zoom) < 0.001) return;
     zoom = z;
-    if (osmd) {
-      osmd.Zoom = z;
-      osmd.render();
-      measures = collectMeasures();
-      currentIndex = -1;
-    }
-  };
-
-  // 顶部留白由 Kotlin 侧按页面形态指定（阅谱页要留，跟练页要省）
-  window.setTopPad = function (px) {
-    var wrap = document.getElementById('wrap');
-    if (wrap) wrap.style.paddingTop = (px || 0) + 'px';
+    scheduleRender();
   };
 
   window.setDark = function (on) {
     document.body.classList.toggle('dark', !!on);
   };
 
-  window.getMeasureCount = function () { return measures.length; };
+  window.getMeasureCount = function () { return measureNodes.length; };
+
+  // 旋转、软键盘、分屏都会改宽度；重排后重新放高亮
+  var lastKnownWidth = 0;
+  window.addEventListener('resize', function () {
+    if (!osmd) return;
+    var w = scoreEl().clientWidth;
+    if (Math.abs(w - lastKnownWidth) < 2) return;
+    lastKnownWidth = w;
+    scheduleRender(120);
+  });
+})();
 </script>
 </body>
 </html>

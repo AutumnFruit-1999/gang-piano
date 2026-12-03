@@ -133,7 +133,6 @@ fun ScoreScreen(
                 fingeringVisible = fingeringVisible,
                 dark = dark,
                 zoom = zoom,
-                topPaddingDp = 40,
                 onReady = {
                     rendering = false
                     renderError = null
