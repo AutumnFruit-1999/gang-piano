@@ -50,7 +50,7 @@
   var wantedIndex = 0;     // 外界希望停在的小节，重排后要重新应用
   var measureNodes = [];   // 小节序号 -> 该小节在各谱表上的 g.vf-measure 节点
   var lastXml = null;
-  var lastOpts = { fingering: true };
+  var lastOpts = { fingering: true, pedal: false };
   var zoom = 0.9;
   var renderToken = 0;
   var pendingTimer = null;
@@ -288,6 +288,8 @@
     rules.PageTopMarginNarrow = 2;
     rules.PageLeftMargin = 0;
     rules.PageRightMargin = 0;
+    // 踏板记号是不是画，交给开关；切换时走 applyOptions 重排一次
+    rules.RenderPedals = !!lastOpts.pedal;
 
     // Zoom 必须在 render 之前再设一次：load() 会把缩放重置掉
     osmd.Zoom = zoom;
@@ -324,9 +326,9 @@
   // Kotlin 入口：loadScoreXml(xml, optsJson)
   window.loadScoreXml = function (xml, opts) {
     try {
-      var o = opts ? (typeof opts === 'string' ? JSON.parse(opts) : opts) : { fingering: true };
+      var o = opts ? (typeof opts === 'string' ? JSON.parse(opts) : opts) : { fingering: true, pedal: false };
       if (typeof o.zoom === 'number') zoom = o.zoom;
-      renderScore(xml, o);
+      renderScore(xml, { fingering: !!o.fingering, pedal: !!o.pedal });
     } catch (e) {
       setStatus('参数错误：' + e);
     }
@@ -334,9 +336,10 @@
 
   window.applyOptions = function (opts) {
     var o = typeof opts === 'string' ? JSON.parse(opts) : opts;
-    if (!!o.fingering === !!lastOpts.fingering) return;
-    lastOpts = o;
-    scheduleRender();
+    var fingerChanged = !!o.fingering !== !!lastOpts.fingering;
+    var pedalChanged = !!o.pedal !== !!lastOpts.pedal;
+    lastOpts = { fingering: !!o.fingering, pedal: !!o.pedal };
+    if (fingerChanged || pedalChanged) scheduleRender();
   };
 
   window.highlightMeasure = function (index) {

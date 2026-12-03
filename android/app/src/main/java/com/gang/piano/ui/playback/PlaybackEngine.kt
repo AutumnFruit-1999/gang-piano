@@ -77,6 +77,10 @@ class PlaybackEngine(
 
     var countInEnabled by mutableStateOf(false)
 
+    /** 本次进入页面后真正播放过的时长（真实时钟，不随变速缩放）。 */
+    var practicedMs by mutableLongStateOf(0L)
+        private set
+
     private var tickJob: Job? = null
     private var lastTickNano = 0L
     private var lastBeatIndex = -1
@@ -220,6 +224,7 @@ class PlaybackEngine(
                 val now = System.nanoTime()
                 val elapsedMs = (now - lastTickNano) / 1_000_000.0
                 lastTickNano = now
+                practicedMs += elapsedMs.toLong()
 
                 var next = playheadMs + (elapsedMs * speed).toLong()
                 val loopEnd = loopEndMs

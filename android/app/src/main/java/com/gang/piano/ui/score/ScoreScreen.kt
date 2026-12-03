@@ -86,7 +86,13 @@ fun ScoreScreen(
 
     var dark by remember { mutableStateOf(false) }
     var zoom by remember { mutableFloatStateOf(0.9f) }
-    var fingeringVisible by remember { mutableStateOf(score.hasFingering) }
+    val saved = remember(score.id) { vm.practiceStateOf(score.id) }
+    var fingeringVisible by remember {
+        mutableStateOf(if (saved.hasRecord) saved.fingering else score.hasFingering)
+    }
+    var pedalVisible by remember {
+        mutableStateOf(if (saved.hasRecord) saved.pedal else score.hasPedal)
+    }
     var rendering by remember { mutableStateOf(true) }
     var renderError by remember { mutableStateOf<String?>(null) }
 
@@ -131,6 +137,7 @@ fun ScoreScreen(
                 xml = vm.scoreXmlOf(score),
                 currentMeasure = engine.currentMeasureIndex,
                 fingeringVisible = fingeringVisible,
+                pedalVisible = pedalVisible,
                 dark = dark,
                 zoom = zoom,
                 onReady = {
@@ -206,8 +213,20 @@ fun ScoreScreen(
 
                 FilterChip(
                     selected = fingeringVisible,
-                    onClick = { fingeringVisible = !fingeringVisible },
+                    onClick = {
+                        fingeringVisible = !fingeringVisible
+                        vm.saveViewPrefs(score.id, fingeringVisible, pedalVisible)
+                    },
                     label = { Text("指法") }
+                )
+
+                FilterChip(
+                    selected = pedalVisible,
+                    onClick = {
+                        pedalVisible = !pedalVisible
+                        vm.saveViewPrefs(score.id, fingeringVisible, pedalVisible)
+                    },
+                    label = { Text("踏板") }
                 )
 
                 TextButton(onClick = {

@@ -10,7 +10,12 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.gang.piano.data.LibraryLoadResult
 import com.gang.piano.data.PackReader
+import com.gang.piano.data.PracticeState
 import com.gang.piano.data.ScoreMeta
+import com.gang.piano.data.local.AppDatabase
+import com.gang.piano.data.local.FavoriteEntity
+import com.gang.piano.data.local.toEntity
+import com.gang.piano.data.local.toModel
 import com.gang.piano.domain.MusicXmlException
 import com.gang.piano.domain.MusicXmlParser
 import com.gang.piano.domain.ScoreTimeline
@@ -19,13 +24,19 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * 全应用共享的曲库状态。
- * 切片期只有一份内置包，加载一次就够；后续接增量更新时在这里换成可刷新的源。
+ * 全应用共享的曲库状态 + 本地记录。
+ *
+ * 曲库来自 assets 里的包；收藏、练习记录来自 Room。
+ * 内存里保留一份快照给 Compose 直接读，写操作立刻落库——切片期数据量很小，
+ * 不需要为它引入 Flow 的响应式链路。
  */
 class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     private val reader = PackReader(app.assets)
     private val parser = MusicXmlParser()
+
+    private val favoriteDao = AppDatabase.get(app).favorites()
+    private val practiceDao = AppDatabase.get(app).practiceStates()
 
     var library by mutableStateOf<LibraryLoadResult?>(null)
         private set
@@ -36,15 +47,24 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var error by mutableStateOf<String?>(null)
         private set
 
-    /** 收藏先放内存里，Room 接上来之前够用。 */
+    /** 本地记录是否已从库里读完，列表页据此决定要不要显示"最近练习"数量。 */
+    var localLoaded by mutableStateOf(false)
+        private set
+
     val favorites = mutableStateListOf<String>()
+
+    /** 曲目 id → 练习记录。读的时候用 practiceStateOf()，缺省给默认值。 */
+    private val practiceStates = mutableStateMapOf<String, PracticeState>()
 
     private val timelines = mutableMapOf<String, ScoreTimeline>()
     private val parseErrors = mutableMapOf<String, String>()
 
     init {
+        loadLocal()
         reload()
     }
+
+    // ---------------------------------------------------------------- 曲库
 
     fun reload() {
         loading = true
@@ -81,23 +101,94 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun coverUriOf(score: ScoreMeta): String? = reader.coverUri(score)
 
+    fun scoreById(id: String): ScoreMeta? = library?.catalog?.scores?.firstOrNull { it.id == id }
+
+    // ---------------------------------------------------------------- 本地记录
+
+    private fun loadLocal() {
+        viewModelScope.launch {
+            val favs = withContext(Dispatchers.IO) { favoriteDao.all() }
+            val states = withContext(Dispatchers.IO) { practiceDao.all() }
+            favorites.clear()
+            favorites.addAll(favs)
+            for (entity in states) {
+                practiceStates[entity.scoreId] = entity.toModel()
+            }
+            localLoaded = true
+        }
+    }
+
     fun isFavorite(id: String) = favorites.contains(id)
 
     fun toggleFavorite(id: String) {
-        if (favorites.contains(id)) favorites.remove(id) else favorites.add(id)
+        val adding = !favorites.contains(id)
+        if (adding) favorites.add(id) else favorites.remove(id)
+        viewModelScope.launch(Dispatchers.IO) {
+            if (adding) {
+                favoriteDao.add(FavoriteEntity(id, System.currentTimeMillis()))
+            } else {
+                favoriteDao.remove(id)
+            }
+        }
     }
 
-    // 练习预设：切片期放内存，接 Room 后换成持久化
-    private val presets = mutableStateMapOf<String, PracticePreset>()
+    fun practiceStateOf(id: String): PracticeState = practiceStates[id] ?: PracticeState()
 
-    fun presetOf(scoreId: String): PracticePreset =
-        presets[scoreId] ?: PracticePreset()
+    private fun persist(id: String, state: PracticeState) {
+        practiceStates[id] = state
+        viewModelScope.launch(Dispatchers.IO) { practiceDao.upsert(state.toEntity(id)) }
+    }
 
+    /** 退出跟练页时调用：内容和"最近练习时间"一起落库。 */
+    fun savePracticeState(id: String, state: PracticeState) {
+        persist(id, state.copy(updatedAt = System.currentTimeMillis()))
+    }
+
+    /** 练过的曲目，按最近一次练习倒序。列表页"最近练习"和排序都用它。 */
+    fun recentScoreIds(): List<String> = practiceStates.entries
+        .filter { it.value.hasPracticed }
+        .sortedByDescending { it.value.updatedAt }
+        .map { it.key }
+
+    fun practicedCount(): Int = practiceStates.count { it.value.hasPracticed }
+
+    // ---------------------------------------------------------------- 练习预设
+
+    fun presetOf(scoreId: String): PracticePreset {
+        val state = practiceStateOf(scoreId)
+        return PracticePreset(
+            audioSourceKey = state.audioSourceKey,
+            handKey = state.handKey,
+            speed = state.speed
+        )
+    }
+
+    /** 详情页改预设只存设置，不动"最近练习时间"。 */
     fun savePreset(scoreId: String, preset: PracticePreset) {
-        presets[scoreId] = preset
+        persist(
+            scoreId,
+            practiceStateOf(scoreId).copy(
+                audioSourceKey = preset.audioSourceKey,
+                handKey = preset.handKey,
+                speed = preset.speed
+            )
+        )
     }
 
-    fun scoreById(id: String): ScoreMeta? = library?.catalog?.scores?.firstOrNull { it.id == id }
+    /**
+     * 五线谱页的"指法/踏板"开关。两者共用同一份练习状态，
+     * 这样在一页关掉踏板，另一页进来也还是关着的。
+     */
+    fun saveViewPrefs(scoreId: String, fingering: Boolean, pedal: Boolean) {
+        persist(
+            scoreId,
+            practiceStateOf(scoreId).copy(
+                fingering = fingering,
+                pedal = pedal,
+                updatedAt = System.currentTimeMillis()
+            )
+        )
+    }
 }
 
 /** 曲目详情页选好的练习参数，进跟练页时作为初始值。 */

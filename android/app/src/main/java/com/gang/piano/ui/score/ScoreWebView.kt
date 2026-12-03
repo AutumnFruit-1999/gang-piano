@@ -26,6 +26,7 @@ fun ScoreWebView(
     xml: String,
     currentMeasure: Int,
     fingeringVisible: Boolean,
+    pedalVisible: Boolean,
     dark: Boolean,
     zoom: Float,
     onReady: (Int) -> Unit,
@@ -83,6 +84,7 @@ fun ScoreWebView(
         // 紧接着 setZoom 又排一版，白白多渲染一次
         val options = JSONObject()
             .put("fingering", fingeringVisible)
+            .put("pedal", pedalVisible)
             .put("zoom", zoom.toDouble())
             .toString()
         webView.evaluateJavascript(
@@ -94,6 +96,16 @@ fun ScoreWebView(
     LaunchedEffect(pageReady, currentMeasure) {
         if (!pageReady) return@LaunchedEffect
         webView.evaluateJavascript("highlightMeasure($currentMeasure)", null)
+    }
+
+    // 指纹/踏板这类显示开关只重排，不重新加载谱面
+    LaunchedEffect(pageReady, fingeringVisible, pedalVisible) {
+        if (!pageReady) return@LaunchedEffect
+        val options = JSONObject()
+            .put("fingering", fingeringVisible)
+            .put("pedal", pedalVisible)
+            .toString()
+        webView.evaluateJavascript("applyOptions(${JSONObject.quote(options)})", null)
     }
 
     LaunchedEffect(pageReady, dark) {

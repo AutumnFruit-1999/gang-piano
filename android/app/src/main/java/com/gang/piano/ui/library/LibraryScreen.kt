@@ -69,7 +69,7 @@ private enum class Entry(val label: String) {
 }
 
 private enum class Sort(val label: String) {
-    DEFAULT("默认"), TITLE("曲名"), DIFFICULTY("难度"), RECENT("最近添加")
+    DEFAULT("默认"), TITLE("曲名"), DIFFICULTY("难度"), RECENT("最近添加"), PRACTICE("最近练习")
 }
 
 private val DIFFICULTIES = listOf(
@@ -92,11 +92,15 @@ fun LibraryScreen(
     var listMode by remember { mutableStateOf(false) }
 
     val all = library.catalog.scores
-    val filtered = remember(query, entry, difficulties, sort, vm.favorites.toList().size) {
+    // 最近练过的曲目 id，按时间倒序；读取它会订阅练习记录的变化
+    val recentIds = vm.recentScoreIds()
+    val filtered = remember(query, entry, difficulties, sort, vm.favorites.toList().size, recentIds) {
         var list = all
         if (entry == Entry.FAVORITES) list = list.filter { vm.isFavorite(it.id) }
         if (entry == Entry.IMPORTED) list = emptyList()
-        if (entry == Entry.RECENT) list = emptyList()
+        if (entry == Entry.RECENT) {
+            list = recentIds.mapNotNull { id -> list.firstOrNull { it.id == id } }
+        }
         if (difficulties.isNotEmpty()) list = list.filter { it.difficulty in difficulties }
         if (query.isNotBlank()) {
             val q = query.trim()
@@ -107,6 +111,9 @@ fun LibraryScreen(
         when (sort) {
             Sort.TITLE -> list.sortedBy { it.title }
             Sort.DIFFICULTY -> list.sortedBy { DIFFICULTIES.indexOfFirst { d -> d.first == it.difficulty } }
+            Sort.PRACTICE -> list.sortedBy { score ->
+                recentIds.indexOf(score.id).let { if (it < 0) Int.MAX_VALUE else it }
+            }
             else -> list
         }
     }
@@ -136,6 +143,7 @@ fun LibraryScreen(
                             difficulties = if (d in difficulties) difficulties - d else difficulties + d
                         },
                         favoriteCount = vm.favorites.size,
+                        practicedCount = vm.practicedCount(),
                         modifier = Modifier.width(248.dp)
                     )
                 }
@@ -159,10 +167,12 @@ fun LibraryScreen(
                             modifier = Modifier.fillMaxSize()
                         ) {
                             items(filtered, key = { it.id }) { score ->
+                                val state = vm.practiceStateOf(score.id)
                                 ScoreCard(
                                     score = score,
                                     favorite = vm.isFavorite(score.id),
                                     coverUri = vm.coverUriOf(score),
+                                    progress = if (state.hasPracticed) state.lastMeasure + 1 else null,
                                     listMode = listMode,
                                     onClick = { onOpenScore(score) },
                                     onLongClick = { vm.toggleFavorite(score.id) }
@@ -260,6 +270,7 @@ private fun Sidebar(
     difficulties: Set<String>,
     onToggleDifficulty: (String) -> Unit,
     favoriteCount: Int,
+    practicedCount: Int,
     modifier: Modifier = Modifier
 ) {
     Column(
@@ -280,6 +291,7 @@ private fun Sidebar(
             val count = when (e) {
                 Entry.ALL -> library.catalog.scores.size
                 Entry.FAVORITES -> favoriteCount
+                Entry.RECENT -> practicedCount
                 else -> 0
             }
             val selected = entry == e
@@ -352,6 +364,7 @@ private fun ScoreCard(
     score: ScoreMeta,
     favorite: Boolean,
     coverUri: String?,
+    progress: Int?,
     listMode: Boolean,
     onClick: () -> Unit,
     onLongClick: () -> Unit
@@ -379,7 +392,7 @@ private fun ScoreCard(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Spacer(Modifier.height(6.dp))
-                    MetaRow(score)
+                    MetaRow(score, progress)
                 }
                 FavoriteMark(favorite)
             }
@@ -409,7 +422,7 @@ private fun ScoreCard(
                         overflow = TextOverflow.Ellipsis
                     )
                     Spacer(Modifier.height(10.dp))
-                    MetaRow(score)
+                    MetaRow(score, progress)
                 }
             }
         }
@@ -417,15 +430,29 @@ private fun ScoreCard(
 }
 
 @Composable
-private fun MetaRow(score: ScoreMeta) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Badge(score.difficultyLabel, MaterialTheme.colorScheme.primary)
-        Spacer(Modifier.width(8.dp))
-        Text(
-            "${score.bpm} BPM · ${formatDuration(score.durationSec)}",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
+private fun MetaRow(score: ScoreMeta, progress: Int?) {
+    Column {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Badge(score.difficultyLabel, MaterialTheme.colorScheme.primary)
+            Spacer(Modifier.width(8.dp))
+            Text(
+                "${score.bpm} BPM · ${formatDuration(score.durationSec)}",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        if (progress != null) {
+            Spacer(Modifier.height(6.dp))
+            Text(
+                "上次练到第 $progress 小节",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.primary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
     }
 }
 

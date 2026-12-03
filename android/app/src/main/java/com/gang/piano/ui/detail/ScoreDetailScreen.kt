@@ -312,6 +312,26 @@ private fun ActionPane(
             }
         }
 
+        val record = vm.practiceStateOf(score.id)
+        Spacer(Modifier.height(26.dp))
+        Text("最近练习", style = MaterialTheme.typography.titleMedium)
+        Spacer(Modifier.height(10.dp))
+        if (record.hasPracticed) {
+            val total = vm.timelineOf(score.id)?.measures?.size ?: 0
+            val where = if (total > 0) "第 ${record.lastMeasure + 1} / $total 小节" else "第 ${record.lastMeasure + 1} 小节"
+            Text(
+                "上次停在$where · 累计 ${formatSpan(record.practicedMs)}",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        } else {
+            Text(
+                "还没练过，点上面的入口开始",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+
         Spacer(Modifier.height(26.dp))
         Text("本次练习预设", style = MaterialTheme.typography.titleMedium)
         Spacer(Modifier.height(10.dp))
@@ -352,12 +372,6 @@ private fun ActionPane(
             steps = 4
         )
 
-        Spacer(Modifier.height(20.dp))
-        Text(
-            "最近练习：暂无记录（Room 接入后显示上次小节与累计时长）",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
     }
 }
 
@@ -458,4 +472,13 @@ private fun Badge(text: String, color: Color) {
             modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
         )
     }
+}
+
+/** 累计练习时长按人话显示：不到 1 分钟给秒，超过给"x 分 y 秒"。 */
+private fun formatSpan(ms: Long): String {
+    val totalSec = (ms / 1000).toInt()
+    if (totalSec < 60) return "${totalSec} 秒"
+    val min = totalSec / 60
+    val sec = totalSec % 60
+    return if (sec == 0) "$min 分钟" else "$min 分 $sec 秒"
 }

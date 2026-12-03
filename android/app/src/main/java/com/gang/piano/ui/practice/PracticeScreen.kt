@@ -41,6 +41,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.gang.piano.data.PracticeState
 import com.gang.piano.data.ScoreMeta
 import com.gang.piano.domain.Hand
 import com.gang.piano.ui.AppViewModel
@@ -71,7 +72,9 @@ fun PracticeScreen(
 
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val preset = remember(score.id) { vm.presetOf(score.id) }
+    // 进入时先取一次本地记录：设置按上次的样子恢复，进度只用于展示
+    val saved = remember(score.id) { vm.practiceStateOf(score.id) }
+    val practicedBase = saved.practicedMs
 
     val engine = remember(score.id) {
         PlaybackEngine(
@@ -82,30 +85,75 @@ fun PracticeScreen(
         )
     }
 
-    DisposableEffect(engine) {
-        onDispose { engine.release() }
+    var handMode by remember { mutableStateOf(HandMode.valueOf(saved.handKey.uppercase())) }
+    var rangeMode by remember {
+        mutableStateOf(
+            runCatching { KeyboardRange.valueOf(saved.keyboardRangeKey.uppercase()) }
+                .getOrDefault(KeyboardRange.AUTO)
+        )
     }
-
-    var handMode by remember { mutableStateOf(HandMode.valueOf(preset.handKey.uppercase())) }
-    var rangeMode by remember { mutableStateOf(KeyboardRange.AUTO) }
     var customLow by remember { mutableStateOf(timeline.lowestMidi - 2) }
     var customHigh by remember { mutableStateOf(timeline.highestMidi + 2) }
-    var fingeringVisible by remember { mutableStateOf(score.hasFingering) }
-    var pedalVisible by remember { mutableStateOf(false) }
+    var fingeringVisible by remember {
+        mutableStateOf(if (saved.hasRecord) saved.fingering else score.hasFingering)
+    }
+    var pedalVisible by remember {
+        mutableStateOf(if (saved.hasRecord) saved.pedal else score.hasPedal)
+    }
     var panelExpanded by remember { mutableStateOf(true) }
     var fullscreen by remember { mutableStateOf(false) }
-    var loopA by remember { mutableStateOf<Int?>(null) }
-    var loopB by remember { mutableStateOf<Int?>(null) }
+    var loopA by remember { mutableStateOf(saved.loopStart.takeIf { it >= 0 }) }
+    var loopB by remember { mutableStateOf(saved.loopEnd.takeIf { it >= 0 }) }
+
+    /**
+     * 保存闭包每次重组都刷新，onDispose 里读到的才是最新值——
+     * 如果直接把变量写进 DisposableEffect 的闭包，拿到的会是首次组合的旧值。
+     */
+    val saveNow = remember { mutableStateOf<() -> Unit>({}) }
+    saveNow.value = {
+        vm.savePracticeState(
+            score.id,
+            PracticeState(
+                lastMeasure = engine.currentMeasureIndex,
+                playheadMs = engine.playheadMs,
+                practicedMs = practicedBase + engine.practicedMs,
+                speed = engine.speed,
+                handKey = handMode.name.lowercase(),
+                audioSourceKey = engine.audioSource.key,
+                metronome = engine.metronomeEnabled,
+                keyboardRangeKey = rangeMode.name.lowercase(),
+                fingering = fingeringVisible,
+                pedal = pedalVisible,
+                loopStart = loopA ?: -1,
+                loopEnd = loopB ?: -1
+            )
+        )
+    }
+
+    DisposableEffect(engine) {
+        onDispose {
+            saveNow.value()
+            engine.release()
+        }
+    }
+
+    // 暂停时也落一次盘：用户可能直接清后台，不能只等 onDispose
+    var playedOnce by remember { mutableStateOf(false) }
+    LaunchedEffect(engine.playing) {
+        if (engine.playing) playedOnce = true else if (playedOnce) saveNow.value()
+    }
 
     LaunchedEffect(engine) {
-        engine.updateSpeed(preset.speed)
+        engine.updateSpeed(saved.speed)
         engine.switchAudioSource(
-            when (preset.audioSourceKey) {
+            when (saved.audioSourceKey) {
                 "accompaniment" -> AudioSource.ACCOMPANIMENT
                 "off" -> AudioSource.OFF
                 else -> AudioSource.DEMO
             }
         )
+        engine.setMetronome(saved.metronome)
+        if (saved.hasLoop) engine.setLoop(saved.loopStart, saved.loopEnd)
     }
 
     val low = when (rangeMode) {
@@ -151,6 +199,7 @@ fun PracticeScreen(
                     xml = vm.scoreXmlOf(score),
                     currentMeasure = currentMeasure,
                     fingeringVisible = fingeringVisible,
+                    pedalVisible = pedalVisible,
                     dark = false,
                     zoom = 0.86f,
                     onReady = { count ->
