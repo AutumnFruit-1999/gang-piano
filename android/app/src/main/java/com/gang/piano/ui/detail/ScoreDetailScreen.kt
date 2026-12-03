@@ -1,0 +1,461 @@
+package com.gang.piano.ui.detail
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.outlined.GridOn
+import androidx.compose.material.icons.outlined.Piano
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.media3.common.MediaItem
+import androidx.media3.common.Player
+import androidx.media3.exoplayer.ExoPlayer
+import coil.compose.AsyncImage
+import com.gang.piano.data.ScoreMeta
+import com.gang.piano.ui.AppViewModel
+import com.gang.piano.ui.PracticePreset
+import com.gang.piano.ui.formatDuration
+import com.gang.piano.ui.midiLabel
+import com.gang.piano.ui.theme.LeftHandColor
+import com.gang.piano.ui.theme.RightHandColor
+
+@Composable
+fun ScoreDetailScreen(
+    vm: AppViewModel,
+    score: ScoreMeta,
+    onBack: () -> Unit,
+    onPractice: () -> Unit,
+    onScore: () -> Unit
+) {
+    val context = LocalContext.current
+    val preview = remember { ExoPlayer.Builder(context).build() }
+    var playingKind by remember { mutableStateOf<String?>(null) }
+
+    DisposableEffect(Unit) {
+        val listener = object : Player.Listener {
+            override fun onPlaybackStateChanged(state: Int) {
+                if (state == Player.STATE_ENDED) playingKind = null
+            }
+        }
+        preview.addListener(listener)
+        onDispose {
+            preview.removeListener(listener)
+            preview.release()
+        }
+    }
+
+    var preset by remember { mutableStateOf(vm.presetOf(score.id)) }
+
+    fun playPreview(kind: String) {
+        val uri = vm.audioUriOf(score, kind)
+        if (uri == null) return
+        if (playingKind == kind) {
+            preview.pause()
+            playingKind = null
+            return
+        }
+        preview.setMediaItem(MediaItem.fromUri(uri))
+        preview.prepare()
+        preview.play()
+        playingKind = kind
+    }
+
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val wide = maxWidth > 900.dp
+
+        Column(Modifier.fillMaxSize()) {
+            // 顶部栏
+            Surface(color = MaterialTheme.colorScheme.surface, tonalElevation = 1.dp) {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
+                    }
+                    Text(
+                        score.title,
+                        style = MaterialTheme.typography.titleLarge,
+                        modifier = Modifier.weight(1f)
+                    )
+                    IconButton(onClick = { vm.toggleFavorite(score.id) }) {
+                        Icon(
+                            if (vm.isFavorite(score.id)) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
+                            contentDescription = "收藏",
+                            tint = if (vm.isFavorite(score.id)) Color(0xFFE23B3B)
+                            else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+
+            if (wide) {
+                Row(Modifier.fillMaxSize()) {
+                    InfoPane(
+                        vm = vm,
+                        score = score,
+                        modifier = Modifier
+                            .weight(0.85f)
+                            .fillMaxHeight()
+                            .verticalScroll(rememberScrollState())
+                            .padding(28.dp)
+                    )
+                    ActionPane(
+                        vm = vm,
+                        score = score,
+                        preset = preset,
+                        onPresetChange = {
+                            preset = it
+                            vm.savePreset(score.id, it)
+                        },
+                        playingKind = playingKind,
+                        onPlayPreview = { playPreview(it) },
+                        onPractice = onPractice,
+                        onScore = onScore,
+                        modifier = Modifier
+                            .weight(1.15f)
+                            .fillMaxHeight()
+                            .verticalScroll(rememberScrollState())
+                            .padding(28.dp)
+                    )
+                }
+            } else {
+                Column(
+                    Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp)
+                ) {
+                    InfoPane(vm, score, Modifier.fillMaxWidth())
+                    Spacer(Modifier.height(24.dp))
+                    ActionPane(
+                        vm = vm,
+                        score = score,
+                        preset = preset,
+                        onPresetChange = {
+                            preset = it
+                            vm.savePreset(score.id, it)
+                        },
+                        playingKind = playingKind,
+                        onPlayPreview = { playPreview(it) },
+                        onPractice = onPractice,
+                        onScore = onScore,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun InfoPane(vm: AppViewModel, score: ScoreMeta, modifier: Modifier = Modifier) {
+    Column(modifier) {
+        val cover = vm.coverUriOf(score)
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .aspectRatio(1.35f)
+                .clip(RoundedCornerShape(20.dp))
+        ) {
+            if (cover != null) {
+                AsyncImage(
+                    model = cover,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+            } else {
+                Box(
+                    Modifier.fillMaxSize().background(
+                        Brush.linearGradient(
+                            listOf(RightHandColor.copy(alpha = 0.4f), LeftHandColor.copy(alpha = 0.3f))
+                        )
+                    )
+                )
+            }
+        }
+
+        Spacer(Modifier.height(18.dp))
+        Text(score.title, style = MaterialTheme.typography.displaySmall)
+        Text(
+            buildString {
+                append(score.composer)
+                if (score.arranger != null) append(" · 编曲 ${score.arranger}")
+            },
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+
+        Spacer(Modifier.height(16.dp))
+        FlowRowItems(
+            listOf(
+                score.difficultyLabel,
+                score.keySignature,
+                score.timeSignature,
+                "${score.bpm} BPM",
+                formatDuration(score.durationSec),
+                "音域 ${midiLabel(score.pitchLow)}–${midiLabel(score.pitchHigh)}"
+            )
+        )
+
+        Spacer(Modifier.height(12.dp))
+        if (score.tags.isNotEmpty()) {
+            FlowRowItems(score.tags.map { "#$it" })
+            Spacer(Modifier.height(12.dp))
+        }
+
+        Row {
+            if (score.hasFingering) Badge("含指法", RightHandColor)
+            Spacer(Modifier.width(8.dp))
+            if (score.hasPedal) Badge("含踏板", LeftHandColor)
+        }
+
+        Spacer(Modifier.height(18.dp))
+        Text(
+            "版权：${score.copyright}",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
+
+@Composable
+private fun ActionPane(
+    vm: AppViewModel,
+    score: ScoreMeta,
+    preset: PracticePreset,
+    onPresetChange: (PracticePreset) -> Unit,
+    playingKind: String?,
+    onPlayPreview: (String) -> Unit,
+    onPractice: () -> Unit,
+    onScore: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Column(modifier) {
+        Row {
+            EntryCard(
+                title = "跟着练",
+                subtitle = "下落音符 + 88 键 + 分手",
+                icon = { Icon(Icons.Outlined.Piano, null, Modifier.size(30.dp)) },
+                tint = RightHandColor,
+                onClick = onPractice,
+                modifier = Modifier.weight(1f)
+            )
+            Spacer(Modifier.width(14.dp))
+            EntryCard(
+                title = "五线谱钢琴谱",
+                subtitle = "阅谱、缩放、播放高亮",
+                icon = { Icon(Icons.Outlined.GridOn, null, Modifier.size(30.dp)) },
+                tint = LeftHandColor,
+                onClick = onScore,
+                modifier = Modifier.weight(1f)
+            )
+        }
+
+        Spacer(Modifier.height(26.dp))
+        Text("试听", style = MaterialTheme.typography.titleMedium)
+        Spacer(Modifier.height(10.dp))
+
+        if (!score.audio.hasAny) {
+            Text(
+                "暂无音频，使用节拍器",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        } else {
+            Row {
+                PreviewButton("示范音频", "demo", playingKind, score, vm, onPlayPreview)
+                Spacer(Modifier.width(10.dp))
+                PreviewButton("伴奏", "accompaniment", playingKind, score, vm, onPlayPreview)
+                Spacer(Modifier.width(10.dp))
+                PreviewButton("节拍器", "metronome", playingKind, score, vm, onPlayPreview)
+            }
+        }
+
+        Spacer(Modifier.height(26.dp))
+        Text("本次练习预设", style = MaterialTheme.typography.titleMedium)
+        Spacer(Modifier.height(10.dp))
+
+        Text("默认播放", style = MaterialTheme.typography.bodyMedium)
+        Spacer(Modifier.height(6.dp))
+        Row {
+            listOf("demo" to "示范", "accompaniment" to "伴奏", "off" to "仅节拍器").forEach { (key, label) ->
+                FilterChip(
+                    selected = preset.audioSourceKey == key,
+                    onClick = { onPresetChange(preset.copy(audioSourceKey = key)) },
+                    label = { Text(label) },
+                    modifier = Modifier.padding(end = 8.dp)
+                )
+            }
+        }
+
+        Spacer(Modifier.height(10.dp))
+        Text("默认分手", style = MaterialTheme.typography.bodyMedium)
+        Spacer(Modifier.height(6.dp))
+        Row {
+            listOf("both" to "双手", "left" to "左手", "right" to "右手").forEach { (key, label) ->
+                FilterChip(
+                    selected = preset.handKey == key,
+                    onClick = { onPresetChange(preset.copy(handKey = key)) },
+                    label = { Text(label) },
+                    modifier = Modifier.padding(end = 8.dp)
+                )
+            }
+        }
+
+        Spacer(Modifier.height(10.dp))
+        Text("初始速度 ${"%.1f".format(preset.speed)}x", style = MaterialTheme.typography.bodyMedium)
+        Slider(
+            value = preset.speed,
+            onValueChange = { onPresetChange(preset.copy(speed = it.coerceIn(0.5f, 1.0f))) },
+            valueRange = 0.5f..1.0f,
+            steps = 4
+        )
+
+        Spacer(Modifier.height(20.dp))
+        Text(
+            "最近练习：暂无记录（Room 接入后显示上次小节与累计时长）",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
+
+@Composable
+private fun PreviewButton(
+    label: String,
+    kind: String,
+    playingKind: String?,
+    score: ScoreMeta,
+    vm: AppViewModel,
+    onPlay: (String) -> Unit
+) {
+    val available = vm.audioUriOf(score, kind) != null
+    val active = playingKind == kind
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = if (active) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+        else MaterialTheme.colorScheme.surfaceVariant,
+        modifier = Modifier
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(enabled = available) { onPlay(kind) }
+    ) {
+        Row(
+            Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                if (active) Icons.Filled.Stop else Icons.Filled.PlayArrow,
+                contentDescription = null,
+                tint = if (available) MaterialTheme.colorScheme.primary
+                else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
+            )
+            Spacer(Modifier.width(6.dp))
+            Text(
+                label,
+                style = MaterialTheme.typography.bodyLarge,
+                color = if (available) MaterialTheme.colorScheme.onSurface
+                else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
+            )
+        }
+    }
+}
+
+@Composable
+private fun EntryCard(
+    title: String,
+    subtitle: String,
+    icon: @Composable () -> Unit,
+    tint: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        shape = RoundedCornerShape(20.dp),
+        color = tint.copy(alpha = 0.10f),
+        modifier = modifier
+            .height(132.dp)
+            .clip(RoundedCornerShape(20.dp))
+            .clickable(onClick = onClick)
+    ) {
+        Column(
+            Modifier.fillMaxSize().padding(18.dp),
+            verticalArrangement = Arrangement.Center
+        ) {
+            icon()
+            Spacer(Modifier.height(10.dp))
+            Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+            Text(
+                subtitle,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+@Composable
+private fun FlowRowItems(items: List<String>) {
+    Column {
+        items.chunked(3).forEach { row ->
+            Row(Modifier.padding(bottom = 8.dp)) {
+                row.forEach {
+                    Badge(it, MaterialTheme.colorScheme.primary)
+                    Spacer(Modifier.width(8.dp))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Badge(text: String, color: Color) {
+    Surface(color = color.copy(alpha = 0.12f), shape = RoundedCornerShape(8.dp)) {
+        Text(
+            text,
+            style = MaterialTheme.typography.bodyMedium,
+            color = color,
+            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+        )
+    }
+}

@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0">
+<title>谱面</title>
+<style>
+  html, body {
+    margin: 0; padding: 0; background: #FDFBF7; color: #1B1B1F;
+    -webkit-text-size-adjust: 100%;
+    transition: background-color .18s ease;
+  }
+  body.dark { background: #14161A; }
+  #wrap { padding: 6px 10px 72px 10px; }
+  #status {
+    position: fixed; left: 0; right: 0; top: 0; padding: 8px 12px;
+    font: 13px/1.4 -apple-system, "PingFang SC", sans-serif;
+    background: #FFF3CD; color: #6B5200; display: none; z-index: 9;
+  }
+  /* OSMD 光标是绝对定位的 DOM 元素（id=cursorImg-N），默认亮绿；
+     用滤镜把它转成右手蓝并压淡，当"当前小节高亮"用 */
+  [id^="cursorImg-"] {
+    opacity: 0.55 !important;
+    filter: hue-rotate(105deg) saturate(1.2) !important;
+  }
+
+  /* 当前小节高亮 */
+  g.vf-measure.current-measure path { fill: #1D6FF2 !important; }
+  g.vf-measure.current-measure rect {
+    fill: rgba(29, 111, 242, 0.12) !important;
+    stroke: rgba(29, 111, 242, 0.55) !important;
+  }
+  body.dark g.vf-measure path, body.dark g.vf-measure text,
+  body.dark g.vf-stavenote path, body.dark g.vf-stavenote text,
+  body.dark g.vf-stem path { fill: #E8E8EA !important; stroke: #E8E8EA !important; }
+  body.dark g.vf-measure.current-measure path { fill: #6FA8FF !important; stroke: #6FA8FF !important; }
+</style>
+</head>
+<body>
+<div id="status"></div>
+<div id="wrap"><div id="score"></div></div>
+
+<script src="osmd.min.js"></script>
+<script>
+  var osmd = null;
+  var measures = [];
+  var currentIndex = -1;
+  var lastXml = null;
+  var lastOpts = { fingering: true };
+  var zoom = 1.0;
+
+  function setStatus(msg) {
+    var el = document.getElementById('status');
+    if (!msg) { el.style.display = 'none'; return; }
+    el.textContent = msg;
+    el.style.display = 'block';
+  }
+
+  function collectMeasures() {
+    var svg = document.querySelector('#score svg');
+    if (!svg) return [];
+    // OSMD 不同版本的输出结构不完全一样，按优先级试几种选择器
+    var sels = ['g.vf-measure', 'g[id^="measure-"]', '.vf-measure', 'g.measure'];
+    for (var i = 0; i < sels.length; i++) {
+      var nodes = svg.querySelectorAll(sels[i]);
+      if (nodes.length > 0) return Array.prototype.slice.call(nodes);
+    }
+    return [];
+  }
+
+  function render(xml, opts) {
+    lastXml = xml;
+    lastOpts = opts || { fingering: true };
+    if (window.AndroidBridge && window.AndroidBridge.onScoreLoading) {
+      window.AndroidBridge.onScoreLoading();
+    }
+    setStatus('正在排版…');
+    document.getElementById('score').innerHTML = '';
+    currentIndex = -1;
+
+    osmd = new opensheetmusicdisplay.OpenSheetMusicDisplay('score', {
+      autoResize: true,
+      drawTitle: false,
+      drawComposer: false,
+      drawPartNames: false,
+      drawMeasureNumbers: true,
+      drawFingerings: !!lastOpts.fingering,
+      fingeringPosition: 'below',
+      drawLyricist: false,
+      followCursor: false
+    });
+    osmd.Zoom = zoom;
+
+    // 光标默认是亮绿，改成右手蓝并压到半透明，当"当前小节高亮"用
+    try {
+      var C = opensheetmusicdisplay.Cursor;
+      if (C && C.cursorOptions) {
+        C.cursorOptions.color = "#1D6FF2";
+        C.cursorOptions.alpha = 0.22;
+      }
+    } catch (e) {}
+
+    osmd.load(xml).then(function () {
+      osmd.render();
+      measures = collectMeasures();
+      currentIndex = -1;
+      window.scrollTo(0, 0);
+      document.documentElement.scrollTop = 0;
+      document.body.scrollTop = 0;
+      setStatus('');
+      if (window.AndroidBridge && window.AndroidBridge.onScoreReady) {
+        window.AndroidBridge.onScoreReady(measures.length);
+      }
+    }).catch(function (e) {
+      var msg = (e && e.message) ? e.message : String(e);
+      setStatus('谱面渲染失败：' + msg);
+      if (window.AndroidBridge && window.AndroidBridge.onScoreError) {
+        window.AndroidBridge.onScoreError(msg);
+      }
+    });
+  }
+
+  // Kotlin 入口：loadScoreXml(xmlJsonString, optsJson)
+  window.loadScoreXml = function (xml, opts) {
+    try {
+      var o = opts ? (typeof opts === 'string' ? JSON.parse(opts) : opts) : { fingering: true };
+      render(xml, o);
+    } catch (e) {
+      setStatus('参数错误：' + e);
+    }
+  };
+
+  window.applyOptions = function (opts) {
+    var o = typeof opts === 'string' ? JSON.parse(opts) : opts;
+    var fingeringChanged = !!o.fingering !== !!lastOpts.fingering;
+    lastOpts = o;
+    if (fingeringChanged && lastXml) {
+      render(lastXml, o);
+    }
+  };
+
+  window.highlightMeasure = function (index) {
+    if (!osmd) return;
+    if (index === currentIndex) return;
+
+    // 用 OSMD 光标定位当前小节：它本身就是一个覆盖该小节的元素，
+    // 位置和尺寸都由 OSMD 算好，比自己找 g 节点可靠得多
+    var cursorEl = null;
+    var keepScrollY = window.scrollY;
+    try {
+      var cursor = osmd.cursor;
+      if (cursor) {
+        if (!cursor.isVisible) cursor.show();
+        cursor.reset();
+        for (var k = 0; k < index; k++) cursor.next();
+        cursorEl = document.getElementById(cursor.cursorElementId);
+      }
+    } catch (e) {
+      // 光标不可用时不影响播放
+    }
+    // OSMD 移动光标时会异步改滚动位置，同步还原一次、下一帧再还原一次
+    if (window.scrollY !== keepScrollY) window.scrollTo(0, keepScrollY);
+    setTimeout(function () {
+      if (window.scrollY !== keepScrollY) window.scrollTo(0, keepScrollY);
+    }, 0);
+
+    currentIndex = index;
+
+    if (!cursorEl) return;
+    // 第一小节固定在顶部不动，播放到后面时才跟随
+    if (index === 0) return;
+    var rect = cursorEl.getBoundingClientRect();
+    var viewH = window.innerHeight;
+    if (rect.top < 24 || rect.bottom > viewH - 24) {
+      var targetY = window.scrollY + rect.top - 12;
+      window.scrollTo({ top: Math.max(0, targetY), behavior: 'auto' });
+    }
+  };
+
+  window.clearHighlight = function () {
+    if (currentIndex >= 0 && measures[currentIndex]) {
+      measures[currentIndex].classList.remove('current-measure');
+    }
+    currentIndex = -1;
+  };
+
+  window.setZoom = function (z) {
+    zoom = z;
+    if (osmd) {
+      osmd.Zoom = z;
+      osmd.render();
+      measures = collectMeasures();
+      currentIndex = -1;
+    }
+  };
+
+  // 顶部留白由 Kotlin 侧按页面形态指定（阅谱页要留，跟练页要省）
+  window.setTopPad = function (px) {
+    var wrap = document.getElementById('wrap');
+    if (wrap) wrap.style.paddingTop = (px || 0) + 'px';
+  };
+
+  window.setDark = function (on) {
+    document.body.classList.toggle('dark', !!on);
+  };
+
+  window.getMeasureCount = function () { return measures.length; };
+</script>
+</body>
+</html>

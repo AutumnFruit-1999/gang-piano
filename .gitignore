@@ -1,0 +1,13 @@
+# Gradle / Android
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+android/.idea/
+*.iml
+
+# 构建产物
+build/
+
+# 系统
+.DS_Store

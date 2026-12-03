@@ -1,0 +1,284 @@
+package com.gang.piano.ui.playback
+
+import android.content.Context
+import android.media.AudioManager
+import android.media.ToneGenerator
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.PlaybackParameters
+import androidx.media3.common.Player
+import androidx.media3.exoplayer.ExoPlayer
+import com.gang.piano.domain.ScoreTimeline
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlin.math.abs
+
+enum class AudioSource(val key: String, val label: String) {
+    DEMO("demo", "示范"),
+    ACCOMPANIMENT("accompaniment", "伴奏"),
+    OFF("off", "节拍器")
+}
+
+enum class HandMode(val label: String) {
+    BOTH("双手"), LEFT("左手"), RIGHT("右手")
+}
+
+enum class KeyboardRange(val label: String) {
+    FULL("全 88 键"), AUTO("曲目音域"), CUSTOM("自定义")
+}
+
+/**
+ * 播放引擎。
+ *
+ * 设计上 playhead 是唯一真相源：协程按 speed 推进它，
+ * 音频与节拍器都是它的从属——音频漂了就 seek 回来，而不是反过来。
+ * 这样切音源、改速度、拖进度都只动 playhead 一个变量。
+ */
+class PlaybackEngine(
+    private val context: Context,
+    private val timeline: ScoreTimeline,
+    private val uriForKind: (String) -> String?,
+    private val scope: CoroutineScope
+) {
+    var playheadMs by mutableLongStateOf(0L)
+        private set
+
+    var playing by mutableStateOf(false)
+        private set
+
+    var finished by mutableStateOf(false)
+        private set
+
+    var speed by mutableFloatStateOf(1.0f)
+        private set
+
+    var audioSource by mutableStateOf(AudioSource.DEMO)
+        private set
+
+    var audioFailed by mutableStateOf(false)
+        private set
+
+    var metronomeEnabled by mutableStateOf(false)
+        private set
+
+    /** AB 循环，单位毫秒；null 表示未设。 */
+    var loopStartMs by mutableStateOf<Long?>(null)
+        private set
+    var loopEndMs by mutableStateOf<Long?>(null)
+        private set
+
+    var countInEnabled by mutableStateOf(false)
+
+    private var tickJob: Job? = null
+    private var lastTickNano = 0L
+    private var lastBeatIndex = -1
+    private var tone: ToneGenerator? = null
+
+    private val player: ExoPlayer = ExoPlayer.Builder(context).build().apply {
+        addListener(object : Player.Listener {
+            override fun onPlayerError(error: PlaybackException) {
+                // 音频中途出错：降级为仅节拍器，视觉继续走
+                audioFailed = true
+                audioSource = AudioSource.OFF
+                metronomeEnabled = true
+            }
+        })
+    }
+
+    val durationMs: Long get() = timeline.durationMs
+
+    val currentMeasureIndex: Int get() = timeline.measureIndexAt(playheadMs)
+
+    init {
+        tone = runCatching { ToneGenerator(AudioManager.STREAM_MUSIC, 70) }.getOrNull()
+        prepareAudio()
+    }
+
+    // ---------------------------------------------------------------- 音频
+
+    private fun prepareAudio() {
+        if (audioSource == AudioSource.OFF) return
+        val uri = uriForKind(audioSource.key)
+        if (uri == null) {
+            audioFailed = true
+            audioSource = AudioSource.OFF
+            return
+        }
+        player.setMediaItem(MediaItem.fromUri(uri))
+        player.prepare()
+        player.setPlaybackParameters(PlaybackParameters(speed))
+    }
+
+    /** 切换音源保持播放位置，对齐需求 6.4.4。 */
+    fun switchAudioSource(source: AudioSource) {
+        if (source == audioSource) return
+        val wasPlaying = playing
+        audioSource = source
+        audioFailed = false
+        player.pause()
+        if (source == AudioSource.OFF) {
+            player.clearMediaItems()
+        } else {
+            prepareAudio()
+            if (player.mediaItemCount > 0) {
+                player.seekTo(playheadMs)
+                if (wasPlaying) runCatching { player.play() }
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------- 播放控制
+
+    fun play() {
+        if (playing) return
+        if (finished || playheadMs >= durationMs) seekTo(0)
+        finished = false
+        playing = true
+        lastTickNano = System.nanoTime()
+        if (audioSource != AudioSource.OFF && !audioFailed) {
+            runCatching {
+                player.seekTo(playheadMs)
+                player.play()
+            }.onFailure {
+                audioFailed = true
+                audioSource = AudioSource.OFF
+            }
+        }
+        startTicking()
+    }
+
+    fun pause() {
+        playing = false
+        tickJob?.cancel()
+        tickJob = null
+        if (player.isPlaying) player.pause()
+    }
+
+    fun togglePlay() {
+        if (playing) pause() else play()
+    }
+
+    fun restart() {
+        pause()
+        seekTo(0)
+        finished = false
+        play()
+    }
+
+    fun seekTo(ms: Long) {
+        val target = ms.coerceIn(0, durationMs)
+        playheadMs = target
+        lastTickNano = System.nanoTime()
+        lastBeatIndex = -1
+        if (audioSource != AudioSource.OFF && !audioFailed && player.mediaItemCount > 0) {
+            runCatching { player.seekTo(target) }
+        }
+    }
+
+    fun updateSpeed(value: Float) {
+        speed = value.coerceIn(0.5f, 1.0f)
+        runCatching { player.setPlaybackParameters(PlaybackParameters(speed)) }
+    }
+
+    fun setMetronome(enabled: Boolean) {
+        metronomeEnabled = enabled
+        if (!enabled) lastBeatIndex = -1
+    }
+
+    fun setLoop(startMeasure: Int?, endMeasure: Int?) {
+        if (startMeasure == null || endMeasure == null) {
+            loopStartMs = null
+            loopEndMs = null
+            return
+        }
+        val a = startMeasure.coerceIn(0, timeline.measures.lastIndex)
+        val b = endMeasure.coerceIn(0, timeline.measures.lastIndex)
+        if (a >= b) {
+            loopStartMs = null
+            loopEndMs = null
+            return
+        }
+        loopStartMs = timeline.measures[a].startMs
+        loopEndMs = timeline.measures[b].endMs
+    }
+
+    // ---------------------------------------------------------------- 主循环
+
+    private fun startTicking() {
+        tickJob?.cancel()
+        lastTickNano = System.nanoTime()
+        tickJob = scope.launch {
+            while (isActive && playing) {
+                val now = System.nanoTime()
+                val elapsedMs = (now - lastTickNano) / 1_000_000.0
+                lastTickNano = now
+
+                var next = playheadMs + (elapsedMs * speed).toLong()
+                val loopEnd = loopEndMs
+                val loopStart = loopStartMs
+
+                if (loopEnd != null && loopStart != null && next >= loopEnd) {
+                    // AB 循环优先于结束判断
+                    next = loopStart + (next - loopEnd)
+                    if (audioSource != AudioSource.OFF && !audioFailed) {
+                        runCatching { player.seekTo(next) }
+                    }
+                }
+
+                if (next >= durationMs) {
+                    playheadMs = durationMs
+                    finishPlayback()
+                    break
+                }
+
+                playheadMs = next
+
+                // 音频跟随 playhead，漂移超过 250ms 才拉回，避免频繁 seek 卡顿
+                if (audioSource != AudioSource.OFF && !audioFailed && player.isPlaying) {
+                    val drift = abs(player.currentPosition - playheadMs)
+                    if (drift > 250) runCatching { player.seekTo(playheadMs) }
+                }
+
+                tickMetronome()
+
+                delay(16)
+            }
+        }
+    }
+
+    private fun finishPlayback() {
+        playing = false
+        finished = true
+        tickJob?.cancel()
+        tickJob = null
+        if (player.isPlaying) player.pause()
+    }
+
+    private fun tickMetronome() {
+        if (!metronomeEnabled) return
+        val beatMs = 60_000.0 / timeline.bpm
+        val beat = (playheadMs / beatMs).toInt()
+        if (beat == lastBeatIndex) return
+        lastBeatIndex = beat
+        val isDownbeat = beat % (timeline.measures.firstOrNull()?.beats ?: 4) == 0
+        tone?.startTone(
+            if (isDownbeat) ToneGenerator.TONE_PROP_BEEP2 else ToneGenerator.TONE_PROP_BEEP,
+            40
+        )
+    }
+
+    fun release() {
+        tickJob?.cancel()
+        runCatching { player.release() }
+        runCatching { tone?.release() }
+        tone = null
+    }
+}

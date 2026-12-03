@@ -1,0 +1,152 @@
+package com.gang.piano.ui
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.gang.piano.ui.detail.ScoreDetailScreen
+import com.gang.piano.ui.library.LibraryScreen
+import com.gang.piano.ui.practice.PracticeScreen
+import com.gang.piano.ui.score.ScoreScreen
+
+sealed interface Route {
+    data object Library : Route
+    data class Detail(val scoreId: String) : Route
+    data class Score(val scoreId: String) : Route
+    data class Practice(val scoreId: String) : Route
+}
+
+@Composable
+fun AppRoot(vm: AppViewModel = viewModel()) {
+    var route by remember { mutableStateOf<Route>(Route.Library) }
+
+    BackHandler(enabled = route != Route.Library) {
+        route = when (val r = route) {
+            is Route.Detail -> Route.Library
+            is Route.Score -> Route.Detail(r.scoreId)
+            is Route.Practice -> Route.Detail(r.scoreId)
+            Route.Library -> Route.Library
+        }
+    }
+
+    when {
+        vm.loading -> Centered {
+            CircularProgressIndicator()
+            Spacer(Modifier.height(16.dp))
+            Text("正在读取曲库…", style = MaterialTheme.typography.bodyLarge)
+        }
+
+        vm.error != null -> MessagePane(
+            title = "曲库读取失败",
+            body = vm.error ?: "",
+            actionLabel = "重试",
+            onAction = { vm.reload() }
+        )
+
+        else -> {
+            val library = vm.library
+            if (library == null) {
+                MessagePane("曲库为空", "安装包里没有找到曲库包", "重试") { vm.reload() }
+                return
+            }
+
+            when (val r = route) {
+                Route.Library -> LibraryScreen(
+                    vm = vm,
+                    library = library,
+                    onOpenScore = { route = Route.Detail(it.id) }
+                )
+
+                is Route.Detail -> {
+                    val score = vm.scoreById(r.scoreId)
+                    if (score == null) {
+                        MessagePane("曲目不存在", "可能在更新中被移除", "返回") {
+                            route = Route.Library
+                        }
+                    } else {
+                        ScoreDetailScreen(
+                            vm = vm,
+                            score = score,
+                            onBack = { route = Route.Library },
+                            onPractice = { route = Route.Practice(score.id) },
+                            onScore = { route = Route.Score(score.id) }
+                        )
+                    }
+                }
+
+                is Route.Score -> {
+                    val score = vm.scoreById(r.scoreId)
+                    if (score == null) {
+                        MessagePane("曲目不存在", "可能在更新中被移除", "返回") {
+                            route = Route.Library
+                        }
+                    } else {
+                        ScoreScreen(
+                            vm = vm,
+                            score = score,
+                            onBack = { route = Route.Detail(score.id) }
+                        )
+                    }
+                }
+
+                is Route.Practice -> {
+                    val score = vm.scoreById(r.scoreId)
+                    if (score == null) {
+                        MessagePane("曲目不存在", "可能在更新中被移除", "返回") {
+                            route = Route.Library
+                        }
+                    } else {
+                        PracticeScreen(
+                            vm = vm,
+                            score = score,
+                            onBack = { route = Route.Detail(score.id) },
+                            onOpenScore = { route = Route.Score(score.id) }
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Centered(content: @Composable () -> Unit) {
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) { content() }
+    }
+}
+
+@Composable
+private fun MessagePane(title: String, body: String, actionLabel: String, onAction: () -> Unit) {
+    Centered {
+        Text(title, style = MaterialTheme.typography.titleLarge)
+        Spacer(Modifier.height(8.dp))
+        Text(
+            body,
+            style = MaterialTheme.typography.bodyMedium,
+            textAlign = TextAlign.Center,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 32.dp)
+        )
+        Spacer(Modifier.height(20.dp))
+        Button(onClick = onAction) { Text(actionLabel) }
+    }
+}
