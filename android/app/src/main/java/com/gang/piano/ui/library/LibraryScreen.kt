@@ -2,6 +2,8 @@
 
 package com.gang.piano.ui.library
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
@@ -26,6 +28,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Search
@@ -61,6 +64,7 @@ import coil.compose.AsyncImage
 import com.gang.piano.data.LibraryLoadResult
 import com.gang.piano.data.ScoreMeta
 import com.gang.piano.ui.AppViewModel
+import com.gang.piano.ui.UserImportState
 import com.gang.piano.ui.formatDuration
 import com.gang.piano.ui.theme.LeftHandColor
 import com.gang.piano.ui.theme.RightHandColor
@@ -92,14 +96,18 @@ fun LibraryScreen(
     var difficulties by remember { mutableStateOf(setOf<String>()) }
     var sort by remember { mutableStateOf(Sort.DEFAULT) }
     var listMode by remember { mutableStateOf(false) }
+    val pickScore = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) vm.importUserScore(uri)
+    }
 
     val all = library.catalog.scores
+    val userCount = all.count { it.id.startsWith("user-") }
     // 最近练过的曲目 id，按时间倒序；读取它会订阅练习记录的变化
     val recentIds = vm.recentScoreIds()
     val filtered = remember(query, entry, difficulties, sort, vm.favorites.toList().size, recentIds) {
         var list = all
         if (entry == Entry.FAVORITES) list = list.filter { vm.isFavorite(it.id) }
-        if (entry == Entry.IMPORTED) list = emptyList()
+        if (entry == Entry.IMPORTED) list = list.filter { it.id.startsWith("user-") }
         if (entry == Entry.RECENT) {
             list = recentIds.mapNotNull { id -> list.firstOrNull { it.id == id } }
         }
@@ -132,8 +140,31 @@ fun LibraryScreen(
                 listMode = listMode,
                 onToggleListMode = { listMode = !listMode },
                 onOpenSettings = onOpenSettings,
+                onImportScore = { pickScore.launch("*/*") },
                 resultCount = filtered.size
             )
+
+            when (val state = vm.userImportState) {
+                UserImportState.Running -> Text(
+                    "正在导入曲谱…",
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                is UserImportState.Success -> Text(
+                    "已导入「${state.title}」",
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary
+                )
+                is UserImportState.Failed -> Text(
+                    "导入失败：${state.reason}",
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error
+                )
+                UserImportState.Idle -> Unit
+            }
 
             Row(Modifier.fillMaxSize()) {
                 if (wide) {
@@ -147,6 +178,7 @@ fun LibraryScreen(
                         },
                         favoriteCount = vm.favorites.size,
                         practicedCount = vm.practicedCount(),
+                        userCount = userCount,
                         modifier = Modifier.width(248.dp)
                     )
                 }
@@ -155,6 +187,7 @@ fun LibraryScreen(
                     if (filtered.isEmpty()) {
                         EmptyState(
                             hasFilter = query.isNotBlank() || difficulties.isNotEmpty() || entry != Entry.ALL,
+                            importedEmpty = entry == Entry.IMPORTED,
                             onClear = {
                                 query = ""
                                 difficulties = emptySet()
@@ -178,7 +211,10 @@ fun LibraryScreen(
                                     progress = if (state.hasPracticed) state.lastMeasure + 1 else null,
                                     listMode = listMode,
                                     onClick = { onOpenScore(score) },
-                                    onLongClick = { vm.toggleFavorite(score.id) }
+                                    onLongClick = {
+                                        if (score.id.startsWith("user-")) vm.removeUserScore(score.id)
+                                        else vm.toggleFavorite(score.id)
+                                    }
                                 )
                             }
                         }
@@ -198,6 +234,7 @@ private fun LibraryTopBar(
     listMode: Boolean,
     onToggleListMode: () -> Unit,
     onOpenSettings: () -> Unit,
+    onImportScore: () -> Unit,
     resultCount: Int
 ) {
     Surface(color = MaterialTheme.colorScheme.surface, tonalElevation = 1.dp) {
@@ -242,6 +279,10 @@ private fun LibraryTopBar(
                 )
             }
 
+            IconButton(onClick = onImportScore) {
+                Icon(Icons.Filled.Add, contentDescription = "导入曲谱")
+            }
+
             IconButton(onClick = onOpenSettings) {
                 Icon(Icons.Filled.Settings, contentDescription = "设置")
             }
@@ -279,6 +320,7 @@ private fun Sidebar(
     onToggleDifficulty: (String) -> Unit,
     favoriteCount: Int,
     practicedCount: Int,
+    userCount: Int,
     modifier: Modifier = Modifier
 ) {
     Column(
@@ -300,6 +342,7 @@ private fun Sidebar(
                 Entry.ALL -> library.catalog.scores.size
                 Entry.FAVORITES -> favoriteCount
                 Entry.RECENT -> practicedCount
+                Entry.IMPORTED -> userCount
                 else -> 0
             }
             val selected = entry == e
@@ -512,20 +555,28 @@ private fun Cover(uri: String?) {
 }
 
 @Composable
-private fun EmptyState(hasFilter: Boolean, onClear: () -> Unit) {
+private fun EmptyState(hasFilter: Boolean, importedEmpty: Boolean, onClear: () -> Unit) {
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Text(
-                if (hasFilter) "没有符合条件的曲目" else "曲库还没有曲目",
+                when {
+                    importedEmpty -> "还没有导入的曲谱"
+                    hasFilter -> "没有符合条件的曲目"
+                    else -> "曲库还没有曲目"
+                },
                 style = MaterialTheme.typography.titleLarge
             )
             Spacer(Modifier.height(8.dp))
             Text(
-                if (hasFilter) "试试放宽筛选条件" else "在后台导入曲谱后重新打包",
+                when {
+                    importedEmpty -> "点右上角的 + 选择 MusicXML 文件，长按曲目可删除"
+                    hasFilter -> "试试放宽筛选条件"
+                    else -> "在后台导入曲谱后重新打包"
+                },
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            if (hasFilter) {
+            if (hasFilter && !importedEmpty) {
                 Spacer(Modifier.height(16.dp))
                 TextButton(onClick = onClear) { Text("清除筛选") }
             }

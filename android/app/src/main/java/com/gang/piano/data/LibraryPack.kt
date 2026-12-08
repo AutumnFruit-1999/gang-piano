@@ -123,6 +123,7 @@ data class ScoreMeta(
             "elementary" -> "初级"
             "intermediate" -> "中级"
             "advanced" -> "高级"
+            "custom" -> "我的导入"
             else -> difficulty
         }
 

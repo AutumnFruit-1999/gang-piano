@@ -9,6 +9,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.gang.piano.data.CompositeLibrarySource
 import com.gang.piano.data.ImportedLibrarySource
 import com.gang.piano.data.LibraryLoadResult
 import com.gang.piano.data.PackManifest
@@ -23,6 +24,8 @@ import com.gang.piano.data.PracticeState
 import com.gang.piano.data.ScoreMeta
 import com.gang.piano.data.SettingsSnapshot
 import com.gang.piano.data.SettingsStore
+import com.gang.piano.data.UserScoreImporter
+import com.gang.piano.data.UserScoreStore
 import com.gang.piano.data.ZipReader
 import java.io.File
 import com.gang.piano.data.local.AppDatabase
@@ -48,13 +51,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val builtinReader = PackReader(app.assets)
     private val parser = MusicXmlParser()
     private val settingsStore = SettingsStore(app)
+    private val userScoreStore = UserScoreStore(File(app.filesDir, "user-scores-data"))
 
     /** 设置页的单值偏好，Compose 直接读这份快照。 */
     var settings by mutableStateOf(settingsStore.load())
         private set
 
-    /** 当前生效的曲库来源；导入成功后换成 ImportedLibrarySource。 */
-    private var source: LibrarySource = settings.importedVersion
+    /** 当前生效的包来源；导入成功后换成 ImportedLibrarySource。 */
+    private var baseSource: LibrarySource = settings.importedVersion
         .takeIf { it > 0 }
         ?.let { version ->
             // 手动导入放 imported/，增量更新放 library/，两处都要能找回来
@@ -62,8 +66,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             val imported = File(app.filesDir, "imported/$version")
             (if (updated.isDirectory) updated else imported).takeIf { it.isDirectory }
         }
-        ?.let { ImportedLibrarySource(it) }
+        ?.let { ImportedLibrarySource(it) as LibrarySource }
         ?: builtinReader
+
+    /** 用户曲谱叠加在当前包来源之上，切换包来源时始终保留这一层。 */
+    private var source: LibrarySource = CompositeLibrarySource(baseSource, userScoreStore)
+
+    /** 用户导入曲谱的状态，列表页直接读。 */
+    var userImportState by mutableStateOf<UserImportState>(UserImportState.Idle)
+        private set
 
     /** 手动导入的进度与结果，设置页直接读。 */
     var importState by mutableStateOf<ImportState>(ImportState.Idle)
@@ -204,7 +215,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 settingsStore.save(next)
                 withContext(Dispatchers.Main) {
                     settings = next
-                    source = ImportedLibrarySource(dest)
+                    baseSource = ImportedLibrarySource(dest)
+                    source = CompositeLibrarySource(baseSource, userScoreStore)
                     importState = ImportState.Success(version, check.catalog.scores.size)
                     reload()
                 }
@@ -221,8 +233,51 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val next = settings.copy(importedVersion = 0)
         settingsStore.save(next)
         settings = next
-        source = builtinReader
+        baseSource = builtinReader
+        source = CompositeLibrarySource(baseSource, userScoreStore)
         reload()
+    }
+
+    // ---------------------------------------------------------------- 用户曲谱导入
+
+    fun importUserScore(uri: Uri) {
+        userImportState = UserImportState.Running
+        viewModelScope.launch(Dispatchers.IO) {
+            val ctx = getApplication<Application>()
+            try {
+                val bytes = ctx.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                    ?: throw IllegalStateException("无法读取所选文件")
+                val name = ctx.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
+                    val idx = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
+                    if (idx >= 0 && cursor.moveToFirst()) cursor.getString(idx) else "imported.musicxml"
+                } ?: "imported.musicxml"
+
+                val result = UserScoreImporter.inspect(name, bytes)
+                if (!result.ok || result.score == null) {
+                    withContext(Dispatchers.Main) {
+                        userImportState = UserImportState.Failed(result.reason ?: "导入失败")
+                    }
+                    return@launch
+                }
+                val score = result.score
+                userScoreStore.add(score.meta, score.xml)
+                withContext(Dispatchers.Main) {
+                    userImportState = UserImportState.Success(score.meta.title)
+                    reload()
+                }
+            } catch (e: Exception) {
+                withContext(Dispatchers.Main) {
+                    userImportState = UserImportState.Failed(e.message ?: "导入失败")
+                }
+            }
+        }
+    }
+
+    fun removeUserScore(id: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            userScoreStore.remove(id)
+            withContext(Dispatchers.Main) { reload() }
+        }
     }
 
     // ---------------------------------------------------------------- 增量更新
@@ -330,7 +385,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 settingsStore.save(next)
                 withContext(Dispatchers.Main) {
                     settings = next
-                    source = ImportedLibrarySource(dest)
+                    baseSource = ImportedLibrarySource(dest)
+                    source = CompositeLibrarySource(baseSource, userScoreStore)
                     updateState = UpdateState.Updated(
                         plan.versionCode, info.latestVersionName, plan.scoreCount, info.notes
                     )
@@ -441,6 +497,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             )
         )
     }
+}
+
+/** 用户曲谱导入状态。 */
+sealed interface UserImportState {
+    data object Idle : UserImportState
+    data object Running : UserImportState
+    data class Success(val title: String) : UserImportState
+    data class Failed(val reason: String) : UserImportState
 }
 
 /** 局域网更新状态。失败按"无更新"记录，不阻塞曲库使用。 */
