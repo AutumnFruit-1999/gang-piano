@@ -14,7 +14,7 @@ data class PackCheckResult(
 /** 手动导入的检查入口：给一份 zip 解出来的内存表，返回可读的失败原因。 */
 object PackImporter {
 
-    fun check(entries: Map<String, ByteArray>): PackCheckResult {
+    fun check(entries: Map<String, ByteArray>, currentVersion: Int = Int.MAX_VALUE): PackCheckResult {
         val reasons = mutableListOf<String>()
         val packBytes = entries["pack.json"]
         if (packBytes == null) {
@@ -30,14 +30,28 @@ object PackImporter {
         if (manifest.schemaVersion != 1) {
             reasons.add("不支持的曲库包版本：schemaVersion=${manifest.schemaVersion}")
         }
-        if (manifest.type != "full") {
-            reasons.add("手动导入只支持 full 全量包，收到的是 ${manifest.type}")
+        if (manifest.type != "full" && manifest.type != "patch") {
+            reasons.add("不支持的包类型：${manifest.type}（只支持 full / patch）")
+        }
+        if (manifest.type == "patch") {
+            if (manifest.baseVersionCode <= 0) {
+                reasons.add("增量包缺少 baseVersionCode")
+            } else if (manifest.baseVersionCode > currentVersion) {
+                reasons.add("增量包不适用于当前版本：起始 ${manifest.baseVersionCode} > 当前 $currentVersion")
+            }
+            if (manifest.versionCode <= manifest.baseVersionCode) {
+                reasons.add("增量包目标版本没有高于起始版本")
+            }
         }
 
-        val allPaths = entries.keys.toList() + manifest.files.map { it.path }
+        val allPaths = entries.keys.toList() + manifest.files.map { it.path } +
+            manifest.deleted.flatMap { it.paths }
         val unsafe = PackVerifier.unsafePaths(allPaths)
         if (unsafe.isNotEmpty()) {
             reasons.add("路径不合法：${unsafe.take(3).joinToString("、")}")
+        }
+        if (manifest.deleted.any { it.scoreId.isBlank() }) {
+            reasons.add("deleted 中存在空的 scoreId")
         }
 
         reasons.addAll(PackVerifier.countProblems(manifest))

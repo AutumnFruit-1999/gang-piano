@@ -10,6 +10,12 @@ data class PackFile(
     val kind: String
 )
 
+/** 增量包声明要删除的内容，对应需求文档 7.4 的 deleted */
+data class PackDeleted(
+    val scoreId: String,
+    val paths: List<String>
+)
+
 /** 曲库包清单，对应需求文档 7.4 */
 data class PackManifest(
     val schemaVersion: Int,
@@ -20,7 +26,12 @@ data class PackManifest(
     val totalSize: Long,
     val fileCount: Int,
     val catalogPath: String,
-    val files: List<PackFile>
+    val files: List<PackFile>,
+    val baseVersionCode: Int = 0,
+    val minAppVersionCode: Int = 1,
+    val deleted: List<PackDeleted> = emptyList(),
+    val notes: String = "",
+    val createdAt: String = ""
 ) {
     companion object {
         fun fromJson(text: String): PackManifest {
@@ -40,6 +51,19 @@ data class PackManifest(
                     )
                 }
             }
+            val deleted = mutableListOf<PackDeleted>()
+            val delArr = o.optJSONArray("deleted")
+            if (delArr != null) {
+                for (i in 0 until delArr.length()) {
+                    val d = delArr.getJSONObject(i)
+                    val paths = mutableListOf<String>()
+                    val pathArr = d.optJSONArray("paths")
+                    if (pathArr != null) {
+                        for (j in 0 until pathArr.length()) paths.add(pathArr.getString(j))
+                    }
+                    deleted.add(PackDeleted(d.optString("scoreId", ""), paths))
+                }
+            }
             return PackManifest(
                 schemaVersion = o.optInt("schemaVersion", 1),
                 libraryId = o.optString("libraryId", ""),
@@ -49,7 +73,12 @@ data class PackManifest(
                 totalSize = o.optLong("totalSize", 0),
                 fileCount = o.optInt("fileCount", files.size),
                 catalogPath = o.optString("catalogPath", "catalog.json"),
-                files = files
+                files = files,
+                baseVersionCode = o.optInt("baseVersionCode", 0),
+                minAppVersionCode = o.optInt("minAppVersionCode", 1),
+                deleted = deleted,
+                notes = o.optString("notes", ""),
+                createdAt = o.optString("createdAt", "")
             )
         }
     }

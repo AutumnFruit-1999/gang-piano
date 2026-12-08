@@ -31,6 +31,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.gang.piano.ui.AppViewModel
 import com.gang.piano.ui.ImportState
+import com.gang.piano.ui.UpdateState
 import kotlin.math.roundToInt
 
 @Composable
@@ -161,12 +162,42 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit) {
                     modifier = Modifier.fillMaxWidth()
                 )
                 Spacer(Modifier.height(8.dp))
-                OutlinedButton(onClick = {}, enabled = false) { Text("立即检查更新（下一片接入）") }
-                Text(
-                    "地址会保存，局域网增量更新在下一个切片接入。",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                val busy = vm.updateState is UpdateState.Checking || vm.updateState is UpdateState.Downloading
+                OutlinedButton(
+                    onClick = { vm.checkUpdate() },
+                    enabled = settings.updateUrl.isNotBlank() && !busy
+                ) { Text("立即检查更新") }
+
+                when (val state = vm.updateState) {
+                    UpdateState.Checking -> Text(
+                        "正在检查更新…",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    is UpdateState.Downloading -> Column {
+                        LinearProgressIndicator(
+                            progress = { state.progress / 100f },
+                            modifier = Modifier.fillMaxWidth().height(4.dp)
+                        )
+                        Text("正在下载更新包：${state.progress}%", style = MaterialTheme.typography.bodySmall)
+                    }
+                    is UpdateState.Updated -> Text(
+                        "已更新到 ${state.versionName}（${state.version}），${state.scoreCount} 首曲目" +
+                            if (state.note.isEmpty()) "" else " · ${state.note}",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    is UpdateState.NoUpdate -> Text(
+                        state.reason ?: "已是最新版本",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    UpdateState.Idle -> Text(
+                        "填好局域网地址后，启动 App 会自动检查；电脑没开机不会阻塞使用。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
 
             Section("关于") {

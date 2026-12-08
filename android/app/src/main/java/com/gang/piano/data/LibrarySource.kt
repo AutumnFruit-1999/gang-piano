@@ -7,4 +7,7 @@ interface LibrarySource {
     fun scoreXml(score: ScoreMeta): String
     fun audioUri(score: ScoreMeta, kind: String): String?
     fun coverUri(score: ScoreMeta): String?
+
+    /** 按包内相对路径取原始字节，增量合并时用来把当前库复制到可写目录。 */
+    fun fileBytes(relativePath: String): ByteArray
 }

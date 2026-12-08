@@ -148,4 +148,73 @@ class PackImportTest {
         assertTrue(result.failures.toString(), result.ok)
         assertEquals(2, result.verified)
     }
+
+    private fun patchEntries(
+        base: Int = 100,
+        version: Int = 101,
+        deleted: String = ""
+    ): MutableMap<String, ByteArray> {
+        val files = listOf("catalog.json" to catalogJson)
+        val pack = """
+            {"schemaVersion":1,"libraryId":"test","type":"patch","versionCode":$version,
+             "baseVersionCode":$base,"minAppVersionCode":1,"versionName":"1.0.1",
+             "totalSize":${files.sumOf { it.second.size }},"fileCount":${files.size},
+             "catalogPath":"catalog.json","files":[
+               ${files.joinToString { """{"path":"${it.first}","sha256":"${sha(it.second)}","size":${it.second.size},"kind":"x"}""" }}
+             ] $deleted}
+        """.trimIndent().toByteArray()
+        val map = linkedMapOf<String, ByteArray>("pack.json" to pack)
+        map.putAll(files)
+        return map
+    }
+
+    private fun deletedJson(path: String): String =
+        ",\"deleted\":[{\"scoreId\":\"old\",\"paths\":[\"$path\"]}]"
+
+    @Test
+    fun `合法 patch 包检查通过并读出 baseVersionCode 与 deleted`() {
+        val result = PackImporter.check(
+            patchEntries(deleted = deletedJson("scores/old.musicxml")),
+            currentVersion = 100
+        )
+        assertTrue(result.reasons.toString(), result.ok)
+        assertEquals("patch", result.manifest?.type)
+        assertEquals(100, result.manifest?.baseVersionCode)
+        assertEquals(1, result.manifest?.deleted?.size)
+        assertEquals("scores/old.musicxml", result.manifest?.deleted?.first()?.paths?.first())
+    }
+
+    @Test
+    fun `patch 缺少 baseVersionCode 被拒绝`() {
+        val entries = patchEntries()
+        entries["pack.json"] = String(entries["pack.json"]!!)
+            .replace("\"baseVersionCode\":100,", "").toByteArray()
+        val result = PackImporter.check(entries, currentVersion = 100)
+        assertFalse(result.ok)
+        assertTrue(result.reasons.toString(), result.reasons.any { it.contains("baseVersionCode") })
+    }
+
+    @Test
+    fun `patch 的起始版本高于本机版本被拒绝`() {
+        val result = PackImporter.check(patchEntries(base = 200), currentVersion = 100)
+        assertFalse(result.ok)
+        assertTrue(result.reasons.toString(), result.reasons.any { it.contains("当前版本") })
+    }
+
+    @Test
+    fun `patch 的 deleted 路径穿越被拒绝`() {
+        val result = PackImporter.check(
+            patchEntries(deleted = deletedJson("../../evil")),
+            currentVersion = 100
+        )
+        assertFalse(result.ok)
+        assertTrue(result.reasons.toString(), result.reasons.any { it.contains("路径") })
+    }
+
+    @Test
+    fun `未知包类型仍被拒绝`() {
+        val result = PackImporter.check(validEntries(type = "delta"))
+        assertFalse(result.ok)
+        assertTrue(result.reasons.toString(), result.reasons.any { it.contains("full") })
+    }
 }

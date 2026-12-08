@@ -66,6 +66,8 @@ class PackReader(
     override fun coverUri(score: ScoreMeta): String? =
         score.coverPath?.let { "file:///android_asset/$root/$it" }
 
+    override fun fileBytes(relativePath: String): ByteArray = readBytes("$root/$relativePath")
+
     companion object {
         private const val TAG = "PackReader"
     }

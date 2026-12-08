@@ -49,6 +49,8 @@ class ImportedLibrarySource(private val dir: File) : LibrarySource {
     override fun coverUri(score: ScoreMeta): String? =
         score.coverPath?.let { safeFile(it).toURI().toString() }
 
+    override fun fileBytes(relativePath: String): ByteArray = safeFile(relativePath).readBytes()
+
     /** 导入时已经挡过路径穿越，这里再兜一层，避免读到包目录外面。 */
     private fun safeFile(path: String): File {
         if (path.isBlank() || path.startsWith("/") || path.contains("\\") ||

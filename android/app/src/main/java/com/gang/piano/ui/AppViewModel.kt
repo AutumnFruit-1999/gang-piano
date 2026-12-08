@@ -11,10 +11,14 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.gang.piano.data.ImportedLibrarySource
 import com.gang.piano.data.LibraryLoadResult
+import com.gang.piano.data.PackManifest
 import com.gang.piano.data.LibrarySource
 import com.gang.piano.data.PackImporter
+import com.gang.piano.data.PackMerger
 import com.gang.piano.data.PackReader
 import com.gang.piano.data.PackVerifier
+import com.gang.piano.data.UpdateChecker
+import com.gang.piano.data.UpdateHttpClient
 import com.gang.piano.data.PracticeState
 import com.gang.piano.data.ScoreMeta
 import com.gang.piano.data.SettingsSnapshot
@@ -52,12 +56,21 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** 当前生效的曲库来源；导入成功后换成 ImportedLibrarySource。 */
     private var source: LibrarySource = settings.importedVersion
         .takeIf { it > 0 }
-        ?.let { File(app.filesDir, "imported/$it").takeIf { d -> d.isDirectory } }
+        ?.let { version ->
+            // 手动导入放 imported/，增量更新放 library/，两处都要能找回来
+            val updated = File(app.filesDir, "library/$version")
+            val imported = File(app.filesDir, "imported/$version")
+            (if (updated.isDirectory) updated else imported).takeIf { it.isDirectory }
+        }
         ?.let { ImportedLibrarySource(it) }
         ?: builtinReader
 
     /** 手动导入的进度与结果，设置页直接读。 */
     var importState by mutableStateOf<ImportState>(ImportState.Idle)
+        private set
+
+    /** 局域网更新状态。失败按"无更新"记录，不阻塞曲库使用。 */
+    var updateState by mutableStateOf<UpdateState>(UpdateState.Idle)
         private set
 
     private val favoriteDao = AppDatabase.get(app).favorites()
@@ -86,12 +99,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     init {
         loadLocal()
-        reload()
+        reload(andCheck = true)
     }
 
     // ---------------------------------------------------------------- 曲库
 
-    fun reload() {
+    fun reload(andCheck: Boolean = false) {
         loading = true
         error = null
         timelines.clear()
@@ -110,6 +123,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     }
                 }
                 library = result
+                if (andCheck) checkUpdate()
             } catch (e: Exception) {
                 error = e.message ?: "曲库加载失败"
             } finally {
@@ -211,6 +225,126 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         reload()
     }
 
+    // ---------------------------------------------------------------- 增量更新
+
+    /**
+     * 查 manifest → 下包 → 校验 → 复制当前库到可写目录 → 合并 → 原子换名。
+     * 任何失败都只记到 updateState，不让用户卡在错误页。
+     */
+    fun checkUpdate() {
+        val url = settings.updateUrl.trim()
+        if (url.isEmpty()) return
+        val now = updateState
+        if (now is UpdateState.Checking || now is UpdateState.Downloading) return
+
+        viewModelScope.launch(Dispatchers.IO) {
+            val ctx = getApplication<Application>()
+            var tmp: File? = null
+            try {
+                withContext(Dispatchers.Main) { updateState = UpdateState.Checking }
+                val manifestText = UpdateHttpClient.getText(UpdateHttpClient.manifestUrl(url))
+                val lib = library ?: return@launch
+                val version = lib.manifest.versionCode
+                val check = UpdateChecker.check(manifestText, version, lib.manifest.libraryId)
+                if (!check.hasUpdate || check.info == null) {
+                    withContext(Dispatchers.Main) {
+                        updateState = UpdateState.NoUpdate(check.reason ?: "已是最新版本")
+                    }
+                    return@launch
+                }
+                val info = check.info
+
+                val bytes = UpdateHttpClient.getBytes(
+                    UpdateHttpClient.packageUrl(url, info.packageName)
+                ) { progress ->
+                    viewModelScope.launch(Dispatchers.Main) {
+                        updateState = UpdateState.Downloading(progress)
+                    }
+                }
+                val download = UpdateChecker.verifyDownload(bytes, info)
+                if (!download.ok) {
+                    withContext(Dispatchers.Main) { updateState = UpdateState.NoUpdate(download.reason) }
+                    return@launch
+                }
+
+                val entries = ZipReader.readAll(bytes)
+                val pack = PackImporter.check(entries, currentVersion = version)
+                if (!pack.ok || pack.manifest == null) {
+                    withContext(Dispatchers.Main) {
+                        updateState = UpdateState.NoUpdate(pack.reasons.joinToString("；"))
+                    }
+                    return@launch
+                }
+                if (pack.manifest.type != "patch") {
+                    withContext(Dispatchers.Main) { updateState = UpdateState.NoUpdate("更新包不是增量包") }
+                    return@launch
+                }
+                val merged = PackMerger.plan(lib.manifest, lib.catalog, pack.manifest, entries, version)
+                if (!merged.ok || merged.plan == null) {
+                    withContext(Dispatchers.Main) {
+                        updateState = UpdateState.NoUpdate(merged.reasons.joinToString("；"))
+                    }
+                    return@launch
+                }
+                val plan = merged.plan
+
+                // 内置库在 assets 里不可写，先把当前完整库复制到本地临时目录再合并
+                val root = File(ctx.filesDir, "library")
+                tmp = File(root, ".tmp-${System.currentTimeMillis()}")
+                for (f in lib.manifest.files) {
+                    val out = File(tmp, f.path)
+                    out.parentFile?.mkdirs()
+                    out.writeBytes(source.fileBytes(f.path))
+                }
+                for (path in plan.pathsToDelete) File(tmp, path).delete()
+                for ((path, data) in plan.filesToWrite) {
+                    val out = File(tmp, path)
+                    out.parentFile?.mkdirs()
+                    out.writeBytes(data)
+                }
+
+                val newManifest = PackManifest.fromJson(String(plan.filesToWrite["pack.json"]!!))
+                val verified = PackVerifier.verifyFiles(newManifest) { path ->
+                    File(tmp, path).takeIf { it.isFile }?.readBytes()
+                }
+                if (!verified.ok) {
+                    withContext(Dispatchers.Main) {
+                        updateState = UpdateState.NoUpdate(verified.failures.joinToString("；"))
+                    }
+                    return@launch
+                }
+
+                root.mkdirs()
+                val dest = File(root, plan.versionCode.toString())
+                val backup = File(root, ".backup-${System.currentTimeMillis()}")
+                if (dest.exists() && !dest.renameTo(backup)) {
+                    throw IllegalStateException("旧版曲库无法备份，更新已中止")
+                }
+                if (!tmp.renameTo(dest)) {
+                    if (backup.exists()) backup.renameTo(dest)
+                    throw IllegalStateException("新曲库无法就位，已恢复原状")
+                }
+                backup.deleteRecursively()
+
+                val next = settings.copy(importedVersion = plan.versionCode)
+                settingsStore.save(next)
+                withContext(Dispatchers.Main) {
+                    settings = next
+                    source = ImportedLibrarySource(dest)
+                    updateState = UpdateState.Updated(
+                        plan.versionCode, info.latestVersionName, plan.scoreCount, info.notes
+                    )
+                    reload()
+                }
+            } catch (e: Exception) {
+                tmp?.deleteRecursively()
+                withContext(Dispatchers.Main) {
+                    updateState = UpdateState.NoUpdate("检查更新失败：${e.message ?: "网络不可达"}（不影响离线使用）")
+                }
+            }
+        }
+    }
+
     // ---------------------------------------------------------------- 设置
 
     fun updateSettings(block: (SettingsSnapshot) -> SettingsSnapshot) {
@@ -307,6 +441,20 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             )
         )
     }
+}
+
+/** 局域网更新状态。失败按"无更新"记录，不阻塞曲库使用。 */
+sealed interface UpdateState {
+    data object Idle : UpdateState
+    data object Checking : UpdateState
+    data class Downloading(val progress: Int) : UpdateState
+    data class Updated(
+        val version: Int,
+        val versionName: String,
+        val scoreCount: Int,
+        val note: String
+    ) : UpdateState
+    data class NoUpdate(val reason: String? = null) : UpdateState
 }
 
 /** 手动导入的状态，设置页据此显示进度或错误原因。 */
