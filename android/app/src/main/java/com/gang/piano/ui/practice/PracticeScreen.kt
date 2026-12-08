@@ -95,10 +95,10 @@ fun PracticeScreen(
     var customLow by remember { mutableStateOf(timeline.lowestMidi - 2) }
     var customHigh by remember { mutableStateOf(timeline.highestMidi + 2) }
     var fingeringVisible by remember {
-        mutableStateOf(if (saved.hasRecord) saved.fingering else score.hasFingering)
+        mutableStateOf(if (saved.hasRecord) saved.fingering else vm.settings.fingeringDefault)
     }
     var pedalVisible by remember {
-        mutableStateOf(if (saved.hasRecord) saved.pedal else score.hasPedal)
+        mutableStateOf(if (saved.hasRecord) saved.pedal else vm.settings.pedalDefault)
     }
     var panelExpanded by remember { mutableStateOf(true) }
     var fullscreen by remember { mutableStateOf(false) }
@@ -145,14 +145,16 @@ fun PracticeScreen(
 
     LaunchedEffect(engine) {
         engine.updateSpeed(saved.speed)
+        val audioKey = if (saved.hasRecord) saved.audioSourceKey else vm.settings.defaultAudio
         engine.switchAudioSource(
-            when (saved.audioSourceKey) {
+            when (audioKey) {
                 "accompaniment" -> AudioSource.ACCOMPANIMENT
                 "off" -> AudioSource.OFF
                 else -> AudioSource.DEMO
             }
         )
         engine.setMetronome(saved.metronome)
+        engine.applyAudioOffset(vm.settings.audioOffsetMs)
         if (saved.hasLoop) engine.setLoop(saved.loopStart, saved.loopEnd)
     }
 

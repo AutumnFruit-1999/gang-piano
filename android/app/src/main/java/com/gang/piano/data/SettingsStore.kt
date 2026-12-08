@@ -1,0 +1,47 @@
+package com.gang.piano.data
+
+import android.content.Context
+
+/** 设置页里的单值偏好。没有查询需求，用 SharedPreferences 就够了。 */
+data class SettingsSnapshot(
+    val defaultAudio: String = "demo",      // demo / accompaniment / off
+    val fingeringDefault: Boolean = true,
+    val pedalDefault: Boolean = true,
+    val audioOffsetMs: Int = 0,             // -300..300
+    val updateUrl: String = "",
+    val importedVersion: Int = 0            // 0 = 用内置曲库
+)
+
+class SettingsStore(context: Context) {
+
+    private val prefs = context.getSharedPreferences("piano-settings", Context.MODE_PRIVATE)
+
+    fun load(): SettingsSnapshot = SettingsSnapshot(
+        defaultAudio = prefs.getString(KEY_AUDIO, "demo") ?: "demo",
+        fingeringDefault = prefs.getBoolean(KEY_FINGERING, true),
+        pedalDefault = prefs.getBoolean(KEY_PEDAL, true),
+        audioOffsetMs = prefs.getInt(KEY_OFFSET, 0),
+        updateUrl = prefs.getString(KEY_URL, "") ?: "",
+        importedVersion = prefs.getInt(KEY_IMPORTED, 0)
+    )
+
+    fun save(s: SettingsSnapshot) {
+        prefs.edit()
+            .putString(KEY_AUDIO, s.defaultAudio)
+            .putBoolean(KEY_FINGERING, s.fingeringDefault)
+            .putBoolean(KEY_PEDAL, s.pedalDefault)
+            .putInt(KEY_OFFSET, s.audioOffsetMs)
+            .putString(KEY_URL, s.updateUrl)
+            .putInt(KEY_IMPORTED, s.importedVersion)
+            .apply()
+    }
+
+    private companion object {
+        const val KEY_AUDIO = "default_audio"
+        const val KEY_FINGERING = "fingering_default"
+        const val KEY_PEDAL = "pedal_default"
+        const val KEY_OFFSET = "audio_offset_ms"
+        const val KEY_URL = "update_url"
+        const val KEY_IMPORTED = "imported_version"
+    }
+}

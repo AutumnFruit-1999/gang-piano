@@ -29,6 +29,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.ViewList
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material3.DropdownMenu
@@ -83,7 +84,8 @@ private val DIFFICULTIES = listOf(
 fun LibraryScreen(
     vm: AppViewModel,
     library: LibraryLoadResult,
-    onOpenScore: (ScoreMeta) -> Unit
+    onOpenScore: (ScoreMeta) -> Unit,
+    onOpenSettings: () -> Unit
 ) {
     var query by remember { mutableStateOf("") }
     var entry by remember { mutableStateOf(Entry.ALL) }
@@ -129,6 +131,7 @@ fun LibraryScreen(
                 onSortChange = { sort = it },
                 listMode = listMode,
                 onToggleListMode = { listMode = !listMode },
+                onOpenSettings = onOpenSettings,
                 resultCount = filtered.size
             )
 
@@ -194,6 +197,7 @@ private fun LibraryTopBar(
     onSortChange: (Sort) -> Unit,
     listMode: Boolean,
     onToggleListMode: () -> Unit,
+    onOpenSettings: () -> Unit,
     resultCount: Int
 ) {
     Surface(color = MaterialTheme.colorScheme.surface, tonalElevation = 1.dp) {
@@ -236,6 +240,10 @@ private fun LibraryTopBar(
                     if (listMode) Icons.Filled.GridView else Icons.Filled.ViewList,
                     contentDescription = if (listMode) "切换到网格" else "切换到列表"
                 )
+            }
+
+            IconButton(onClick = onOpenSettings) {
+                Icon(Icons.Filled.Settings, contentDescription = "设置")
             }
         }
     }

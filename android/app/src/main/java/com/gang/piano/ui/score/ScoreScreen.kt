@@ -84,14 +84,16 @@ fun ScoreScreen(
     }
     DisposableEffect(engine) { onDispose { engine.release() } }
 
+    LaunchedEffect(engine) { engine.applyAudioOffset(vm.settings.audioOffsetMs) }
+
     var dark by remember { mutableStateOf(false) }
     var zoom by remember { mutableFloatStateOf(0.9f) }
     val saved = remember(score.id) { vm.practiceStateOf(score.id) }
     var fingeringVisible by remember {
-        mutableStateOf(if (saved.hasRecord) saved.fingering else score.hasFingering)
+        mutableStateOf(if (saved.hasRecord) saved.fingering else vm.settings.fingeringDefault)
     }
     var pedalVisible by remember {
-        mutableStateOf(if (saved.hasRecord) saved.pedal else score.hasPedal)
+        mutableStateOf(if (saved.hasRecord) saved.pedal else vm.settings.pedalDefault)
     }
     var rendering by remember { mutableStateOf(true) }
     var renderError by remember { mutableStateOf<String?>(null) }

@@ -26,12 +26,14 @@ import com.gang.piano.ui.detail.ScoreDetailScreen
 import com.gang.piano.ui.library.LibraryScreen
 import com.gang.piano.ui.practice.PracticeScreen
 import com.gang.piano.ui.score.ScoreScreen
+import com.gang.piano.ui.settings.SettingsScreen
 
 sealed interface Route {
     data object Library : Route
     data class Detail(val scoreId: String) : Route
     data class Score(val scoreId: String) : Route
     data class Practice(val scoreId: String) : Route
+    data object Settings : Route
 }
 
 @Composable
@@ -43,6 +45,7 @@ fun AppRoot(vm: AppViewModel = viewModel()) {
             is Route.Detail -> Route.Library
             is Route.Score -> Route.Detail(r.scoreId)
             is Route.Practice -> Route.Detail(r.scoreId)
+            Route.Settings -> Route.Library
             Route.Library -> Route.Library
         }
     }
@@ -72,7 +75,13 @@ fun AppRoot(vm: AppViewModel = viewModel()) {
                 Route.Library -> LibraryScreen(
                     vm = vm,
                     library = library,
-                    onOpenScore = { route = Route.Detail(it.id) }
+                    onOpenScore = { route = Route.Detail(it.id) },
+                    onOpenSettings = { route = Route.Settings }
+                )
+
+                Route.Settings -> SettingsScreen(
+                    vm = vm,
+                    onBack = { route = Route.Library }
                 )
 
                 is Route.Detail -> {

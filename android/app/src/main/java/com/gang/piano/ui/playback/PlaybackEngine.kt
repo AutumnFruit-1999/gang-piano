@@ -5,6 +5,7 @@ import android.media.AudioManager
 import android.media.ToneGenerator
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -64,6 +65,10 @@ class PlaybackEngine(
         private set
 
     var audioFailed by mutableStateOf(false)
+        private set
+
+    /** 音频延迟校准：正数表示画面比声音快，seek 时把播放器往前推。 */
+    var audioOffsetMs by mutableIntStateOf(0)
         private set
 
     var metronomeEnabled by mutableStateOf(false)
@@ -183,13 +188,17 @@ class PlaybackEngine(
         lastTickNano = System.nanoTime()
         lastBeatIndex = -1
         if (audioSource != AudioSource.OFF && !audioFailed && player.mediaItemCount > 0) {
-            runCatching { player.seekTo(target) }
+            runCatching { player.seekTo((target + audioOffsetMs).coerceAtLeast(0)) }
         }
     }
 
     fun updateSpeed(value: Float) {
         speed = value.coerceIn(0.5f, 1.0f)
         runCatching { player.setPlaybackParameters(PlaybackParameters(speed)) }
+    }
+
+    fun applyAudioOffset(value: Int) {
+        audioOffsetMs = value.coerceIn(-300, 300)
     }
 
     fun setMetronome(enabled: Boolean) {
@@ -234,7 +243,7 @@ class PlaybackEngine(
                     // AB 循环优先于结束判断
                     next = loopStart + (next - loopEnd)
                     if (audioSource != AudioSource.OFF && !audioFailed) {
-                        runCatching { player.seekTo(next) }
+                        runCatching { player.seekTo((next + audioOffsetMs).coerceAtLeast(0)) }
                     }
                 }
 
@@ -248,7 +257,7 @@ class PlaybackEngine(
 
                 // 音频跟随 playhead，漂移超过 250ms 才拉回，避免频繁 seek 卡顿
                 if (audioSource != AudioSource.OFF && !audioFailed && player.isPlaying) {
-                    val drift = abs(player.currentPosition - playheadMs)
+                    val drift = abs(player.currentPosition - audioOffsetMs - playheadMs)
                     if (drift > 250) runCatching { player.seekTo(playheadMs) }
                 }
 

@@ -96,6 +96,14 @@ data class ScoreMeta(
             "advanced" -> "高级"
             else -> difficulty
         }
+
+    /** 音源在包内的相对路径，assets 与导入目录共用。 */
+    fun audioPath(kind: String): String? = when (kind) {
+        "demo" -> audio.demo
+        "accompaniment" -> audio.accompaniment
+        "metronome" -> audio.metronome
+        else -> null
+    }
 }
 
 data class Catalog(
