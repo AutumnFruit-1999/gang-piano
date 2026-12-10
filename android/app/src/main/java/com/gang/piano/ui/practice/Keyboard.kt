@@ -11,9 +11,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import com.gang.piano.ui.midiLabel
 import com.gang.piano.ui.theme.LeftHandColor
+import com.gang.piano.ui.theme.PracticeMetrics
 import com.gang.piano.ui.theme.RightHandColor
 
 /**
@@ -36,10 +38,12 @@ fun PianoKeyboard(
         textAlign = Paint.Align.CENTER
     }
 
+    val maxKeyWidth = with(LocalDensity.current) { PracticeMetrics.KeyMaxWidth.toPx() }
+
     Canvas(
-        modifier = modifier.pointerInput(low, high) {
+        modifier = modifier.pointerInput(low, high, maxKeyWidth) {
             detectTapGestures { offset ->
-                val layout = PianoLayout(low, high, size.width.toFloat())
+                val layout = PianoLayout(low, high, size.width.toFloat(), maxKeyWidth)
                 val midi = findKeyAt(layout, offset, size.height.toFloat())
                 if (midi != null) onKeyTap(midi)
             }
@@ -47,7 +51,7 @@ fun PianoKeyboard(
     ) {
         val w = size.width
         val h = size.height
-        val layout = PianoLayout(low, high, w)
+        val layout = PianoLayout(low, high, w, maxKeyWidth)
 
         // 白键
         for (midi in layout.whiteKeys) {
@@ -124,4 +128,4 @@ private fun findKeyAt(layout: PianoLayout, offset: Offset, height: Float): Int? 
     return null
 }
 
-val KeyboardHeight = 132.dp
+val KeyboardHeight = PracticeMetrics.Keyboard

@@ -32,6 +32,8 @@ import androidx.compose.ui.unit.dp
 import com.gang.piano.ui.AppViewModel
 import com.gang.piano.ui.ImportState
 import com.gang.piano.ui.UpdateState
+import com.gang.piano.ui.UpdateStatusText
+import com.gang.piano.ui.theme.Space
 import kotlin.math.roundToInt
 
 @Composable
@@ -45,7 +47,7 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit) {
     Column(Modifier.fillMaxSize()) {
         Surface(color = MaterialTheme.colorScheme.surface, tonalElevation = 1.dp) {
             Row(
-                Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
+                Modifier.fillMaxWidth().padding(horizontal = Space.sm, vertical = Space.sm),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 TextButton(onClick = onBack) { Text("返回") }
@@ -56,12 +58,12 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit) {
         }
 
         Column(
-            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(20.dp)
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(Space.lg),
+            verticalArrangement = Arrangement.spacedBy(Space.xl)
         ) {
             Section("曲库") {
                 Card(Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Column(Modifier.padding(Space.lg), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
                         Text("来源：${vm.sourceLabel}", style = MaterialTheme.typography.titleMedium)
                         if (library != null) {
                             Text("版本：${library.manifest.versionName}（${library.manifest.versionCode}）")
@@ -75,7 +77,7 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit) {
                 when (val state = vm.importState) {
                     ImportState.Running -> {
                         LinearProgressIndicator(Modifier.fillMaxWidth().height(4.dp))
-                        Spacer(Modifier.height(2.dp))
+                        Spacer(Modifier.height(Space.xs))
                         Text("正在校验并导入曲库包…", style = MaterialTheme.typography.bodySmall)
                     }
                     is ImportState.Success -> Text(
@@ -93,7 +95,7 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit) {
                     ImportState.Idle -> Unit
                 }
 
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
                     Button(onClick = { pickZip.launch("application/zip") }) {
                         Text("手动导入曲库包")
                     }
@@ -111,8 +113,17 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit) {
             }
 
             Section("播放") {
+                SwitchRow("音频按需下载", settings.audioOnDemand) {
+                    vm.updateSettings { s -> s.copy(audioOnDemand = it) }
+                }
+                Text(
+                    "开启后音轨不直接播放，需要在曲目详情页点「下载音频」；已下载的会保留在本机。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(Space.sm))
                 Text("默认播放类型", style = MaterialTheme.typography.bodyMedium)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
                     val options = listOf("demo" to "示范音频", "accompaniment" to "伴奏", "off" to "仅节拍器")
                     for ((key, label) in options) {
                         FilterChip(
@@ -122,7 +133,7 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit) {
                         )
                     }
                 }
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(Space.sm))
                 Text("音频延迟校准：${settings.audioOffsetMs} ms", style = MaterialTheme.typography.bodyMedium)
                 Slider(
                     value = settings.audioOffsetMs.toFloat(),
@@ -161,47 +172,18 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit) {
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(Space.sm))
                 val busy = vm.updateState is UpdateState.Checking || vm.updateState is UpdateState.Downloading
                 OutlinedButton(
-                    onClick = { vm.checkUpdate() },
+                    onClick = { vm.checkUpdate(manual = true) },
                     enabled = settings.updateUrl.isNotBlank() && !busy
-                ) { Text("立即检查更新") }
+                ) { Text(if (busy) "正在更新…" else "立即检查更新") }
 
-                when (val state = vm.updateState) {
-                    UpdateState.Checking -> Text(
-                        "正在检查更新…",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    is UpdateState.Downloading -> Column {
-                        LinearProgressIndicator(
-                            progress = { state.progress / 100f },
-                            modifier = Modifier.fillMaxWidth().height(4.dp)
-                        )
-                        Text("正在下载更新包：${state.progress}%", style = MaterialTheme.typography.bodySmall)
-                    }
-                    is UpdateState.Updated -> Text(
-                        "已更新到 ${state.versionName}（${state.version}），${state.scoreCount} 首曲目" +
-                            if (state.note.isEmpty()) "" else " · ${state.note}",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                    is UpdateState.NoUpdate -> Text(
-                        state.reason ?: "已是最新版本",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    UpdateState.Idle -> Text(
-                        "填好局域网地址后，启动 App 会自动检查；电脑没开机不会阻塞使用。",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
+                UpdateStatusText(vm.updateState)
             }
 
             Section("关于") {
-                Text("钢琴谱收录与跟练 App · 0.1.0（切片 2）", style = MaterialTheme.typography.bodyMedium)
+                Text("钢琴谱收录与跟练 App · 0.1.0（切片 8）", style = MaterialTheme.typography.bodyMedium)
                 Text(
                     "内置曲谱仅作演示。导入的曲库包与曲谱请自行确认版权，仅限个人使用。",
                     style = MaterialTheme.typography.bodySmall,
@@ -214,7 +196,7 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit) {
 
 @Composable
 private fun Section(title: String, content: @Composable () -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(Space.sm)) {
         Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
         content()
     }

@@ -9,11 +9,14 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.gang.piano.data.AudioCache
 import com.gang.piano.data.CompositeLibrarySource
 import com.gang.piano.data.ImportedLibrarySource
 import com.gang.piano.data.LibraryLoadResult
 import com.gang.piano.data.PackManifest
 import com.gang.piano.data.LibrarySource
+import com.gang.piano.data.MergePlan
+import com.gang.piano.data.MergeResult
 import com.gang.piano.data.PackImporter
 import com.gang.piano.data.PackMerger
 import com.gang.piano.data.PackReader
@@ -22,6 +25,7 @@ import com.gang.piano.data.UpdateChecker
 import com.gang.piano.data.UpdateHttpClient
 import com.gang.piano.data.PracticeState
 import com.gang.piano.data.ScoreMeta
+import com.gang.piano.data.ScorePackageMerger
 import com.gang.piano.data.SettingsSnapshot
 import com.gang.piano.data.SettingsStore
 import com.gang.piano.data.UserScoreImporter
@@ -52,6 +56,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val parser = MusicXmlParser()
     private val settingsStore = SettingsStore(app)
     private val userScoreStore = UserScoreStore(File(app.filesDir, "user-scores-data"))
+    private val audioCache = AudioCache(File(app.filesDir, "audio-cache"))
+
+    /** 音轨缓存变化计数，Compose 读它来刷新「已下载」状态。 */
+    var audioCacheTick by mutableStateOf(0)
+        private set
 
     /** 设置页的单值偏好，Compose 直接读这份快照。 */
     var settings by mutableStateOf(settingsStore.load())
@@ -137,6 +146,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 if (andCheck) checkUpdate()
             } catch (e: Exception) {
                 error = e.message ?: "曲库加载失败"
+                // 本地库坏了也要让用户能靠更新修回来
+                if (andCheck) checkUpdate()
             } finally {
                 loading = false
             }
@@ -149,7 +160,33 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun scoreXmlOf(score: ScoreMeta): String = source.scoreXml(score)
 
-    fun audioUriOf(score: ScoreMeta, kind: String): String? = source.audioUri(score, kind)
+    /**
+     * 按需下载开启时，只有已经缓存到本地的音轨才返回 URI；
+     * 没缓存的返回 null，由 UI 给出「下载音频」按钮。
+     */
+    fun audioUriOf(score: ScoreMeta, kind: String): String? {
+        val path = score.audioPath(kind) ?: return null
+        if (!settings.audioOnDemand) return source.audioUri(score, kind)
+        return audioCache.cachedFile(path)?.let { "file://${it.absolutePath}" }
+    }
+
+    fun audioCached(score: ScoreMeta, kind: String): Boolean {
+        val path = score.audioPath(kind) ?: return false
+        return audioCache.has(path)
+    }
+
+    /** 从当前曲库包把音轨写入本地缓存，返回是否成功。 */
+    fun downloadAudio(score: ScoreMeta, kind: String): Boolean {
+        val path = score.audioPath(kind) ?: return false
+        val bytes = try {
+            source.fileBytes(path)
+        } catch (e: Exception) {
+            return false
+        }
+        val ok = audioCache.save(path, bytes)
+        if (ok) audioCacheTick++
+        return ok
+    }
 
     fun coverUriOf(score: ScoreMeta): String? = source.coverUri(score)
 
@@ -276,7 +313,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun removeUserScore(id: String) {
         viewModelScope.launch(Dispatchers.IO) {
             userScoreStore.remove(id)
-            withContext(Dispatchers.Main) { reload() }
+            // 曲目没了，收藏和练习记录也要跟着走，否则库里留着一堆打不开的脏 id，
+            // 侧栏计数和列表会对不上（"收藏 1、点进去 0 首"）
+            favoriteDao.remove(id)
+            practiceDao.remove(id)
+            withContext(Dispatchers.Main) {
+                favorites.remove(id)
+                practiceStates.remove(id)
+                reload()
+            }
         }
     }
 
@@ -285,10 +330,17 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /**
      * 查 manifest → 下包 → 校验 → 复制当前库到可写目录 → 合并 → 原子换名。
      * 任何失败都只记到 updateState，不让用户卡在错误页。
+     *
+     * [manual] 表示用户点了「检查更新」：没填地址也要给反馈，不能静默返回。
      */
-    fun checkUpdate() {
+    fun checkUpdate(manual: Boolean = false) {
         val url = settings.updateUrl.trim()
-        if (url.isEmpty()) return
+        if (url.isEmpty()) {
+            if (manual) {
+                updateState = UpdateState.NoUpdate("还没填曲库更新地址，先在设置里填一下")
+            }
+            return
+        }
         val now = updateState
         if (now is UpdateState.Checking || now is UpdateState.Downloading) return
 
@@ -298,31 +350,89 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             try {
                 withContext(Dispatchers.Main) { updateState = UpdateState.Checking }
                 val manifestText = UpdateHttpClient.getText(UpdateHttpClient.manifestUrl(url))
-                val lib = library ?: return@launch
-                val version = lib.manifest.versionCode
-                val check = UpdateChecker.check(manifestText, version, lib.manifest.libraryId)
+                val lib = library
+                // 本地曲库读不出来时也要能更新：用设置里记录的版本兜底，靠全量包整库修复
+                val version = lib?.manifest?.versionCode ?: settings.importedVersion
+                val libraryId = lib?.manifest?.libraryId ?: ""
+                val check = UpdateChecker.check(manifestText, version, libraryId)
                 if (!check.hasUpdate || check.info == null) {
                     withContext(Dispatchers.Main) {
-                        updateState = UpdateState.NoUpdate(check.reason ?: "已是最新版本")
+                        updateState = UpdateState.NoUpdate(
+                            check.reason ?: "已是最新版本（v$version）"
+                        )
                     }
                     return@launch
                 }
                 val info = check.info
 
-                val bytes = UpdateHttpClient.getBytes(
-                    UpdateHttpClient.packageUrl(url, info.packageName)
-                ) { progress ->
-                    viewModelScope.launch(Dispatchers.Main) {
-                        updateState = UpdateState.Downloading(progress)
-                    }
+                val singleTargets = info.changedScores.mapNotNull { id ->
+                    info.scorePackages[id]?.let { id to it }
                 }
-                val download = UpdateChecker.verifyDownload(bytes, info)
-                if (!download.ok) {
-                    withContext(Dispatchers.Main) { updateState = UpdateState.NoUpdate(download.reason) }
-                    return@launch
-                }
+                // 本地库不可用时没有可合并的基底，只能整库替换
+                val useSingleScore = lib != null && UpdateChecker.preferSingleScore(info)
 
-                val entries = ZipReader.readAll(bytes)
+                val entries: Map<String, ByteArray>
+                if (useSingleScore) {
+                    // 按曲目逐个下载，最后合成一个累积 patch 再统一合并。
+                    val combined = linkedMapOf<String, ByteArray>()
+                    val packTexts = mutableListOf<String>()
+                    for ((index, target) in singleTargets.withIndex()) {
+                        val pkg = target.second
+                        val bytes = UpdateHttpClient.getBytesResumable(
+                            UpdateHttpClient.scorePackageUrl(url, pkg.packageName)
+                        ) { progress ->
+                            val overall = ((index * 100f + progress) / singleTargets.size)
+                                .toInt().coerceIn(0, 100)
+                            viewModelScope.launch(Dispatchers.Main) {
+                                updateState = UpdateState.Downloading(overall)
+                            }
+                        }
+                        val download = UpdateChecker.verifyBytes(bytes, pkg.sha256, pkg.size)
+                        if (!download.ok) {
+                            withContext(Dispatchers.Main) {
+                                updateState = UpdateState.NoUpdate(download.reason)
+                            }
+                            return@launch
+                        }
+                        val single = ZipReader.readAll(bytes)
+                        val packJson = single["pack.json"]?.toString(Charsets.UTF_8)
+                        if (packJson == null) {
+                            withContext(Dispatchers.Main) {
+                                updateState = UpdateState.NoUpdate("单曲包缺少 pack.json")
+                            }
+                            return@launch
+                        }
+                        packTexts.add(packJson)
+                        for ((path, data) in single) {
+                            if (path != "pack.json") combined[path] = data
+                        }
+                    }
+                    combined["pack.json"] = ScorePackageMerger.merge(
+                        packTexts,
+                        info.libraryId,
+                        info.latestVersionCode,
+                        info.latestVersionName,
+                        version,
+                        info.notes
+                    ).toByteArray(Charsets.UTF_8)
+                    entries = combined
+                } else {
+                    val bytes = UpdateHttpClient.getBytesResumable(
+                        UpdateHttpClient.packageUrl(url, info.packageName)
+                    ) { progress ->
+                        viewModelScope.launch(Dispatchers.Main) {
+                            updateState = UpdateState.Downloading(progress)
+                        }
+                    }
+                    val download = UpdateChecker.verifyDownload(bytes, info)
+                    if (!download.ok) {
+                        withContext(Dispatchers.Main) {
+                            updateState = UpdateState.NoUpdate(download.reason)
+                        }
+                        return@launch
+                    }
+                    entries = ZipReader.readAll(bytes)
+                }
                 val pack = PackImporter.check(entries, currentVersion = version)
                 if (!pack.ok || pack.manifest == null) {
                     withContext(Dispatchers.Main) {
@@ -330,11 +440,32 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     }
                     return@launch
                 }
-                if (pack.manifest.type != "patch") {
-                    withContext(Dispatchers.Main) { updateState = UpdateState.NoUpdate("更新包不是增量包") }
+                if (pack.manifest.type != "patch" && pack.manifest.type != "full") {
+                    withContext(Dispatchers.Main) { updateState = UpdateState.NoUpdate("更新包类型不支持") }
                     return@launch
                 }
-                val merged = PackMerger.plan(lib.manifest, lib.catalog, pack.manifest, entries, version)
+                val merged = if (pack.manifest.type == "full") {
+                    // 全量包直接整库替换，用来修复历史不一致或强制重新同步
+                    val stale = lib?.manifest?.files?.map { it.path }?.filter { it !in entries }.orEmpty()
+                    MergeResult(
+                        ok = true,
+                        reasons = emptyList(),
+                        plan = MergePlan(
+                            filesToWrite = entries,
+                            pathsToDelete = stale,
+                            versionCode = pack.manifest.versionCode,
+                            scoreCount = pack.catalog?.scores?.size ?: 0
+                        )
+                    )
+                } else {
+                    if (lib == null) {
+                        withContext(Dispatchers.Main) {
+                            updateState = UpdateState.NoUpdate("本地曲库不可用，需要后台发一个全量包才能修复")
+                        }
+                        return@launch
+                    }
+                    PackMerger.plan(lib.manifest, lib.catalog, pack.manifest, entries, version)
+                }
                 if (!merged.ok || merged.plan == null) {
                     withContext(Dispatchers.Main) {
                         updateState = UpdateState.NoUpdate(merged.reasons.joinToString("；"))
@@ -346,7 +477,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 // 内置库在 assets 里不可写，先把当前完整库复制到本地临时目录再合并
                 val root = File(ctx.filesDir, "library")
                 tmp = File(root, ".tmp-${System.currentTimeMillis()}")
-                for (f in lib.manifest.files) {
+                for (f in lib?.manifest?.files.orEmpty()) {
                     val out = File(tmp, f.path)
                     out.parentFile?.mkdirs()
                     out.writeBytes(source.fileBytes(f.path))
@@ -359,6 +490,19 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 }
 
                 val newManifest = PackManifest.fromJson(String(plan.filesToWrite["pack.json"]!!))
+                val manifestPaths = newManifest.files.map { it.path }.toSet()
+                val missing = pack.catalog?.scores
+                    ?.map { it.scorePath }
+                    ?.filter { it !in manifestPaths }
+                    .orEmpty()
+                if (missing.isNotEmpty()) {
+                    withContext(Dispatchers.Main) {
+                        updateState = UpdateState.NoUpdate(
+                            "更新包的 catalog 引用了缺失文件：${missing.take(3).joinToString("、")}"
+                        )
+                    }
+                    return@launch
+                }
                 val verified = PackVerifier.verifyFiles(newManifest) { path ->
                     File(tmp, path).takeIf { it.isFile }?.readBytes()
                 }

@@ -9,14 +9,17 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.unit.dp
 import com.gang.piano.domain.Hand
 import com.gang.piano.domain.ScoreTimeline
 import com.gang.piano.ui.playback.HandMode
 import com.gang.piano.ui.theme.LeftHandColor
+import com.gang.piano.ui.theme.PracticeMetrics
 import com.gang.piano.ui.theme.RightHandColor
 
-/** 音符从上方落到参考线所需的时间，决定"看得多远" */
-private const val LOOK_AHEAD_MS = 2800f
+/** 基准下落速度：300dp 的高度走完 2.8 秒。区域变高时按同速度延长时间，块的视觉长度才不会跟着变粗。 */
+private const val BASE_TRAVEL_DP = 300f
+private const val BASE_LOOK_AHEAD_MS = 2800f
 
 /**
  * 下落音符区。不做任何判定，纯粹是视觉引导：
@@ -44,7 +47,11 @@ fun FallingNotes(
         val h = size.height
         val hitLineY = h - 10f
         val travel = hitLineY - 8f
-        val layout = PianoLayout(keyboardLow, keyboardHigh, size.width)
+        // 必须和键盘用同一套坐标系（含键宽上限与居中偏移），否则音符会落到琴键之外
+        val layout = PianoLayout(
+            keyboardLow, keyboardHigh, size.width,
+            PracticeMetrics.KeyMaxWidth.toPx()
+        )
 
         // 参考线
         drawLine(
@@ -54,15 +61,19 @@ fun FallingNotes(
             strokeWidth = 3f
         )
 
+        // 保持恒定下落速度：区域越高看得越远，但音符块的像素长度不随之拉长
+        val lookAheadMs = BASE_LOOK_AHEAD_MS *
+            (travel / BASE_TRAVEL_DP.dp.toPx()).coerceIn(0.8f, 2.2f)
+
         for (note in timeline.notes) {
             if (note.midi < keyboardLow || note.midi > keyboardHigh) continue
 
             val startOffset = (note.startMs - playheadMs).toFloat()
-            if (startOffset > LOOK_AHEAD_MS) continue
+            if (startOffset > lookAheadMs) continue
             if (note.endMs - playheadMs <= 0L) continue
 
-            val yStart = hitLineY - (startOffset / LOOK_AHEAD_MS) * travel
-            val yEnd = hitLineY - (((note.endMs - playheadMs).toFloat()) / LOOK_AHEAD_MS) * travel
+            val yStart = hitLineY - (startOffset / lookAheadMs) * travel
+            val yEnd = hitLineY - (((note.endMs - playheadMs).toFloat()) / lookAheadMs) * travel
 
             var bottom = minOf(yStart, hitLineY)
             var top = maxOf(yEnd, 0f)

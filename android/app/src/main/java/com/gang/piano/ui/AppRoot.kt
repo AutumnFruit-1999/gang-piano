@@ -4,13 +4,16 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -27,6 +30,7 @@ import com.gang.piano.ui.library.LibraryScreen
 import com.gang.piano.ui.practice.PracticeScreen
 import com.gang.piano.ui.score.ScoreScreen
 import com.gang.piano.ui.settings.SettingsScreen
+import com.gang.piano.ui.theme.Space
 
 sealed interface Route {
     data object Library : Route
@@ -53,7 +57,7 @@ fun AppRoot(vm: AppViewModel = viewModel()) {
     when {
         vm.loading -> Centered {
             CircularProgressIndicator()
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(Space.lg))
             Text("正在读取曲库…", style = MaterialTheme.typography.bodyLarge)
         }
 
@@ -61,13 +65,17 @@ fun AppRoot(vm: AppViewModel = viewModel()) {
             title = "曲库读取失败",
             body = vm.error ?: "",
             actionLabel = "重试",
-            onAction = { vm.reload() }
-        )
+            onAction = { vm.reload() },
+            secondaryLabel = "从更新地址修复",
+            onSecondary = { vm.checkUpdate(manual = true) }
+        ) {
+            UpdateStatusText(vm.updateState, idleHint = null)
+        }
 
         else -> {
             val library = vm.library
             if (library == null) {
-                MessagePane("曲库为空", "安装包里没有找到曲库包", "重试") { vm.reload() }
+                MessagePane("曲库为空", "安装包里没有找到曲库包", "重试", { vm.reload() })
                 return
             }
 
@@ -87,9 +95,9 @@ fun AppRoot(vm: AppViewModel = viewModel()) {
                 is Route.Detail -> {
                     val score = vm.scoreById(r.scoreId)
                     if (score == null) {
-                        MessagePane("曲目不存在", "可能在更新中被移除", "返回") {
+                        MessagePane("曲目不存在", "可能在更新中被移除", "返回", {
                             route = Route.Library
-                        }
+                        })
                     } else {
                         ScoreDetailScreen(
                             vm = vm,
@@ -104,9 +112,9 @@ fun AppRoot(vm: AppViewModel = viewModel()) {
                 is Route.Score -> {
                     val score = vm.scoreById(r.scoreId)
                     if (score == null) {
-                        MessagePane("曲目不存在", "可能在更新中被移除", "返回") {
+                        MessagePane("曲目不存在", "可能在更新中被移除", "返回", {
                             route = Route.Library
-                        }
+                        })
                     } else {
                         ScoreScreen(
                             vm = vm,
@@ -119,9 +127,9 @@ fun AppRoot(vm: AppViewModel = viewModel()) {
                 is Route.Practice -> {
                     val score = vm.scoreById(r.scoreId)
                     if (score == null) {
-                        MessagePane("曲目不存在", "可能在更新中被移除", "返回") {
+                        MessagePane("曲目不存在", "可能在更新中被移除", "返回", {
                             route = Route.Library
-                        }
+                        })
                     } else {
                         PracticeScreen(
                             vm = vm,
@@ -144,18 +152,33 @@ private fun Centered(content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun MessagePane(title: String, body: String, actionLabel: String, onAction: () -> Unit) {
+private fun MessagePane(
+    title: String,
+    body: String,
+    actionLabel: String,
+    onAction: () -> Unit,
+    secondaryLabel: String? = null,
+    onSecondary: (() -> Unit)? = null,
+    footer: @Composable () -> Unit = {}
+) {
     Centered {
         Text(title, style = MaterialTheme.typography.titleLarge)
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(Space.sm))
         Text(
             body,
             style = MaterialTheme.typography.bodyMedium,
             textAlign = TextAlign.Center,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 32.dp)
+            modifier = Modifier.padding(horizontal = Space.xxl)
         )
-        Spacer(Modifier.height(20.dp))
-        Button(onClick = onAction) { Text(actionLabel) }
+        Spacer(Modifier.height(Space.xl))
+        Row(horizontalArrangement = Arrangement.spacedBy(Space.md)) {
+            Button(onClick = onAction) { Text(actionLabel) }
+            if (secondaryLabel != null && onSecondary != null) {
+                OutlinedButton(onClick = onSecondary) { Text(secondaryLabel) }
+            }
+        }
+        Spacer(Modifier.height(Space.md))
+        Box(Modifier.width(360.dp), contentAlignment = Alignment.Center) { footer() }
     }
 }

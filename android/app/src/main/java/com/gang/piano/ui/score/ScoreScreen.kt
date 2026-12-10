@@ -48,6 +48,7 @@ import com.gang.piano.ui.AppViewModel
 import com.gang.piano.ui.formatMs
 import com.gang.piano.ui.playback.AudioSource
 import com.gang.piano.ui.playback.PlaybackEngine
+import com.gang.piano.ui.theme.Space
 
 @Composable
 fun ScoreScreen(
@@ -60,7 +61,7 @@ fun ScoreScreen(
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text("谱面无法渲染", style = MaterialTheme.typography.titleLarge)
-                Spacer(Modifier.width(8.dp))
+                Spacer(Modifier.width(Space.sm))
                 Text(
                     vm.parseErrorOf(score.id) ?: "解析失败",
                     style = MaterialTheme.typography.bodyMedium,
@@ -101,7 +102,7 @@ fun ScoreScreen(
     Column(Modifier.fillMaxSize()) {
         Surface(color = MaterialTheme.colorScheme.surface, tonalElevation = 1.dp) {
             Row(
-                Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
+                Modifier.fillMaxWidth().padding(horizontal = Space.sm, vertical = Space.sm),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 IconButton(onClick = onBack) {
@@ -112,7 +113,7 @@ fun ScoreScreen(
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold
                 )
-                Spacer(Modifier.width(16.dp))
+                Spacer(Modifier.width(Space.lg))
                 Text(
                     "第 ${engine.currentMeasureIndex + 1} / ${timeline.measures.size} 小节 · ${formatMs(engine.playheadMs)}",
                     style = MaterialTheme.typography.bodyMedium,
@@ -161,12 +162,12 @@ fun ScoreScreen(
             renderError?.let {
                 Surface(
                     color = MaterialTheme.colorScheme.errorContainer,
-                    modifier = Modifier.fillMaxWidth().padding(16.dp)
+                    modifier = Modifier.fillMaxWidth().padding(Space.lg)
                 ) {
                     Text(
                         "谱面渲染失败：$it",
                         style = MaterialTheme.typography.bodyMedium,
-                        modifier = Modifier.padding(12.dp)
+                        modifier = Modifier.padding(Space.md)
                     )
                 }
             }
@@ -175,9 +176,9 @@ fun ScoreScreen(
         Surface(color = MaterialTheme.colorScheme.surface, tonalElevation = 2.dp) {
             Row(
                 Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                    .padding(horizontal = Space.md, vertical = Space.sm),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(Space.sm)
             ) {
                 IconButton(onClick = { engine.togglePlay() }) {
                     Icon(

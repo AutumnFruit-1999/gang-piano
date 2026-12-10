@@ -27,6 +27,7 @@ import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.GridOn
 import androidx.compose.material.icons.outlined.Piano
+import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -60,6 +61,7 @@ import com.gang.piano.ui.formatDuration
 import com.gang.piano.ui.midiLabel
 import com.gang.piano.ui.theme.LeftHandColor
 import com.gang.piano.ui.theme.RightHandColor
+import com.gang.piano.ui.theme.Space
 
 @Composable
 fun ScoreDetailScreen(
@@ -87,6 +89,7 @@ fun ScoreDetailScreen(
     }
 
     var preset by remember { mutableStateOf(vm.presetOf(score.id)) }
+    val cacheTick = vm.audioCacheTick
 
     fun playPreview(kind: String) {
         val uri = vm.audioUriOf(score, kind)
@@ -109,7 +112,7 @@ fun ScoreDetailScreen(
             // 顶部栏
             Surface(color = MaterialTheme.colorScheme.surface, tonalElevation = 1.dp) {
                 Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp),
+                    Modifier.fillMaxWidth().padding(horizontal = Space.sm, vertical = Space.sm),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     IconButton(onClick = onBack) {
@@ -140,7 +143,7 @@ fun ScoreDetailScreen(
                             .weight(0.85f)
                             .fillMaxHeight()
                             .verticalScroll(rememberScrollState())
-                            .padding(28.dp)
+                            .padding(Space.xxl)
                     )
                     ActionPane(
                         vm = vm,
@@ -158,15 +161,15 @@ fun ScoreDetailScreen(
                             .weight(1.15f)
                             .fillMaxHeight()
                             .verticalScroll(rememberScrollState())
-                            .padding(28.dp)
+                            .padding(Space.xxl)
                     )
                 }
             } else {
                 Column(
-                    Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp)
+                    Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(Space.xl)
                 ) {
                     InfoPane(vm, score, Modifier.fillMaxWidth())
-                    Spacer(Modifier.height(24.dp))
+                    Spacer(Modifier.height(Space.xl))
                     ActionPane(
                         vm = vm,
                         score = score,
@@ -215,7 +218,7 @@ private fun InfoPane(vm: AppViewModel, score: ScoreMeta, modifier: Modifier = Mo
             }
         }
 
-        Spacer(Modifier.height(18.dp))
+        Spacer(Modifier.height(Space.lg))
         Text(score.title, style = MaterialTheme.typography.displaySmall)
         Text(
             buildString {
@@ -226,7 +229,7 @@ private fun InfoPane(vm: AppViewModel, score: ScoreMeta, modifier: Modifier = Mo
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
 
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(Space.lg))
         FlowRowItems(
             listOf(
                 score.difficultyLabel,
@@ -238,19 +241,19 @@ private fun InfoPane(vm: AppViewModel, score: ScoreMeta, modifier: Modifier = Mo
             )
         )
 
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(Space.md))
         if (score.tags.isNotEmpty()) {
             FlowRowItems(score.tags.map { "#$it" })
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(Space.md))
         }
 
         Row {
             if (score.hasFingering) Badge("含指法", RightHandColor)
-            Spacer(Modifier.width(8.dp))
+            Spacer(Modifier.width(Space.sm))
             if (score.hasPedal) Badge("含踏板", LeftHandColor)
         }
 
-        Spacer(Modifier.height(18.dp))
+        Spacer(Modifier.height(Space.lg))
         Text(
             "版权：${score.copyright}",
             style = MaterialTheme.typography.bodyMedium,
@@ -271,6 +274,7 @@ private fun ActionPane(
     onScore: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val cacheTick = vm.audioCacheTick
     Column(modifier) {
         Row {
             EntryCard(
@@ -281,7 +285,7 @@ private fun ActionPane(
                 onClick = onPractice,
                 modifier = Modifier.weight(1f)
             )
-            Spacer(Modifier.width(14.dp))
+            Spacer(Modifier.width(Space.lg))
             EntryCard(
                 title = "五线谱钢琴谱",
                 subtitle = "阅谱、缩放、播放高亮",
@@ -292,9 +296,9 @@ private fun ActionPane(
             )
         }
 
-        Spacer(Modifier.height(26.dp))
+        Spacer(Modifier.height(Space.xxl))
         Text("试听", style = MaterialTheme.typography.titleMedium)
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(Space.sm))
 
         if (!score.audio.hasAny) {
             Text(
@@ -305,17 +309,43 @@ private fun ActionPane(
         } else {
             Row {
                 PreviewButton("示范音频", "demo", playingKind, score, vm, onPlayPreview)
-                Spacer(Modifier.width(10.dp))
+                Spacer(Modifier.width(Space.sm))
                 PreviewButton("伴奏", "accompaniment", playingKind, score, vm, onPlayPreview)
-                Spacer(Modifier.width(10.dp))
+                Spacer(Modifier.width(Space.sm))
                 PreviewButton("节拍器", "metronome", playingKind, score, vm, onPlayPreview)
+            }
+
+            if (vm.settings.audioOnDemand) {
+                Spacer(Modifier.height(Space.sm))
+                val kinds = listOf(
+                    "demo" to "示范", "accompaniment" to "伴奏", "metronome" to "节拍器"
+                ).filter { score.audioPath(it.first) != null }
+                Row(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+                    for ((kind, label) in kinds) {
+                        Button(
+                            onClick = { vm.downloadAudio(score, kind) },
+                            enabled = !(cacheTick >= 0 && vm.audioCached(score, kind))
+                        ) {
+                            Text(
+                                if (cacheTick >= 0 && vm.audioCached(score, kind))
+                                    "已下载 $label"
+                                else "下载 $label"
+                            )
+                        }
+                    }
+                }
+                Text(
+                    "按需下载已开启：先下载音轨，再点上面的试听按钮。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
         }
 
         val record = vm.practiceStateOf(score.id)
-        Spacer(Modifier.height(26.dp))
+        Spacer(Modifier.height(Space.xxl))
         Text("最近练习", style = MaterialTheme.typography.titleMedium)
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(Space.sm))
         if (record.hasPracticed) {
             val total = vm.timelineOf(score.id)?.measures?.size ?: 0
             val where = if (total > 0) "第 ${record.lastMeasure + 1} / $total 小节" else "第 ${record.lastMeasure + 1} 小节"
@@ -332,38 +362,38 @@ private fun ActionPane(
             )
         }
 
-        Spacer(Modifier.height(26.dp))
+        Spacer(Modifier.height(Space.xxl))
         Text("本次练习预设", style = MaterialTheme.typography.titleMedium)
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(Space.sm))
 
         Text("默认播放", style = MaterialTheme.typography.bodyMedium)
-        Spacer(Modifier.height(6.dp))
+        Spacer(Modifier.height(Space.sm))
         Row {
             listOf("demo" to "示范", "accompaniment" to "伴奏", "off" to "仅节拍器").forEach { (key, label) ->
                 FilterChip(
                     selected = preset.audioSourceKey == key,
                     onClick = { onPresetChange(preset.copy(audioSourceKey = key)) },
                     label = { Text(label) },
-                    modifier = Modifier.padding(end = 8.dp)
+                    modifier = Modifier.padding(end = Space.sm)
                 )
             }
         }
 
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(Space.sm))
         Text("默认分手", style = MaterialTheme.typography.bodyMedium)
-        Spacer(Modifier.height(6.dp))
+        Spacer(Modifier.height(Space.sm))
         Row {
             listOf("both" to "双手", "left" to "左手", "right" to "右手").forEach { (key, label) ->
                 FilterChip(
                     selected = preset.handKey == key,
                     onClick = { onPresetChange(preset.copy(handKey = key)) },
                     label = { Text(label) },
-                    modifier = Modifier.padding(end = 8.dp)
+                    modifier = Modifier.padding(end = Space.sm)
                 )
             }
         }
 
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(Space.sm))
         Text("初始速度 ${"%.1f".format(preset.speed)}x", style = MaterialTheme.typography.bodyMedium)
         Slider(
             value = preset.speed,
@@ -395,7 +425,7 @@ private fun PreviewButton(
             .clickable(enabled = available) { onPlay(kind) }
     ) {
         Row(
-            Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+            Modifier.padding(horizontal = Space.lg, vertical = Space.md),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Icon(
@@ -404,7 +434,7 @@ private fun PreviewButton(
                 tint = if (available) MaterialTheme.colorScheme.primary
                 else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
             )
-            Spacer(Modifier.width(6.dp))
+            Spacer(Modifier.width(Space.sm))
             Text(
                 label,
                 style = MaterialTheme.typography.bodyLarge,
@@ -433,11 +463,11 @@ private fun EntryCard(
             .clickable(onClick = onClick)
     ) {
         Column(
-            Modifier.fillMaxSize().padding(18.dp),
+            Modifier.fillMaxSize().padding(Space.lg),
             verticalArrangement = Arrangement.Center
         ) {
             icon()
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(Space.sm))
             Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
             Text(
                 subtitle,
@@ -452,10 +482,10 @@ private fun EntryCard(
 private fun FlowRowItems(items: List<String>) {
     Column {
         items.chunked(3).forEach { row ->
-            Row(Modifier.padding(bottom = 8.dp)) {
+            Row(Modifier.padding(bottom = Space.sm)) {
                 row.forEach {
                     Badge(it, MaterialTheme.colorScheme.primary)
-                    Spacer(Modifier.width(8.dp))
+                    Spacer(Modifier.width(Space.sm))
                 }
             }
         }
@@ -469,7 +499,7 @@ private fun Badge(text: String, color: Color) {
             text,
             style = MaterialTheme.typography.bodyMedium,
             color = color,
-            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+            modifier = Modifier.padding(horizontal = Space.sm, vertical = Space.xs)
         )
     }
 }

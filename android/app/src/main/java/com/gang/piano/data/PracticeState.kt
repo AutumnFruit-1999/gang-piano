@@ -14,7 +14,8 @@ data class PracticeState(
     val handKey: String = "both",
     val audioSourceKey: String = "demo",
     val metronome: Boolean = false,
-    val keyboardRangeKey: String = "auto",
+    // 默认整架 88 键：键位与真琴一致，换曲子不用重建空间记忆
+    val keyboardRangeKey: String = "full",
     val fingering: Boolean = true,
     val pedal: Boolean = false,
     val loopStart: Int = -1,

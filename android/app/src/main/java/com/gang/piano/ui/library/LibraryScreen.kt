@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
@@ -35,6 +36,7 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.ViewList
 import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
@@ -64,10 +66,13 @@ import coil.compose.AsyncImage
 import com.gang.piano.data.LibraryLoadResult
 import com.gang.piano.data.ScoreMeta
 import com.gang.piano.ui.AppViewModel
+import com.gang.piano.ui.UpdateState
+import com.gang.piano.ui.UpdateStatusText
 import com.gang.piano.ui.UserImportState
 import com.gang.piano.ui.formatDuration
 import com.gang.piano.ui.theme.LeftHandColor
 import com.gang.piano.ui.theme.RightHandColor
+import com.gang.piano.ui.theme.Space
 
 private enum class Entry(val label: String) {
     ALL("全部曲谱"), FAVORITES("我的收藏"), RECENT("最近练习"), IMPORTED("我的导入")
@@ -96,6 +101,8 @@ fun LibraryScreen(
     var difficulties by remember { mutableStateOf(setOf<String>()) }
     var sort by remember { mutableStateOf(Sort.DEFAULT) }
     var listMode by remember { mutableStateOf(false) }
+    // 长按导入曲谱不直接删，先弹确认——误触代价是整首曲子连同练习记录
+    var pendingDelete by remember { mutableStateOf<ScoreMeta?>(null) }
     val pickScore = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) vm.importUserScore(uri)
     }
@@ -104,7 +111,13 @@ fun LibraryScreen(
     val userCount = all.count { it.id.startsWith("user-") }
     // 最近练过的曲目 id，按时间倒序；读取它会订阅练习记录的变化
     val recentIds = vm.recentScoreIds()
-    val filtered = remember(query, entry, difficulties, sort, vm.favorites.toList().size, recentIds) {
+    // 收藏和练习记录里会留下已经不在曲库的 id（删掉的导入曲、换过 id 的旧版本曲），
+    // 侧栏计数只数"当前曲库里真能打开的那几首"，否则会出现"收藏 1、点进去 0 首"
+    val libraryIds = remember(all) { all.mapTo(HashSet()) { it.id } }
+    val favIds = vm.favorites.toList()
+    val favoriteCount = countInLibrary(favIds, libraryIds)
+    val recentCount = countInLibrary(recentIds, libraryIds)
+    val filtered = remember(query, entry, difficulties, sort, favIds, recentIds) {
         var list = all
         if (entry == Entry.FAVORITES) list = list.filter { vm.isFavorite(it.id) }
         if (entry == Entry.IMPORTED) list = list.filter { it.id.startsWith("user-") }
@@ -147,19 +160,19 @@ fun LibraryScreen(
             when (val state = vm.userImportState) {
                 UserImportState.Running -> Text(
                     "正在导入曲谱…",
-                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
+                    modifier = Modifier.padding(horizontal = Space.xl, vertical = Space.sm),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 is UserImportState.Success -> Text(
                     "已导入「${state.title}」",
-                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
+                    modifier = Modifier.padding(horizontal = Space.xl, vertical = Space.sm),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.primary
                 )
                 is UserImportState.Failed -> Text(
                     "导入失败：${state.reason}",
-                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
+                    modifier = Modifier.padding(horizontal = Space.xl, vertical = Space.sm),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.error
                 )
@@ -176,30 +189,48 @@ fun LibraryScreen(
                         onToggleDifficulty = { d ->
                             difficulties = if (d in difficulties) difficulties - d else difficulties + d
                         },
-                        favoriteCount = vm.favorites.size,
-                        practicedCount = vm.practicedCount(),
+                        favoriteCount = favoriteCount,
+                        practicedCount = recentCount,
                         userCount = userCount,
+                        updateState = vm.updateState,
+                        onCheckUpdate = { vm.checkUpdate(manual = true) },
                         modifier = Modifier.width(248.dp)
                     )
                 }
 
                 Box(Modifier.weight(1f).fillMaxSize()) {
                     if (filtered.isEmpty()) {
-                        EmptyState(
-                            hasFilter = query.isNotBlank() || difficulties.isNotEmpty() || entry != Entry.ALL,
-                            importedEmpty = entry == Entry.IMPORTED,
-                            onClear = {
-                                query = ""
-                                difficulties = emptySet()
-                                entry = Entry.ALL
+                        Column(Modifier.fillMaxSize()) {
+                            Box(Modifier.weight(1f)) {
+                                EmptyState(
+                                    hasFilter = query.isNotBlank() ||
+                                        difficulties.isNotEmpty() ||
+                                        entry != Entry.ALL,
+                                    importedEmpty = entry == Entry.IMPORTED,
+                                    onClear = {
+                                        query = ""
+                                        difficulties = emptySet()
+                                        entry = Entry.ALL
+                                    }
+                                )
                             }
-                        )
+                            // 窄屏没有侧栏，空库时也要能在这里拉更新
+                            if (!wide) {
+                                UpdateEntry(
+                                    library = library,
+                                    updateState = vm.updateState,
+                                    onCheckUpdate = { vm.checkUpdate(manual = true) },
+                                    modifier = Modifier.padding(horizontal = Space.xl, vertical = Space.md),
+                                    compact = true
+                                )
+                            }
+                        }
                     } else {
                         LazyVerticalGrid(
                             columns = GridCells.Fixed(if (listMode) 1 else if (wide) 4 else 2),
-                            contentPadding = androidx.compose.foundation.layout.PaddingValues(20.dp),
-                            horizontalArrangement = Arrangement.spacedBy(18.dp),
-                            verticalArrangement = Arrangement.spacedBy(18.dp),
+                            contentPadding = androidx.compose.foundation.layout.PaddingValues(Space.xl),
+                            horizontalArrangement = Arrangement.spacedBy(Space.lg),
+                            verticalArrangement = Arrangement.spacedBy(Space.lg),
                             modifier = Modifier.fillMaxSize()
                         ) {
                             items(filtered, key = { it.id }) { score ->
@@ -212,16 +243,51 @@ fun LibraryScreen(
                                     listMode = listMode,
                                     onClick = { onOpenScore(score) },
                                     onLongClick = {
-                                        if (score.id.startsWith("user-")) vm.removeUserScore(score.id)
+                                        if (score.id.startsWith("user-")) pendingDelete = score
                                         else vm.toggleFavorite(score.id)
                                     }
                                 )
+                            }
+                            if (!wide) {
+                                // 窄屏把状态条放在列表末尾，跟着内容一起滚
+                                item(span = { GridItemSpan(maxLineSpan) }) {
+                                    UpdateEntry(
+                                        library = library,
+                                        updateState = vm.updateState,
+                                        onCheckUpdate = { vm.checkUpdate(manual = true) },
+                                        modifier = Modifier.fillMaxWidth().padding(top = Space.xs),
+                                        compact = true
+                                    )
+                                }
                             }
                         }
                     }
                 }
             }
         }
+    }
+
+    pendingDelete?.let { target ->
+        AlertDialog(
+            onDismissRequest = { pendingDelete = null },
+            title = { Text("删除导入曲谱") },
+            text = {
+                Text("「${target.title}」会从曲库移除，练习记录一并清空。内置曲谱不受影响。")
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        vm.removeUserScore(target.id)
+                        pendingDelete = null
+                    }
+                ) {
+                    Text("删除", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDelete = null }) { Text("取消") }
+            }
+        )
     }
 }
 
@@ -239,7 +305,7 @@ private fun LibraryTopBar(
 ) {
     Surface(color = MaterialTheme.colorScheme.surface, tonalElevation = 1.dp) {
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp),
+            Modifier.fillMaxWidth().padding(horizontal = Space.xl, vertical = Space.md),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
@@ -247,7 +313,7 @@ private fun LibraryTopBar(
                 style = MaterialTheme.typography.headlineMedium,
                 fontWeight = FontWeight.SemiBold
             )
-            Spacer(Modifier.width(20.dp))
+            Spacer(Modifier.width(Space.xl))
 
             OutlinedTextField(
                 value = query,
@@ -260,7 +326,7 @@ private fun LibraryTopBar(
                 shape = RoundedCornerShape(14.dp)
             )
 
-            Spacer(Modifier.width(16.dp))
+            Spacer(Modifier.width(Space.lg))
 
             Text(
                 "$resultCount 首",
@@ -268,7 +334,7 @@ private fun LibraryTopBar(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
 
-            Spacer(Modifier.width(8.dp))
+            Spacer(Modifier.width(Space.sm))
 
             SortMenu(sort = sort, onSortChange = onSortChange)
 
@@ -321,6 +387,8 @@ private fun Sidebar(
     favoriteCount: Int,
     practicedCount: Int,
     userCount: Int,
+    updateState: UpdateState,
+    onCheckUpdate: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     Column(
@@ -328,14 +396,14 @@ private fun Sidebar(
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f))
             .verticalScroll(rememberScrollState())
-            .padding(16.dp)
+            .padding(Space.lg)
     ) {
         Text(
             "曲库",
             style = MaterialTheme.typography.titleMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(Space.sm))
 
         Entry.entries.forEach { e ->
             val count = when (e) {
@@ -351,7 +419,7 @@ private fun Sidebar(
                 shape = RoundedCornerShape(12.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(vertical = 2.dp)
+                    .padding(vertical = Space.xs)
                     .clip(RoundedCornerShape(12.dp))
                     .combinedClickable(
                         onClick = { onEntryChange(e) },
@@ -359,7 +427,7 @@ private fun Sidebar(
                     )
             ) {
                 Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 12.dp),
+                    Modifier.fillMaxWidth().padding(horizontal = Space.md, vertical = Space.md),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
@@ -378,34 +446,74 @@ private fun Sidebar(
             }
         }
 
-        Spacer(Modifier.height(20.dp))
+        Spacer(Modifier.height(Space.xl))
         Text(
             "难度",
             style = MaterialTheme.typography.titleMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(Space.sm))
 
         DIFFICULTIES.forEach { (key, label) ->
             FilterChip(
                 selected = key in difficulties,
                 onClick = { onToggleDifficulty(key) },
                 label = { Text(label) },
-                modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp)
+                modifier = Modifier.fillMaxWidth().padding(vertical = Space.xs)
             )
         }
 
-        Spacer(Modifier.height(20.dp))
-        Text(
-            "库版本 v${library.manifest.versionCode} · ${library.manifest.type}",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
+        Spacer(Modifier.height(Space.xl))
+        UpdateEntry(
+            library = library,
+            updateState = updateState,
+            onCheckUpdate = onCheckUpdate
         )
-        Text(
-            "校验 ${library.verifiedFiles}/${library.manifest.files.size} 个文件",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
+    }
+}
+
+/**
+ * 库版本 + 校验数 + 检查更新入口。
+ * [compact] 用于窄屏曲库页底部横条；不传则用于侧栏纵向排列。
+ */
+@Composable
+private fun UpdateEntry(
+    library: LibraryLoadResult,
+    updateState: UpdateState,
+    onCheckUpdate: () -> Unit,
+    modifier: Modifier = Modifier,
+    compact: Boolean = false
+) {
+    val busy = updateState is UpdateState.Checking || updateState is UpdateState.Downloading
+    val versionText = "库版本 v${library.manifest.versionCode} · ${library.manifest.type}"
+    val verifyText = "校验 ${library.verifiedFiles}/${library.manifest.files.size} 个文件"
+    val textStyle = if (compact) {
+        MaterialTheme.typography.bodySmall
+    } else {
+        MaterialTheme.typography.bodyMedium
+    }
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    val button: @Composable () -> Unit = {
+        TextButton(onClick = onCheckUpdate, enabled = !busy) {
+            Text(if (busy) "更新中…" else "检查更新")
+        }
+    }
+
+    Column(modifier) {
+        if (compact) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(versionText, style = textStyle, color = muted)
+                    Text(verifyText, style = textStyle, color = muted)
+                }
+                button()
+            }
+        } else {
+            Text(versionText, style = textStyle, color = muted)
+            Text(verifyText, style = textStyle, color = muted)
+            button()
+        }
+        UpdateStatusText(updateState, idleHint = null)
     }
 }
 
@@ -430,19 +538,26 @@ private fun ScoreCard(
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
     ) {
         if (listMode) {
-            Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.padding(Space.md), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(88.dp).clip(RoundedCornerShape(12.dp))) {
                     Cover(coverUri)
                 }
-                Spacer(Modifier.width(16.dp))
+                Spacer(Modifier.width(Space.lg))
                 Column(Modifier.weight(1f)) {
-                    Text(score.title, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        score.title,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Spacer(Modifier.height(Space.xs))
                     Text(
                         score.composer,
-                        style = MaterialTheme.typography.bodyMedium,
+                        style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    Spacer(Modifier.height(6.dp))
+                    Spacer(Modifier.height(Space.sm))
                     MetaRow(score, progress)
                 }
                 FavoriteMark(favorite)
@@ -452,27 +567,30 @@ private fun ScoreCard(
                 Box(Modifier.fillMaxWidth().aspectRatio(1.15f)) {
                     Cover(coverUri)
                     Row(
-                        Modifier.fillMaxWidth().padding(10.dp),
+                        Modifier.fillMaxWidth().padding(Space.sm),
                         horizontalArrangement = Arrangement.End
                     ) {
                         FavoriteMark(favorite)
                     }
                 }
-                Column(Modifier.padding(14.dp)) {
+                // 卡片内容用 12 而不是 16：4 列布局下多 4dp 内边距就会把「小星星（MIDI 测试）」这类长标题挤成省略号
+                Column(Modifier.padding(Space.md)) {
                     Text(
                         score.title,
-                        style = MaterialTheme.typography.titleLarge,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
+                    Spacer(Modifier.height(Space.xs))
                     Text(
                         score.composer,
-                        style = MaterialTheme.typography.bodyMedium,
+                        style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                    Spacer(Modifier.height(10.dp))
+                    Spacer(Modifier.height(Space.sm))
                     MetaRow(score, progress)
                 }
             }
@@ -485,20 +603,20 @@ private fun MetaRow(score: ScoreMeta, progress: Int?) {
     Column {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Badge(score.difficultyLabel, MaterialTheme.colorScheme.primary)
-            Spacer(Modifier.width(8.dp))
+            Spacer(Modifier.width(Space.sm))
             Text(
                 "${score.bpm} BPM · ${formatDuration(score.durationSec)}",
-                style = MaterialTheme.typography.bodyMedium,
+                style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
         }
         if (progress != null) {
-            Spacer(Modifier.height(6.dp))
+            Spacer(Modifier.height(Space.sm))
             Text(
                 "上次练到第 $progress 小节",
-                style = MaterialTheme.typography.bodyMedium,
+                style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.primary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -515,9 +633,9 @@ private fun Badge(text: String, color: Color) {
     ) {
         Text(
             text,
-            style = MaterialTheme.typography.bodyMedium,
+            style = MaterialTheme.typography.labelSmall,
             color = color,
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+            modifier = Modifier.padding(horizontal = Space.sm, vertical = Space.xs)
         )
     }
 }
@@ -566,10 +684,10 @@ private fun EmptyState(hasFilter: Boolean, importedEmpty: Boolean, onClear: () -
                 },
                 style = MaterialTheme.typography.titleLarge
             )
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(Space.sm))
             Text(
                 when {
-                    importedEmpty -> "点右上角的 + 选择 MusicXML 文件，长按曲目可删除"
+                    importedEmpty -> "点右上角的 + 选择 MusicXML 或 MIDI 文件，长按可删除"
                     hasFilter -> "试试放宽筛选条件"
                     else -> "在后台导入曲谱后重新打包"
                 },
@@ -577,7 +695,7 @@ private fun EmptyState(hasFilter: Boolean, importedEmpty: Boolean, onClear: () -
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             if (hasFilter && !importedEmpty) {
-                Spacer(Modifier.height(16.dp))
+                Spacer(Modifier.height(Space.lg))
                 TextButton(onClick = onClear) { Text("清除筛选") }
             }
         }

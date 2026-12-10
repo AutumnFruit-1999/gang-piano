@@ -1,8 +1,13 @@
 package com.gang.piano.ui.practice
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -11,23 +16,32 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.FullscreenExit
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Replay
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -38,6 +52,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -51,7 +66,9 @@ import com.gang.piano.ui.playback.HandMode
 import com.gang.piano.ui.playback.KeyboardRange
 import com.gang.piano.ui.playback.PlaybackEngine
 import com.gang.piano.ui.theme.LeftHandColor
+import com.gang.piano.ui.theme.PracticeMetrics
 import com.gang.piano.ui.theme.RightHandColor
+import com.gang.piano.ui.theme.Space
 
 @Composable
 fun PracticeScreen(
@@ -89,7 +106,8 @@ fun PracticeScreen(
     var rangeMode by remember {
         mutableStateOf(
             runCatching { KeyboardRange.valueOf(saved.keyboardRangeKey.uppercase()) }
-                .getOrDefault(KeyboardRange.AUTO)
+                // 默认整架 88 键：键位和真琴一致，换曲子不用重新建立空间记忆
+                .getOrDefault(KeyboardRange.FULL)
         )
     }
     var customLow by remember { mutableStateOf(timeline.lowestMidi - 2) }
@@ -100,7 +118,8 @@ fun PracticeScreen(
     var pedalVisible by remember {
         mutableStateOf(if (saved.hasRecord) saved.pedal else vm.settings.pedalDefault)
     }
-    var panelExpanded by remember { mutableStateOf(true) }
+    // 谱面默认收起：跟练时视线主要在落键区，需要核对时再展开
+    var panelExpanded by remember { mutableStateOf(false) }
     var fullscreen by remember { mutableStateOf(false) }
     var loopA by remember { mutableStateOf(saved.loopStart.takeIf { it >= 0 }) }
     var loopB by remember { mutableStateOf(saved.loopEnd.takeIf { it >= 0 }) }
@@ -160,7 +179,7 @@ fun PracticeScreen(
 
     val low = when (rangeMode) {
         KeyboardRange.FULL -> 21
-        KeyboardRange.AUTO -> timeline.lowestMidi - 1
+        KeyboardRange.AUTO -> autoLowestKey(timeline.lowestMidi)
         KeyboardRange.CUSTOM -> customLow
     }.coerceIn(21, 108)
 
@@ -195,7 +214,7 @@ fun PracticeScreen(
         if (panelExpanded) {
             Surface(
                 color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f),
-                modifier = Modifier.fillMaxWidth().height(212.dp)
+                modifier = Modifier.fillMaxWidth().height(PracticeMetrics.ScorePanel)
             ) {
                 com.gang.piano.ui.score.ScoreWebView(
                     xml = vm.scoreXmlOf(score),
@@ -231,6 +250,17 @@ fun PracticeScreen(
                     onBack = onBack
                 )
             }
+        }
+
+        if (pedalVisible && timeline.hasPedal) {
+            val pedalSegment = timeline.pedalSegmentAt(playhead)
+            val pedalProgress = pedalSegment?.let {
+                (playhead - it.startMs).toFloat() / (it.endMs - it.startMs).coerceAtLeast(1L)
+            } ?: 0f
+            PedalIndicator(
+                down = pedalSegment != null,
+                progress = pedalProgress.coerceIn(0f, 1f)
+            )
         }
 
         PianoKeyboard(
@@ -288,20 +318,20 @@ private fun TopStatusBar(
 ) {
     Surface(color = MaterialTheme.colorScheme.surface, tonalElevation = 1.dp) {
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
+            Modifier.fillMaxWidth().padding(horizontal = Space.sm, vertical = Space.sm),
             verticalAlignment = Alignment.CenterVertically
         ) {
             IconButton(onClick = onBack) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
             }
             Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-            Spacer(Modifier.width(16.dp))
+            Spacer(Modifier.width(Space.lg))
             Text(
                 "第 ${currentMeasure + 1} / $totalMeasures 小节",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            Spacer(Modifier.width(16.dp))
+            Spacer(Modifier.width(Space.lg))
             Text(
                 "${formatMs(playheadMs)} / ${formatMs(durationMs)}",
                 style = MaterialTheme.typography.bodyMedium,
@@ -311,7 +341,7 @@ private fun TopStatusBar(
                 value = playheadMs.toFloat(),
                 onValueChange = { onSeek(it.toLong()) },
                 valueRange = 0f..durationMs.toFloat().coerceAtLeast(1f),
-                modifier = Modifier.weight(1f).padding(horizontal = 16.dp)
+                modifier = Modifier.weight(1f).padding(horizontal = Space.lg)
             )
         }
     }
@@ -338,44 +368,49 @@ private fun ControlBar(
     onToggleFullscreen: () -> Unit,
     measureCount: Int
 ) {
+    var moreOpen by remember { mutableStateOf(false) }
+
     Surface(color = MaterialTheme.colorScheme.surface, tonalElevation = 2.dp) {
         Row(
             Modifier
                 .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 12.dp, vertical = 8.dp),
+                .height(PracticeMetrics.ControlBar)
+                .padding(horizontal = Space.lg),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(Space.sm)
         ) {
-            IconButton(onClick = { engine.togglePlay() }) {
+            // 演奏：最高频的操作给最大的视觉重量
+            FilledIconButton(
+                onClick = { engine.togglePlay() },
+                modifier = Modifier.size(PracticeMetrics.PlayButton),
+                colors = IconButtonDefaults.filledIconButtonColors(
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary
+                )
+            ) {
                 Icon(
-                    if (engine.playing) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                    imageVector = if (engine.playing) Icons.Filled.Pause else Icons.Filled.PlayArrow,
                     contentDescription = if (engine.playing) "暂停" else "播放",
-                    tint = MaterialTheme.colorScheme.primary
+                    modifier = Modifier.size(30.dp)
                 )
             }
+
             IconButton(onClick = { engine.restart() }) {
                 Icon(Icons.Filled.Replay, contentDescription = "重开")
             }
 
-            Text(
-                "速度 ${"%.1f".format(engine.speed)}x",
-                style = MaterialTheme.typography.bodyMedium
-            )
+            Text("${"%.1f".format(engine.speed)}x", style = MaterialTheme.typography.bodyMedium)
             Slider(
                 value = engine.speed,
                 onValueChange = { engine.updateSpeed(it) },
                 valueRange = 0.5f..1.0f,
                 steps = 4,
-                modifier = Modifier.width(150.dp)
+                modifier = Modifier.width(112.dp)
             )
 
-            FilterChip(
-                selected = engine.metronomeEnabled,
-                onClick = { engine.setMetronome(!engine.metronomeEnabled) },
-                label = { Text("节拍器") }
-            )
+            ControlDivider()
 
+            // 跟谁练：分手与音源，跟练中随时会切，常驻
             HandMode.entries.forEach { mode ->
                 FilterChip(
                     selected = handMode == mode,
@@ -383,6 +418,8 @@ private fun ControlBar(
                     label = { Text(mode.label) }
                 )
             }
+
+            ControlDivider()
 
             AudioSource.entries.forEach { source ->
                 FilterChip(
@@ -392,50 +429,86 @@ private fun ControlBar(
                 )
             }
 
-            // AB 循环：A 从当前小节开始，B 取下一小节
-            TextButton(onClick = {
-                val a = engine.currentMeasureIndex
-                val b = (a + 4).coerceAtMost(measureCount - 1)
-                if (a < b) onLoopChange(a, b) else onLoopChange(null, null)
-            }) {
-                Text(
-                    if (loopA != null && loopB != null) "AB ${loopA + 1}-${loopB + 1}" else "设 AB 循环"
-                )
-            }
+            Spacer(Modifier.weight(1f))
 
-            KeyboardRange.entries.forEach { mode ->
-                FilterChip(
-                    selected = rangeMode == mode,
-                    onClick = { onRangeMode(mode) },
-                    label = { Text(mode.label) }
-                )
-            }
+            // 看什么：准备阶段的设置，收起来，不跟演奏控制抢注意力
+            Box {
+                OutlinedButton(
+                    onClick = { moreOpen = true },
+                    contentPadding = PaddingValues(horizontal = Space.md, vertical = 0.dp),
+                    modifier = Modifier.height(40.dp)
+                ) {
+                    Icon(Icons.Filled.MoreVert, contentDescription = null, modifier = Modifier.size(20.dp))
+                    Spacer(Modifier.width(Space.xs))
+                    Text("更多")
+                }
 
-            FilterChip(
-                selected = fingeringVisible,
-                onClick = { onFingering(!fingeringVisible) },
-                label = { Text("指法") }
-            )
-            FilterChip(
-                selected = pedalVisible,
-                onClick = { onPedal(!pedalVisible) },
-                label = { Text("踏板") }
-            )
-            FilterChip(
-                selected = panelExpanded,
-                onClick = onTogglePanel,
-                label = { Text("谱面") }
-            )
-            TextButton(onClick = onOpenScore) { Text("五线谱") }
+                DropdownMenu(
+                    expanded = moreOpen,
+                    onDismissRequest = { moreOpen = false },
+                    containerColor = MaterialTheme.colorScheme.surface
+                ) {
+                    MenuToggle("指法", fingeringVisible) { onFingering(!fingeringVisible) }
+                    MenuToggle("踏板", pedalVisible) { onPedal(!pedalVisible) }
+                    MenuToggle("谱面", panelExpanded) {
+                        onTogglePanel()
+                        moreOpen = false
+                    }
+                    MenuToggle(
+                        if (loopA != null && loopB != null) "AB 循环 ${loopA + 1}-${loopB + 1}" else "设 AB 循环",
+                        loopA != null && loopB != null
+                    ) {
+                        val a = engine.currentMeasureIndex
+                        val b = (a + 4).coerceAtMost((measureCount - 1).coerceAtLeast(a))
+                        if (loopA != null && loopB != null) onLoopChange(null, null)
+                        else if (a < b) onLoopChange(a, b)
+                        moreOpen = false
+                    }
+                    HorizontalDivider(Modifier.padding(vertical = Space.xs))
+                    KeyboardRange.entries.forEach { mode ->
+                        MenuToggle(mode.label, rangeMode == mode) {
+                            onRangeMode(mode)
+                            moreOpen = false
+                        }
+                    }
+                    HorizontalDivider(Modifier.padding(vertical = Space.xs))
+                    DropdownMenuItem(
+                        text = { Text("五线谱页") },
+                        onClick = {
+                            moreOpen = false
+                            onOpenScore()
+                        }
+                    )
+                }
+            }
 
             IconButton(onClick = onToggleFullscreen) {
                 Icon(
                     if (fullscreen) Icons.Filled.FullscreenExit else Icons.Filled.Fullscreen,
-                    contentDescription = "全屏"
+                    contentDescription = if (fullscreen) "退出全屏" else "全屏"
                 )
             }
         }
     }
+}
+
+@Composable
+private fun ControlDivider() {
+    VerticalDivider(
+        Modifier.height(26.dp).padding(horizontal = Space.xs),
+        color = MaterialTheme.colorScheme.outlineVariant
+    )
+}
+
+@Composable
+private fun MenuToggle(label: String, checked: Boolean, onClick: () -> Unit) {
+    DropdownMenuItem(
+        text = { Text(label) },
+        onClick = onClick,
+        trailingIcon = {
+            if (checked) Icon(Icons.Filled.Check, contentDescription = "已开启", modifier = Modifier.size(20.dp))
+        }
+    )
 }
 
 @Composable
@@ -445,7 +518,7 @@ private fun FloatingPlayButton(
     onExitFullscreen: () -> Unit
 ) {
     Row(
-        Modifier.fillMaxWidth().padding(12.dp),
+        Modifier.fillMaxWidth().padding(Space.md),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -457,7 +530,7 @@ private fun FloatingPlayButton(
                 modifier = Modifier.size(36.dp)
             )
         }
-        Spacer(Modifier.width(16.dp))
+        Spacer(Modifier.width(Space.lg))
         TextButton(onClick = onExitFullscreen) { Text("退出全屏") }
     }
 }
@@ -476,20 +549,20 @@ private fun FinishedOverlay(
             shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp)
         ) {
             Column(
-                Modifier.padding(28.dp),
+                Modifier.padding(Space.xxl),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Text("练习完成", style = MaterialTheme.typography.headlineMedium)
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(Space.sm))
                 Text(
                     "练习时长 ${formatMs(durationMs)} · 到达第 $reachedMeasure 小节",
                     style = MaterialTheme.typography.bodyLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                Spacer(Modifier.height(20.dp))
+                Spacer(Modifier.height(Space.xl))
                 Row {
                     TextButton(onClick = onAgain) { Text("再练一次") }
-                    Spacer(Modifier.width(12.dp))
+                    Spacer(Modifier.width(Space.md))
                     TextButton(onClick = onBack) { Text("返回详情") }
                 }
             }
@@ -502,18 +575,78 @@ private fun PracticeErrorPane(message: String, onBack: () -> Unit, onOpenScore: 
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Text("无法进入跟练", style = MaterialTheme.typography.titleLarge)
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(Space.sm))
             Text(
                 message,
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            Spacer(Modifier.height(20.dp))
+            Spacer(Modifier.height(Space.xl))
             Row {
                 TextButton(onClick = onOpenScore) { Text("改看五线谱") }
-                Spacer(Modifier.width(12.dp))
+                Spacer(Modifier.width(Space.md))
                 TextButton(onClick = onBack) { Text("返回") }
             }
         }
     }
+}
+
+/**
+ * 踏板动画提示：踩下时平滑放大、变色，并用一条进度条走完当前踏板区间；
+ * 松开时回弹变淡。状态切换都走 120ms 补间，不会硬跳。
+ */
+@Composable
+private fun PedalIndicator(down: Boolean, progress: Float) {
+    val scale by animateFloatAsState(
+        targetValue = if (down) 1f else 0.88f,
+        animationSpec = tween(120),
+        label = "pedalScale"
+    )
+    val background by animateColorAsState(
+        targetValue = if (down) MaterialTheme.colorScheme.primary
+        else MaterialTheme.colorScheme.surfaceVariant,
+        animationSpec = tween(120),
+        label = "pedalColor"
+    )
+    val foreground by animateColorAsState(
+        targetValue = if (down) MaterialTheme.colorScheme.onPrimary
+        else MaterialTheme.colorScheme.onSurfaceVariant,
+        animationSpec = tween(120),
+        label = "pedalText"
+    )
+
+    Column(
+        modifier = Modifier
+            .padding(start = Space.sm, bottom = Space.xs)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+                transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 1f)
+            }
+    ) {
+        Surface(color = background, shape = MaterialTheme.shapes.small) {
+            Text(
+                text = if (down) "Ped  ▼" else "Ped",
+                color = foreground,
+                style = MaterialTheme.typography.labelMedium,
+                modifier = Modifier.padding(horizontal = Space.sm, vertical = Space.xs)
+            )
+        }
+        if (down) {
+            LinearProgressIndicator(
+                progress = { progress },
+                modifier = Modifier.width(56.dp).height(2.dp)
+            )
+        }
+    }
+}
+
+/**
+ * 曲目音域模式的键盘下限：从最低音下面一个音开始，但必须落在白键上。
+ * 否则键盘最左边就是一个黑键，它的基准白键被排除在范围外，会贴到屏幕边缘。
+ */
+private fun autoLowestKey(lowestMidi: Int): Int {
+    var low = lowestMidi - 1
+    while (low > 21 && !PianoLayout.isWhiteKey(low)) low--
+    return low
 }
