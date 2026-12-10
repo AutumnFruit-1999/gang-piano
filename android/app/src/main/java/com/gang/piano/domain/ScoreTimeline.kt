@@ -29,6 +29,11 @@ data class NoteEvent(
     }
 }
 
+/** 一段踩下踏板的时间区间，跟练页用它显示 Ped 动画提示。 */
+data class PedalSegment(val startMs: Long, val endMs: Long) {
+    fun covers(ms: Long): Boolean = ms >= startMs && ms < endMs
+}
+
 /** 小节信息，供进度条、AB 循环、谱面高亮定位。 */
 data class MeasureInfo(
     val index: Int,
@@ -49,7 +54,8 @@ data class ScoreTimeline(
     val bpm: Double,
     val durationMs: Long,
     val hasFingering: Boolean,
-    val hasPedal: Boolean
+    val hasPedal: Boolean,
+    val pedalSegments: List<PedalSegment> = emptyList()
 ) {
     val lowestMidi: Int = notes.minOfOrNull { it.midi } ?: 21
     val highestMidi: Int = notes.maxOfOrNull { it.midi } ?: 108
@@ -70,6 +76,12 @@ data class ScoreTimeline(
 
     /** 左右手在同一时间点的音，跟练页用来做淡出。 */
     fun notesSoundingAt(ms: Long): List<NoteEvent> = notes.filter { it.isSoundingAt(ms) }
+
+    /** 给定时刻踏板是否踩下。没有踏板标记时始终为 false。 */
+    fun isPedalDown(ms: Long): Boolean = pedalSegments.any { it.covers(ms) }
+
+    /** 当前时刻所在的踏板区间，动画提示用。 */
+    fun pedalSegmentAt(ms: Long): PedalSegment? = pedalSegments.firstOrNull { it.covers(ms) }
 
     companion object {
         val EMPTY = ScoreTimeline(
