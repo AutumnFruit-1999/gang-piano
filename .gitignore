@@ -11,3 +11,13 @@ build/
 
 # 系统
 .DS_Store
+
+# Python 后台
+server/.venv/
+server/**/__pycache__/
+server/.pytest_cache/
+server/data/
+
+# Web 后台前端
+web/node_modules/
+web/dist/
