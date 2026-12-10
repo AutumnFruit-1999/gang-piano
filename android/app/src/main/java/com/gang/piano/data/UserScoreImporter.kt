@@ -1,5 +1,8 @@
 package com.gang.piano.data
 
+import com.gang.piano.domain.MidiException
+import com.gang.piano.domain.MidiParser
+import com.gang.piano.domain.MidiToMusicXml
 import com.gang.piano.domain.MusicXmlException
 import com.gang.piano.domain.MusicXmlParser
 import com.gang.piano.domain.ScoreTimeline
@@ -26,6 +29,7 @@ data class UserScoreImportResult(
 object UserScoreImporter {
 
     private const val MAX_BYTES = 4 * 1024 * 1024
+    private const val MAX_MIDI_BYTES = 2 * 1024 * 1024
     private val parser = MusicXmlParser()
 
     fun inspect(fileName: String, bytes: ByteArray): UserScoreImportResult {
@@ -37,14 +41,46 @@ object UserScoreImporter {
         }
 
         val lower = fileName.lowercase()
-        when {
-            lower.endsWith(".mid") || lower.endsWith(".midi") ->
-                return UserScoreImportResult(null, "暂不支持 MIDI，请提供 MusicXML 格式的谱面")
-            !lower.endsWith(".musicxml") && !lower.endsWith(".xml") ->
-                return UserScoreImportResult(null, "格式不支持：请选择 .musicxml 或 .xml 文件")
+        if (lower.endsWith(".mid") || lower.endsWith(".midi")) {
+            return importMidi(fileName, bytes)
+        }
+        if (!lower.endsWith(".musicxml") && !lower.endsWith(".xml")) {
+            return UserScoreImportResult(null, "格式不支持：请选择 .musicxml、.xml、.mid 或 .midi 文件")
         }
 
-        val xml = String(bytes, Charsets.UTF_8)
+        return finish(fileName, String(bytes, Charsets.UTF_8), midiConverted = false)
+    }
+
+    /** MIDI 先转成 MusicXML（单声部双谱表），后面走和 MusicXML 完全一样的流程。 */
+    private fun importMidi(fileName: String, bytes: ByteArray): UserScoreImportResult {
+        if (bytes.size > MAX_MIDI_BYTES) {
+            return UserScoreImportResult(null, "MIDI 超过 2MB，暂不支持")
+        }
+        val song = try {
+            MidiParser.parse(bytes)
+        } catch (e: MidiException) {
+            return UserScoreImportResult(null, "MIDI 解析失败：${e.message ?: "文件已损坏"}")
+        } catch (e: Exception) {
+            return UserScoreImportResult(null, "MIDI 解析失败：${e.message ?: "无法读取"}")
+        }
+        if (song.notes.isEmpty()) {
+            return UserScoreImportResult(null, "MIDI 里没有可演奏的音符，请检查是否选错了文件")
+        }
+        val title = song.trackName?.takeIf { it.isNotBlank() }
+            ?: fileName.substringBeforeLast('.')
+        val xml = try {
+            MidiToMusicXml.convert(song, title)
+        } catch (e: Exception) {
+            return UserScoreImportResult(null, "MIDI 转换失败：${e.message ?: "音符合法性有问题"}")
+        }
+        return finish(fileName, xml, midiConverted = true)
+    }
+
+    private fun finish(
+        fileName: String,
+        xml: String,
+        midiConverted: Boolean
+    ): UserScoreImportResult {
         val timeline = try {
             parser.parseString(xml)
         } catch (e: MusicXmlException) {
@@ -56,15 +92,16 @@ object UserScoreImporter {
             return UserScoreImportResult(null, "谱面里没有可演奏的音符，请检查是否选错了文件")
         }
 
+        val fallbackTitle = fileName.substringBeforeLast('.')
         val rawTitle = extractText(xml, "work-title")
             ?: extractText(xml, "movement-title")
-            ?: fileName.substringBeforeLast('.')
-        val rawComposer = extractComposer(xml) ?: "未知作曲家"
+            ?: fallbackTitle
+        val rawComposer = if (midiConverted) "未知作曲家（MIDI 导入）" else (extractComposer(xml) ?: "未知作曲家")
         val id = "user-${System.currentTimeMillis()}-${(0..999).random()}"
 
         val meta = ScoreMeta(
             id = id,
-            title = rawTitle.ifBlank { fileName.substringBeforeLast('.') },
+            title = rawTitle.ifBlank { fallbackTitle },
             composer = rawComposer,
             arranger = null,
             difficulty = "custom",
@@ -74,7 +111,7 @@ object UserScoreImporter {
             durationSec = (timeline.durationMs / 1000.0).roundToInt(),
             pitchLow = timeline.lowestMidi,
             pitchHigh = timeline.highestMidi,
-            tags = listOf("我的导入"),
+            tags = if (midiConverted) listOf("我的导入", "MIDI 转换") else listOf("我的导入"),
             coverPath = null,
             scorePath = "user-scores/$id.musicxml",
             midiPath = null,

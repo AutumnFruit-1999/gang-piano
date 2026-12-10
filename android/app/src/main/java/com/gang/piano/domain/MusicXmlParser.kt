@@ -50,6 +50,7 @@ class MusicXmlParser {
         val measureEnds = mutableListOf<Double>()
         val measureBeats = mutableListOf<Int>()
         val tempoChanges = mutableListOf<TempoChange>()
+        val pedalMarks = mutableListOf<PedalMark>()
         val lastStartByVoice = mutableMapOf<Int, Double>()
 
         for ((index, measure) in measureNodes.withIndex()) {
@@ -72,7 +73,14 @@ class MusicXmlParser {
                         childElements(child, "sound").firstOrNull()
                             ?.getAttribute("tempo")?.toDoubleOrNull()
                             ?.let { t -> if (t > 0) tempoChanges.add(TempoChange(cursor, t)) }
-                        if (child.getElementsByTagName("pedal").length > 0) hasPedal = true
+                        val pedalNode = child.getElementsByTagName("pedal").item(0)
+                        if (pedalNode != null) {
+                            hasPedal = true
+                            val type = (pedalNode as Element).getAttribute("type")?.trim().orEmpty()
+                            if (type == "start" || type == "stop") {
+                                pedalMarks.add(PedalMark(cursor, type == "start"))
+                            }
+                        }
                     }
 
                     "backup" -> {
@@ -158,6 +166,24 @@ class MusicXmlParser {
 
         val tempoMap = TempoMap(tempoChanges)
 
+        val pedalSegments = mutableListOf<PedalSegment>()
+        var pedalStartQuarter: Double? = null
+        for (mark in pedalMarks.sortedBy { it.quarter }) {
+            if (mark.start && pedalStartQuarter == null) {
+                pedalStartQuarter = mark.quarter
+            } else if (!mark.start && pedalStartQuarter != null) {
+                val from = tempoMap.msAt(pedalStartQuarter)
+                val to = tempoMap.msAt(mark.quarter)
+                if (to > from) pedalSegments.add(PedalSegment(from, to))
+                pedalStartQuarter = null
+            }
+        }
+        if (pedalStartQuarter != null) {
+            val from = tempoMap.msAt(pedalStartQuarter)
+            val end = rawNotes.maxOfOrNull { tempoMap.msAt(it.startQuarter + it.durationQuarter) } ?: from
+            if (end > from) pedalSegments.add(PedalSegment(from, end))
+        }
+
         // 同一时刻的音保持谱面书写顺序，和弦上下位置因此和谱面一致
         val notes = rawNotes.sortedWith(compareBy({ it.startQuarter }, { it.order })).map { n ->
             val startMs = tempoMap.msAt(n.startQuarter)
@@ -190,7 +216,8 @@ class MusicXmlParser {
             bpm = tempoMap.bpmAt(0.0),
             durationMs = notes.maxOf { it.endMs },
             hasFingering = hasFingering,
-            hasPedal = hasPedal
+            hasPedal = hasPedal,
+            pedalSegments = pedalSegments
         )
     }
 
@@ -259,6 +286,8 @@ class MusicXmlParser {
     )
 
     private data class TempoChange(val quarter: Double, val bpm: Double)
+
+    private data class PedalMark(val quarter: Double, val start: Boolean)
 
     /** 分段积分的速度表：一个四分音符 = 60000/bpm 毫秒。 */
     private class TempoMap(changes: List<TempoChange>) {

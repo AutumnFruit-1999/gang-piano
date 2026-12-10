@@ -1,0 +1,265 @@
+package com.gang.piano.domain
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import org.junit.Test
+import java.io.ByteArrayOutputStream
+
+/**
+ * MIDI 导入：解析 SMF → 转 MusicXML → 再用 MusicXmlParser 读回来。
+ * 往返断言比单看转换结果更可靠，能同时覆盖时值、音高、左右手。
+ */
+class MidiImportTest {
+
+    // ---------------------------------------------------------------- 造 MIDI
+
+private class MidiBuilder(private val ppq: Int = 480, private val format: Int = 1) {
+        private val tracks = mutableListOf<ByteArrayOutputStream>()
+
+        fun track(block: ByteArrayOutputStream.() -> Unit): MidiBuilder {
+            val out = ByteArrayOutputStream()
+            out.block()
+            tracks.add(out)
+            return this
+        }
+
+        fun build(): ByteArray {
+            val out = ByteArrayOutputStream()
+            out.write("MThd".toByteArray(Charsets.US_ASCII))
+            out.int32(6)
+            out.int16(format)
+            out.int16(tracks.size)
+            out.int16(ppq)
+            for (t in tracks) {
+                out.write("MTrk".toByteArray(Charsets.US_ASCII))
+                out.int32(t.size())
+                out.write(t.toByteArray())
+            }
+            return out.toByteArray()
+        }
+    }
+
+    private fun fourNotes(): ByteArray = MidiBuilder().track {
+        tempo(0, 120)
+        timeSig(0, 4, 4)
+        trackName(0, "练习曲")
+        noteOn(0, 0, 60)
+        noteOff(480, 0, 60)
+        noteOn(0, 0, 62)
+        noteOff(480, 0, 62)
+        noteOn(0, 0, 64)
+        noteOff(480, 0, 64)
+        noteOn(0, 0, 65)
+        noteOff(480, 0, 65)
+        endOfTrack(0)
+    }.build()
+
+    // ---------------------------------------------------------------- 解析
+
+    @Test
+    fun `解析单轨四个音`() {
+        val song = MidiParser.parse(fourNotes())
+        assertEquals(480, song.ppq)
+        assertEquals(120.0, song.bpm, 0.01)
+        assertEquals(4, song.notes.size)
+        assertEquals(listOf(60, 62, 64, 65), song.notes.map { it.midi })
+        assertEquals(480L, song.notes[0].durationTick)
+        assertEquals(0L, song.notes[0].startTick)
+        assertEquals(480L, song.notes[1].startTick)
+        assertEquals("练习曲", song.trackName)
+    }
+
+    @Test
+    fun `非法文件给出可读原因`() {
+        try {
+            MidiParser.parse("这不是 MIDI".toByteArray())
+            fail("应当抛异常")
+        } catch (e: MidiException) {
+            assertTrue(e.message.orEmpty().contains("MIDI"))
+        }
+    }
+
+    @Test
+    fun `跳过打击乐通道`() {
+        val bytes = MidiBuilder().track {
+            tempo(0, 120)
+            noteOn(0, 0, 60)
+            noteOn(0, 9, 38) // channel 10 是打击乐，不该进谱面
+            noteOff(480, 0, 60)
+            noteOff(0, 9, 38)
+            endOfTrack(0)
+        }.build()
+        val song = MidiParser.parse(bytes)
+        assertEquals(1, song.notes.size)
+        assertEquals(60, song.notes[0].midi)
+    }
+
+    @Test
+    fun `running status 连续音符`() {
+        val bytes = MidiBuilder().track {
+            tempo(0, 120)
+            delta(0)
+            write(0x90); write(60); write(64)
+            delta(240); write(60); write(0x00) // velocity 0 视为松开
+            delta(0); write(62); write(64)
+            delta(240); write(62); write(0x00)
+            endOfTrack(0)
+        }.build()
+        val song = MidiParser.parse(bytes)
+        assertEquals(2, song.notes.size)
+        assertEquals(240L, song.notes[0].durationTick)
+        assertEquals(62, song.notes[1].midi)
+    }
+
+    // ---------------------------------------------------------------- 转换后往返
+
+    @Test
+    fun `转换后能被解析器读回且时间对齐`() {
+        val song = MidiParser.parse(fourNotes())
+        val xml = MidiToMusicXml.convert(song, "练习曲")
+        val timeline = MusicXmlParser().parseString(xml)
+
+        assertEquals(4, timeline.notes.size)
+        assertEquals(listOf(60, 62, 64, 65), timeline.notes.map { it.midi })
+        assertEquals(120.0, timeline.bpm, 0.01)
+        // 120 BPM 四分音符 = 500ms
+        assertEquals(0L, timeline.notes[0].startMs)
+        assertEquals(500L, timeline.notes[0].durationMs)
+        assertEquals(500L, timeline.notes[1].startMs)
+        assertEquals(2000L, timeline.durationMs)
+    }
+
+    @Test
+    fun `按音高分左右手`() {
+        val bytes = MidiBuilder().track {
+            tempo(0, 120)
+            noteOn(0, 0, 72)
+            noteOn(0, 1, 48)
+            noteOff(480, 0, 72)
+            noteOff(0, 1, 48)
+            endOfTrack(0)
+        }.build()
+        val timeline = MusicXmlParser().parseString(
+            MidiToMusicXml.convert(MidiParser.parse(bytes), "双手")
+        )
+        val right = timeline.notes.first { it.midi == 72 }
+        val left = timeline.notes.first { it.midi == 48 }
+        assertEquals(Hand.RIGHT, right.hand)
+        assertEquals(Hand.LEFT, left.hand)
+        // 同时发声的两个音应该落在同一时刻
+        assertEquals(right.startMs, left.startMs)
+    }
+
+    @Test
+    fun `非整拍时值用连音线拆开`() {
+        // 5/16 拍：480ppq 下是 600 tick，量化成 5 个十六分单位，需拆成 4 + 1
+        val bytes = MidiBuilder().track {
+            tempo(0, 120)
+            noteOn(0, 0, 60)
+            noteOff(600, 0, 60)
+            endOfTrack(0)
+        }.build()
+        val timeline = MusicXmlParser().parseString(
+            MidiToMusicXml.convert(MidiParser.parse(bytes), "碎拍")
+        )
+        assertEquals(2, timeline.notes.size)
+        assertEquals(0L, timeline.notes[0].startMs)
+        assertEquals(500L, timeline.notes[0].durationMs)
+        assertEquals(500L, timeline.notes[1].startMs)
+        assertEquals(125L, timeline.notes[1].durationMs)
+        assertEquals(625L, timeline.durationMs)
+    }
+
+    @Test
+    fun `空 MIDI 报没有音符`() {
+        val bytes = MidiBuilder().track {
+            tempo(0, 120)
+            endOfTrack(0)
+        }.build()
+        val song = MidiParser.parse(bytes)
+        assertTrue(song.notes.isEmpty())
+    }
+}
+
+// ---------------------------------------------------------------- 字节写入工具
+
+private fun ByteArrayOutputStream.int16(v: Int) {
+    write((v shr 8) and 0xFF)
+    write(v and 0xFF)
+}
+
+private fun ByteArrayOutputStream.int32(v: Int) {
+    int16((v shr 16) and 0xFFFF)
+    int16(v and 0xFFFF)
+}
+
+private fun ByteArrayOutputStream.delta(v: Int) {
+    var value = v
+    val stack = ArrayDeque<Byte>()
+    stack.addFirst((value and 0x7F).toByte())
+    value = value shr 7
+    while (value > 0) {
+        stack.addFirst(((value and 0x7F) or 0x80).toByte())
+        value = value shr 7
+    }
+    for (b in stack) write(b.toInt())
+}
+
+private fun ByteArrayOutputStream.noteOn(at: Int, ch: Int, pitch: Int, vel: Int = 64) {
+    delta(at)
+    write(0x90 or ch)
+    write(pitch)
+    write(vel)
+}
+
+private fun ByteArrayOutputStream.noteOff(at: Int, ch: Int, pitch: Int) {
+    delta(at)
+    write(0x80 or ch)
+    write(pitch)
+    write(64)
+}
+
+private fun ByteArrayOutputStream.tempo(at: Int, bpm: Int) {
+    delta(at)
+    write(0xFF)
+    write(0x51)
+    write(3)
+    val us = 60_000_000 / bpm
+    write((us shr 16) and 0xFF)
+    write((us shr 8) and 0xFF)
+    write(us and 0xFF)
+}
+
+private fun ByteArrayOutputStream.timeSig(at: Int, beats: Int, beatType: Int) {
+    delta(at)
+    write(0xFF)
+    write(0x58)
+    write(4)
+    write(beats)
+    var exponent = 0
+    var value = beatType
+    while (value > 1) {
+        value /= 2
+        exponent++
+    }
+    write(exponent) // MIDI 里存的是分母的以 2 为底的指数
+    write(24)
+    write(8)
+}
+
+private fun ByteArrayOutputStream.trackName(at: Int, name: String) {
+    val data = name.toByteArray(Charsets.UTF_8)
+    delta(at)
+    write(0xFF)
+    write(0x03)
+    write(data.size)
+    write(data)
+}
+
+private fun ByteArrayOutputStream.endOfTrack(at: Int) {
+    delta(at)
+    write(0xFF)
+    write(0x2F)
+    write(0)
+}

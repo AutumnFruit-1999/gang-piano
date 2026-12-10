@@ -45,8 +45,35 @@ class UserScoreImporterTest {
         assertNotNull(score.xml)
     }
 
+    /** 最小可用 MIDI：120 BPM、480 PPQ、一个中央 C 四分音符。 */
+    private fun tinyMidi(): ByteArray = byteArrayOf(
+        'M'.code.toByte(), 'T'.code.toByte(), 'h'.code.toByte(), 'd'.code.toByte(),
+        0, 0, 0, 6,
+        0, 0,                        // format 0
+        0, 1,                        // 1 条轨道
+        0x01, 0xE0.toByte(),         // 480 PPQ
+        'M'.code.toByte(), 'T'.code.toByte(), 'r'.code.toByte(), 'k'.code.toByte(),
+        0, 0, 0, 20,
+        0x00, 0xFF.toByte(), 0x51, 0x03, 0x07, 0xA1.toByte(), 0x20, // tempo 120
+        0x00, 0x90.toByte(), 60, 64,                                 // note on C4
+        0x83.toByte(), 0x60, 0x80.toByte(), 60, 64,                  // delta 480 + note off
+        0x00, 0xFF.toByte(), 0x2F, 0x00                              // end of track
+    )
+
     @Test
-    fun `MIDI 给出明确的不支持原因`() {
+    fun `MIDI 导入成功并转成 MusicXML`() {
+        val result = UserScoreImporter.inspect("小曲.mid", tinyMidi())
+        assertTrue(result.reason.toString(), result.ok)
+        val score = result.score!!
+        assertEquals(1, score.timeline.notes.size)
+        assertEquals(60, score.timeline.notes[0].midi)
+        assertEquals(120, score.meta.bpm.toInt())
+        assertTrue(score.meta.tags.contains("MIDI 转换"))
+        assertTrue(score.xml.contains("<score-partwise"))
+    }
+
+    @Test
+    fun `损坏的 MIDI 给出具体原因`() {
         val result = UserScoreImporter.inspect("曲子.mid", byteArrayOf(0x4d, 0x54, 0x68, 0x64))
         assertFalse(result.ok)
         assertTrue(result.reason.toString(), result.reason!!.contains("MIDI"))

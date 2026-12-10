@@ -17,6 +17,17 @@ class MusicXmlParserTest {
     }
 
     @Test
+    fun `踏板标记生成时间区间`() {
+        val timeline = MusicXmlParser().parse(fixtureStream())
+        assertTrue(timeline.hasPedal)
+        assertTrue(timeline.pedalSegments.isNotEmpty())
+        val first = timeline.pedalSegments.first()
+        assertTrue(first.endMs > first.startMs)
+        assertTrue(timeline.isPedalDown(first.startMs + 1))
+        assertTrue(!timeline.isPedalDown(first.endMs + 1))
+    }
+
+    @Test
     fun `第一个音是右手 E4，0 毫秒起，600 毫秒长`() {
         val first = MusicXmlParser().parse(fixtureStream()).notes.first()
         assertEquals(64, first.midi)
