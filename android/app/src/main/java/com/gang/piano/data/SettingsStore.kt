@@ -9,7 +9,8 @@ data class SettingsSnapshot(
     val pedalDefault: Boolean = true,
     val audioOffsetMs: Int = 0,             // -300..300
     val updateUrl: String = "",
-    val importedVersion: Int = 0            // 0 = 用内置曲库
+    val importedVersion: Int = 0,           // 0 = 用内置曲库
+    val audioOnDemand: Boolean = false      // 开启后音轨需手动下载到本地才能播放
 )
 
 class SettingsStore(context: Context) {
@@ -22,7 +23,8 @@ class SettingsStore(context: Context) {
         pedalDefault = prefs.getBoolean(KEY_PEDAL, true),
         audioOffsetMs = prefs.getInt(KEY_OFFSET, 0),
         updateUrl = prefs.getString(KEY_URL, "") ?: "",
-        importedVersion = prefs.getInt(KEY_IMPORTED, 0)
+        importedVersion = prefs.getInt(KEY_IMPORTED, 0),
+        audioOnDemand = prefs.getBoolean(KEY_ON_DEMAND, false)
     )
 
     fun save(s: SettingsSnapshot) {
@@ -33,6 +35,7 @@ class SettingsStore(context: Context) {
             .putInt(KEY_OFFSET, s.audioOffsetMs)
             .putString(KEY_URL, s.updateUrl)
             .putInt(KEY_IMPORTED, s.importedVersion)
+            .putBoolean(KEY_ON_DEMAND, s.audioOnDemand)
             .apply()
     }
 
@@ -43,5 +46,6 @@ class SettingsStore(context: Context) {
         const val KEY_OFFSET = "audio_offset_ms"
         const val KEY_URL = "update_url"
         const val KEY_IMPORTED = "imported_version"
+        const val KEY_ON_DEMAND = "audio_on_demand"
     }
 }
