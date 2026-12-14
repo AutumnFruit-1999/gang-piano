@@ -17,6 +17,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -25,7 +26,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
+import kotlinx.coroutines.launch
 import com.gang.piano.ui.detail.ScoreDetailScreen
 import com.gang.piano.ui.library.LibraryScreen
 import com.gang.piano.ui.library.SkeletonGrid
@@ -112,13 +115,16 @@ fun AppRoot(vm: AppViewModel = viewModel()) {
                             route = Route.Library
                         })
                     } else {
-                        ScoreDetailScreen(
-                            vm = vm,
-                            score = score,
-                            onBack = { route = Route.Library },
-                            onPractice = { route = Route.Practice(score.id) },
-                            onScore = { route = Route.Score(score.id) }
-                        )
+                        // 在线模式：进入详情时按需下载谱面
+                        ScoreLoadingGate(vm, score) {
+                            ScoreDetailScreen(
+                                vm = vm,
+                                score = score,
+                                onBack = { route = Route.Library },
+                                onPractice = { route = Route.Practice(score.id) },
+                                onScore = { route = Route.Score(score.id) }
+                            )
+                        }
                     }
                 }
 
@@ -129,11 +135,13 @@ fun AppRoot(vm: AppViewModel = viewModel()) {
                             route = Route.Library
                         })
                     } else {
-                        ScoreScreen(
-                            vm = vm,
-                            score = score,
-                            onBack = { route = Route.Detail(score.id) }
-                        )
+                        ScoreLoadingGate(vm, score) {
+                            ScoreScreen(
+                                vm = vm,
+                                score = score,
+                                onBack = { route = Route.Detail(score.id) }
+                            )
+                        }
                     }
                 }
 
@@ -144,12 +152,14 @@ fun AppRoot(vm: AppViewModel = viewModel()) {
                             route = Route.Library
                         })
                     } else {
-                        PracticeScreen(
-                            vm = vm,
-                            score = score,
-                            onBack = { route = Route.Detail(score.id) },
-                            onOpenScore = { route = Route.Score(score.id) }
-                        )
+                        ScoreLoadingGate(vm, score) {
+                            PracticeScreen(
+                                vm = vm,
+                                score = score,
+                                onBack = { route = Route.Detail(score.id) },
+                                onOpenScore = { route = Route.Score(score.id) }
+                            )
+                        }
                     }
                 }
             }
@@ -193,5 +203,72 @@ private fun MessagePane(
         }
         Spacer(Modifier.height(Space.md))
         Box(Modifier.width(360.dp), contentAlignment = Alignment.Center) { footer() }
+    }
+}
+
+/**
+ * 在线模式的谱面加载门：
+ * - 已缓存 → 直接展示内容
+ * - 未缓存 → 显示下载进度 → 下载完成后展示内容
+ * - 下载失败 → 显示错误信息
+ */
+@Composable
+private fun ScoreLoadingGate(
+    vm: AppViewModel,
+    score: com.gang.piano.data.ScoreMeta,
+    content: @Composable () -> Unit
+) {
+    // 非在线模式 或 已有 timeline → 直接展示
+    if (!vm.isOnlineMode || vm.timelineOf(score.id) != null) {
+        content()
+        return
+    }
+
+    var loadState by remember { mutableStateOf("loading") } // loading / ok / error
+    var errorMsg by remember { mutableStateOf("") }
+
+    LaunchedEffect(score.id) {
+        loadState = "loading"
+        val ok = vm.ensureTimeline(score)
+        if (ok) {
+            loadState = "ok"
+        } else {
+            loadState = "error"
+            errorMsg = vm.parseErrorOf(score.id) ?: "下载失败"
+        }
+    }
+
+    when (loadState) {
+        "loading" -> {
+            Centered {
+                CircularProgressIndicator()
+                Spacer(Modifier.height(Space.lg))
+                Text("正在下载谱面...", style = MaterialTheme.typography.bodyLarge)
+                Spacer(Modifier.height(Space.sm))
+                Text(
+                    score.title,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+        "error" -> {
+            Centered {
+                Text("下载失败", style = MaterialTheme.typography.titleLarge)
+                Spacer(Modifier.height(Space.sm))
+                Text(
+                    errorMsg,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.error
+                )
+                Spacer(Modifier.height(Space.xl))
+                Button(onClick = {
+                    loadState = "loading"
+                    // 触发重新下载
+                    vm.viewModelScope.launch { vm.ensureTimeline(score) }
+                }) { Text("重试") }
+            }
+        }
+        "ok" -> content()
     }
 }

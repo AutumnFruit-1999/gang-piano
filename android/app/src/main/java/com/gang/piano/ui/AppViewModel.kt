@@ -17,6 +17,7 @@ import com.gang.piano.data.PackManifest
 import com.gang.piano.data.LibrarySource
 import com.gang.piano.data.MergePlan
 import com.gang.piano.data.MergeResult
+import com.gang.piano.data.OnlineLibrarySource
 import com.gang.piano.data.PackImporter
 import com.gang.piano.data.PackMerger
 import com.gang.piano.data.PackReader
@@ -67,17 +68,37 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var settings by mutableStateOf(settingsStore.load())
         private set
 
+    /** 在线曲库数据源（服务器 URL 非空时启用）。 */
+    var onlineSource: OnlineLibrarySource? = null
+        private set
+
+    /** 是否正在使用在线模式。 */
+    val isOnlineMode: Boolean get() = onlineSource != null
+
     /** 当前生效的包来源；导入成功后换成 ImportedLibrarySource。 */
-    private var baseSource: LibrarySource = settings.importedVersion
-        .takeIf { it > 0 }
-        ?.let { version ->
-            // 手动导入放 imported/，增量更新放 library/，两处都要能找回来
-            val updated = File(app.filesDir, "library/$version")
-            val imported = File(app.filesDir, "imported/$version")
-            (if (updated.isDirectory) updated else imported).takeIf { it.isDirectory }
+    private var baseSource: LibrarySource = resolveBaseSource(settings)
+
+    private fun resolveBaseSource(s: SettingsSnapshot): LibrarySource {
+        val ctx = getApplication<Application>()
+        // 1. 优先在线模式：服务器 URL 非空时启用
+        val url = s.updateUrl.trim()
+        if (url.isNotEmpty()) {
+            val online = OnlineLibrarySource(url, File(ctx.filesDir, "online-library"))
+            onlineSource = online
+            return online
         }
-        ?.let { ImportedLibrarySource(it) as LibrarySource }
-        ?: builtinReader
+        onlineSource = null
+        // 2. 其次使用已导入的曲库包
+        return s.importedVersion
+            .takeIf { it > 0 }
+            ?.let { version ->
+                val updated = File(ctx.filesDir, "library/$version")
+                val imported = File(ctx.filesDir, "imported/$version")
+                (if (updated.isDirectory) updated else imported).takeIf { it.isDirectory }
+            }
+            ?.let { ImportedLibrarySource(it) as LibrarySource }
+            ?: builtinReader
+    }
 
     /** 用户曲谱叠加在当前包来源之上，切换包来源时始终保留这一层。 */
     private var source: LibrarySource = CompositeLibrarySource(baseSource, userScoreStore)
@@ -133,9 +154,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             try {
                 val result = withContext(Dispatchers.IO) { source.load() }
-                // 打包时就把谱面解析掉，进页面前不用等
+                val online = onlineSource
                 withContext(Dispatchers.IO) {
                     for (score in result.catalog.scores) {
+                        // 在线模式：只解析已缓存的谱面，未缓存的留到用户打开时下载
+                        if (online != null && !online.isScoreCached(score.id) && !score.id.startsWith("user-")) {
+                            continue
+                        }
                         try {
                             timelines[score.id] = parser.parseString(source.scoreXml(score))
                         } catch (e: MusicXmlException) {
@@ -144,15 +169,43 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     }
                 }
                 library = result
-                if (andCheck) checkUpdate()
+                if (andCheck && !isOnlineMode) checkUpdate()
             } catch (e: Exception) {
                 error = e.message ?: "曲库加载失败"
-                // 本地库坏了也要让用户能靠更新修回来
-                if (andCheck) checkUpdate()
+                if (andCheck && !isOnlineMode) checkUpdate()
             } finally {
                 loading = false
             }
         }
+    }
+
+    /** 按需加载单曲谱面（在线模式用）。返回 true 表示解析成功。 */
+    var scoreDownloading by mutableStateOf<String?>(null)
+        private set
+
+    suspend fun ensureTimeline(score: ScoreMeta): Boolean {
+        if (timelines.containsKey(score.id)) return true
+        if (parseErrors.containsKey(score.id)) return false
+        scoreDownloading = score.id
+        return try {
+            withContext(Dispatchers.IO) {
+                val xml = source.scoreXml(score)
+                val tl = parser.parseString(xml)
+                timelines[score.id] = tl
+            }
+            true
+        } catch (e: Exception) {
+            parseErrors[score.id] = e.message ?: "下载/解析失败"
+            false
+        } finally {
+            scoreDownloading = null
+        }
+    }
+
+    /** 检查曲目谱面是否已缓存（在线模式用）。 */
+    fun isScoreCached(scoreId: String): Boolean {
+        if (!isOnlineMode) return true
+        return onlineSource?.isScoreCached(scoreId) ?: true
     }
 
     fun timelineOf(id: String): ScoreTimeline? = timelines[id]
@@ -579,9 +632,17 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     // ---------------------------------------------------------------- 设置
 
     fun updateSettings(block: (SettingsSnapshot) -> SettingsSnapshot) {
-        val next = block(settings)
+        val prev = settings
+        val next = block(prev)
         settings = next
         viewModelScope.launch(Dispatchers.IO) { settingsStore.save(next) }
+
+        // 服务器 URL 变化时，重新初始化数据源并刷新曲库
+        if (prev.updateUrl.trim() != next.updateUrl.trim()) {
+            baseSource = resolveBaseSource(next)
+            source = CompositeLibrarySource(baseSource, userScoreStore)
+            reload()
+        }
     }
 
     fun scoreById(id: String): ScoreMeta? = library?.catalog?.scores?.firstOrNull { it.id == id }

@@ -44,6 +44,7 @@ import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.ViewList
+import androidx.compose.material.icons.outlined.CloudDownload
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -277,6 +278,8 @@ fun LibraryScreen(
                                     coverUri = vm.coverUriOf(score),
                                     progress = if (state.hasPracticed) state.lastMeasure + 1 else null,
                                     listMode = listMode,
+                                    cached = vm.isScoreCached(score.id),
+                                    isOnline = vm.isOnlineMode,
                                     onClick = { onOpenScore(score) },
                                     onLongClick = {
                                         if (score.id.startsWith("user-")) pendingDelete = score
@@ -584,6 +587,8 @@ private fun ScoreCard(
     coverUri: String?,
     progress: Int?,
     listMode: Boolean,
+    cached: Boolean = true,
+    isOnline: Boolean = false,
     onClick: () -> Unit,
     onLongClick: () -> Unit
 ) {
@@ -614,8 +619,9 @@ private fun ScoreCard(
             Row(Modifier.padding(Space.md), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(88.dp).clip(RoundedCornerShape(12.dp))) {
                     Cover(coverUri)
-                    if (isImported) {
-                        ImportedBadge(Modifier.align(Alignment.TopStart).padding(Space.xs))
+                    Column(Modifier.align(Alignment.TopStart).padding(Space.xs)) {
+                        if (isImported) ImportedBadge()
+                        if (isOnline && !cached) CloudBadge()
                     }
                 }
                 Spacer(Modifier.width(Space.lg))
@@ -646,7 +652,10 @@ private fun ScoreCard(
                         Modifier.fillMaxWidth().padding(Space.sm),
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        if (isImported) ImportedBadge() else Spacer(Modifier.width(1.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
+                            if (isImported) ImportedBadge()
+                            if (isOnline && !cached) CloudBadge()
+                        }
                         FavoriteMark(favorite)
                     }
                 }
@@ -730,6 +739,33 @@ private fun ImportedBadge(modifier: Modifier = Modifier) {
             color = MaterialTheme.colorScheme.onTertiary,
             modifier = Modifier.padding(horizontal = Space.sm, vertical = 2.dp)
         )
+    }
+}
+
+@Composable
+private fun CloudBadge(modifier: Modifier = Modifier) {
+    Surface(
+        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.85f),
+        shape = RoundedCornerShape(6.dp),
+        modifier = modifier
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = Space.sm, vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Icon(
+                Icons.Outlined.CloudDownload,
+                contentDescription = null,
+                modifier = Modifier.size(12.dp),
+                tint = MaterialTheme.colorScheme.onPrimary
+            )
+            Text(
+                "云端",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onPrimary
+            )
+        }
     }
 }
 
