@@ -404,6 +404,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      * [manual] 表示用户点了「检查更新」：没填地址也要给反馈，不能静默返回。
      */
     fun checkUpdate(manual: Boolean = false) {
+        // 在线模式下直接刷新曲库，不走旧的曲库包更新流程
+        if (isOnlineMode) {
+            if (manual) {
+                refreshOnlineLibrary()
+                updateState = UpdateState.NoUpdate("在线模式已刷新曲库")
+            }
+            return
+        }
         val url = settings.updateUrl.trim()
         if (url.isEmpty()) {
             if (manual) {
