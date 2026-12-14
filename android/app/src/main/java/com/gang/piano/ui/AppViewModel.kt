@@ -167,26 +167,46 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** 切换到指定音色。 */
+    /** 切换到指定音色。失败时自动回退到之前的音色。 */
     fun switchSoundFont(filename: String) {
         if (sf2DownloadingFile != null) return
         sf2DownloadingFile = filename
         sf2Error = null
         viewModelScope.launch {
             val url = settings.updateUrl.trim()
-            android.util.Log.i("AppViewModel", "switchSoundFont: $filename url='$url'")
+            val previousFile = soundFontSynth.currentSf2
+            val wasLoaded = soundFontSynth.sf2Loaded
+            android.util.Log.i("AppViewModel", "switchSoundFont: $filename url='$url' previous=$previousFile wasLoaded=$wasLoaded")
+
             val ok = soundFontSynth.loadSoundFont(url.ifEmpty { null }, filename)
             sf2DownloadingFile = null
-            sf2Status = if (ok) "已加载" else "切换失败"
+
             if (ok) {
+                sf2Status = "已加载"
                 sf2Error = null
                 val next = settings.copy(sf2Filename = filename)
                 settings = next
                 withContext(Dispatchers.IO) { settingsStore.save(next) }
                 android.util.Log.i("AppViewModel", "switchSoundFont: success, file=$filename")
             } else {
-                sf2Error = "加载失败：${soundFontSynth.loadStatus}"
-                android.util.Log.e("AppViewModel", "switchSoundFont: failed, status=${soundFontSynth.loadStatus}")
+                val failReason = soundFontSynth.loadStatus
+                android.util.Log.e("AppViewModel", "switchSoundFont: failed ($failReason), trying to restore $previousFile")
+                // 切换失败：尝试回退到之前的音色
+                if (wasLoaded && previousFile != filename) {
+                    val restored = soundFontSynth.loadSoundFont(url.ifEmpty { null }, previousFile)
+                    if (restored) {
+                        sf2Status = "已加载"
+                        sf2Error = "切换到 ${filename} 失败（已恢复原音色）：$failReason"
+                        android.util.Log.i("AppViewModel", "switchSoundFont: restored $previousFile")
+                    } else {
+                        sf2Status = "未加载（使用合成音色）"
+                        sf2Error = "切换失败且无法恢复：$failReason"
+                        android.util.Log.e("AppViewModel", "switchSoundFont: restore also failed!")
+                    }
+                } else {
+                    sf2Status = "切换失败"
+                    sf2Error = "加载失败：$failReason"
+                }
             }
         }
     }

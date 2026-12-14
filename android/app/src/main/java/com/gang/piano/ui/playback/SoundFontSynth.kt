@@ -71,6 +71,9 @@ class SoundFontSynth(private val context: Context) : SynthEngine {
     /**
      * 加载 SF2 文件。优先从缓存加载，没有则从服务器下载。
      *
+     * 注意：此方法可能被用于初始加载或切换音色。切换时如果失败，
+     * 调用方（AppViewModel）负责回退到之前的音色。
+     *
      * @param serverUrl 服务器地址（如 "http://192.168.1.100:9999"）
      * @param filename  SF2 文件名（默认 "piano.sf2"）
      */
@@ -79,7 +82,7 @@ class SoundFontSynth(private val context: Context) : SynthEngine {
         filename: String = SF2_FILENAME
     ): Boolean = withContext(Dispatchers.IO) {
         loadStatus = "正在加载音色..."
-        Log.i(TAG, "loadSoundFont: serverUrl=$serverUrl filename=$filename")
+        Log.i(TAG, "loadSoundFont: serverUrl=$serverUrl filename=$filename currentlyLoaded=$sf2Loaded current=$currentSf2")
 
         val cacheDir = File(context.cacheDir, SF2_CACHE_DIR)
         cacheDir.mkdirs()
@@ -92,10 +95,13 @@ class SoundFontSynth(private val context: Context) : SynthEngine {
                 sf2Loaded = true
                 currentSf2 = filename
                 loadStatus = "音色已加载（缓存）"
+                Log.i(TAG, "SF2 loaded from cache OK")
                 return@withContext true
             }
-            Log.w(TAG, "Cache file corrupted, deleting")
+            Log.w(TAG, "Cache file corrupted or native load failed, deleting")
             cacheFile.delete()
+            // nativeLoadFile 已经关闭了旧的 SF2
+            sf2Loaded = false
         }
 
         // 2. 尝试 assets（仅默认文件名）
@@ -111,6 +117,8 @@ class SoundFontSynth(private val context: Context) : SynthEngine {
                     loadStatus = "音色已加载（内置）"
                     return@withContext true
                 }
+                // nativeLoadFile 已经关闭了旧的 SF2
+                sf2Loaded = false
             } catch (_: Exception) {
                 Log.i(TAG, "No SF2 in assets, will try server download")
             }
@@ -118,62 +126,102 @@ class SoundFontSynth(private val context: Context) : SynthEngine {
 
         // 3. 从服务器下载
         if (!serverUrl.isNullOrBlank()) {
+            loadStatus = "正在下载音色文件..."
+            Log.i(TAG, "Will download SF2 from server: $serverUrl filename=$filename")
             if (downloadSf2(serverUrl, filename, cacheFile)) {
                 return@withContext true
             }
+            Log.w(TAG, "SF2 download/load failed")
+        } else {
+            Log.w(TAG, "No server URL provided, cannot download")
         }
 
-        loadStatus = "音色加载失败（使用合成音色）"
-        sf2Loaded = false
+        loadStatus = "音色加载失败"
+        // 注意：不在这里设置 sf2Loaded = false。
+        // 如果之前有音色加载（且 nativeLoadFile 没被调过），native 层仍可用。
+        // 调用方（AppViewModel）负责判断状态和回退。
         false
     }
 
     private fun downloadSf2(serverUrl: String, filename: String, cacheFile: File): Boolean {
         val downloadUrl = "${serverUrl.trimEnd('/')}/app/soundfont/$filename"
         Log.i(TAG, "Downloading SF2: $downloadUrl")
-        loadStatus = "正在下载钢琴音色..."
+        loadStatus = "正在连接服务器..."
         return try {
             val conn = URL(downloadUrl).openConnection() as HttpURLConnection
-            conn.connectTimeout = 10_000
-            conn.readTimeout = 60_000
+            conn.connectTimeout = 15_000
+            conn.readTimeout = 120_000  // 大文件可能需要较长时间
             conn.requestMethod = "GET"
 
-            if (conn.responseCode == 200) {
+            val code = conn.responseCode
+            if (code == 200) {
+                val contentLength = conn.contentLength.toLong()
+                Log.i(TAG, "SF2 download started: HTTP 200, contentLength=$contentLength")
+                loadStatus = "正在下载音色..."
                 val tmpFile = File(cacheFile.parentFile, "${cacheFile.name}.tmp")
                 conn.inputStream.use { input ->
                     tmpFile.outputStream().use { output ->
-                        val buf = ByteArray(8192)
+                        val buf = ByteArray(32768)  // 更大缓冲区加速下载
                         var totalRead = 0L
                         while (true) {
                             val n = input.read(buf)
                             if (n < 0) break
                             output.write(buf, 0, n)
                             totalRead += n
-                            if (totalRead % (512 * 1024) == 0L) {
-                                loadStatus = "下载中... ${totalRead / 1024}KB"
+                            if (totalRead % (256 * 1024) == 0L) {
+                                val mb = "%.1f".format(totalRead / (1024.0 * 1024.0))
+                                val totalMb = if (contentLength > 0) "%.1f".format(contentLength / (1024.0 * 1024.0)) else "?"
+                                loadStatus = "下载中 ${mb}/${totalMb} MB"
                             }
                         }
-                        Log.i(TAG, "Downloaded SF2: $totalRead bytes")
+                        Log.i(TAG, "Downloaded SF2: $totalRead bytes to ${tmpFile.absolutePath}")
                     }
                 }
                 conn.disconnect()
+
+                if (!tmpFile.exists() || tmpFile.length() < 100) {
+                    Log.e(TAG, "Downloaded file is too small or missing: ${tmpFile.length()} bytes")
+                    loadStatus = "下载的文件无效"
+                    tmpFile.delete()
+                    return false
+                }
+
                 tmpFile.renameTo(cacheFile)
+                Log.i(TAG, "Renamed to cache: ${cacheFile.absolutePath} (${cacheFile.length()} bytes)")
+
+                loadStatus = "正在加载音色文件..."
                 if (nativeLoadFile(cacheFile.absolutePath, sampleRate)) {
                     sf2Loaded = true
                     currentSf2 = cacheFile.name
-                    loadStatus = "音色已加载（已下载）"
+                    loadStatus = "音色已加载"
+                    Log.i(TAG, "SF2 native load OK: $filename")
                     true
                 } else {
+                    Log.e(TAG, "nativeLoadFile failed for downloaded SF2: ${cacheFile.absolutePath}")
+                    loadStatus = "音色文件格式错误"
+                    // nativeLoadFile 失败意味着旧的 SF2 也被关闭了
+                    sf2Loaded = false
                     cacheFile.delete()
                     false
                 }
             } else {
-                Log.w(TAG, "SF2 download failed: HTTP ${conn.responseCode}")
+                val errorBody = try { conn.errorStream?.bufferedReader()?.readText()?.take(200) } catch (_: Exception) { null }
+                Log.e(TAG, "SF2 download failed: HTTP $code, body=$errorBody")
+                loadStatus = "服务器返回错误 (HTTP $code)"
                 conn.disconnect()
                 false
             }
+        } catch (e: java.net.SocketTimeoutException) {
+            Log.e(TAG, "SF2 download timeout: ${e.message}")
+            loadStatus = "下载超时，请检查网络连接"
+            false
+        } catch (e: java.net.ConnectException) {
+            Log.e(TAG, "SF2 download connect error: ${e.message}")
+            loadStatus = "无法连接服务器"
+            false
         } catch (e: Exception) {
-            Log.w(TAG, "SF2 download error: ${e.message}")
+            Log.e(TAG, "SF2 download error: ${e.javaClass.simpleName}: ${e.message}", e)
+            loadStatus = "下载出错：${e.message}"
             false
         }
     }
