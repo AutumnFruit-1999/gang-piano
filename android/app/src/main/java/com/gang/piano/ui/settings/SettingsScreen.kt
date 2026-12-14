@@ -32,9 +32,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.gang.piano.ui.AppViewModel
 import com.gang.piano.ui.ImportState
-import com.gang.piano.ui.UpdateState
-import com.gang.piano.ui.UpdateStatusText
-import com.gang.piano.ui.theme.HandColorSchemes
 import com.gang.piano.ui.theme.Space
 import kotlin.math.roundToInt
 
@@ -103,8 +100,8 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit) {
                         Text("手动导入曲库包")
                     }
                     if (settings.importedVersion > 0) {
-                        OutlinedButton(onClick = { vm.useBuiltinLibrary() }) {
-                            Text("恢复内置曲库")
+                        OutlinedButton(onClick = { vm.resetToOnlineSource() }) {
+                            Text("恢复在线模式")
                         }
                     }
                 }
@@ -173,7 +170,6 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit) {
                         "red_teal" to "红/青"
                     )
                     for ((key, label) in colorLabels) {
-                        val colors = HandColorSchemes[key]!!
                         FilterChip(
                             selected = settings.handColorScheme == key,
                             onClick = { vm.updateSettings { s -> s.copy(handColorScheme = key) } },
@@ -188,29 +184,63 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit) {
                 )
             }
 
-            Section("更新") {
+            Section("服务器") {
                 OutlinedTextField(
                     value = settings.updateUrl,
                     onValueChange = { vm.updateSettings { s -> s.copy(updateUrl = it) } },
-                    label = { Text("曲库更新地址") },
-                    placeholder = { Text("http://192.168.1.10:8000") },
+                    label = { Text("服务器地址") },
+                    placeholder = { Text("http://192.168.1.10:9999") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
                 Spacer(Modifier.height(Space.sm))
-                val busy = vm.updateState is UpdateState.Checking || vm.updateState is UpdateState.Downloading
                 OutlinedButton(
-                    onClick = { vm.checkUpdate(manual = true) },
-                    enabled = settings.updateUrl.isNotBlank() && !busy
-                ) { Text(if (busy) "正在更新…" else "立即检查更新") }
-
-                UpdateStatusText(vm.updateState)
+                    onClick = { vm.testConnection() },
+                    enabled = settings.updateUrl.isNotBlank()
+                ) { Text("测试连接") }
+                // 显示连接测试结果
+                val testResult = vm.connectionTestResult
+                if (testResult != null) {
+                    Spacer(Modifier.height(Space.xs))
+                    Text(
+                        testResult,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = when {
+                            testResult.startsWith("✅") -> MaterialTheme.colorScheme.primary
+                            testResult.startsWith("⏳") -> MaterialTheme.colorScheme.onSurfaceVariant
+                            else -> MaterialTheme.colorScheme.error
+                        }
+                    )
+                }
+                Spacer(Modifier.height(Space.xs))
+                // 显示连接状态
+                val onlineError = vm.onlineSource?.lastError
+                val errText = vm.error
+                if (vm.isOnlineMode && (onlineError != null || errText != null)) {
+                    Text(
+                        "❌ ${onlineError ?: errText}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                } else {
+                    Text(
+                        if (vm.isOnlineMode)
+                            "✅ 在线模式已启用。返回曲库页下拉刷新获取最新曲目。"
+                        else
+                            "填写服务器地址后，曲目将从服务器在线获取。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (vm.isOnlineMode)
+                            MaterialTheme.colorScheme.primary
+                        else
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
 
             Section("关于") {
                 Text("钢琴谱收录与跟练 App · 0.1.0（切片 8）", style = MaterialTheme.typography.bodyMedium)
                 Text(
-                    "内置曲谱仅作演示。导入的曲库包与曲谱请自行确认版权，仅限个人使用。",
+                    "曲谱版权归原作者所有，导入的曲库包与曲谱请自行确认版权，仅限个人使用。",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

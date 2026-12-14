@@ -1496,6 +1496,95 @@ def library_health():
     }
 
 
+# ------------------------------------------------------------------ App 在线 API
+# 这些接口供 App 直接访问（无需管理员登录），实现"在线曲库"功能。
+# App 启动时拉取 catalog → 展示列表 → 用户点击时按需下载谱面/音频。
+
+@app.get("/app/catalog")
+def app_catalog():
+    """返回所有已发布曲目的元数据（不含文件内容），供 App 在线浏览。"""
+    with SessionLocal() as session:
+        scores = (
+            session.query(Score)
+            .filter(Score.status == "published")
+            .order_by(Score.sort_weight, Score.id)
+            .all()
+        )
+        items = []
+        for s in scores:
+            audio_raw = _decode(s.audio_json, {})
+            tags = _decode(s.tags_json, [])
+            items.append({
+                "id": s.id,
+                "title": s.title,
+                "composer": s.composer or "",
+                "arranger": s.arranger or "",
+                "difficulty": s.difficulty or "beginner",
+                "keySignature": s.key_signature or "",
+                "timeSignature": s.time_signature or "",
+                "bpm": s.bpm or 120,
+                "durationSec": s.duration_sec or 0,
+                "pitchRange": {
+                    "low": s.pitch_low or 21,
+                    "high": s.pitch_high or 108,
+                },
+                "tags": tags,
+                "scorePath": s.score_path or "",
+                "hasFingering": bool(s.has_fingering),
+                "hasPedal": bool(s.has_pedal),
+                "copyright": s.copyright or "",
+                "audio": audio_raw,
+                "updatedAt": s.updated_at or "",
+            })
+        return {"scores": items}
+
+
+@app.get("/app/scores/{score_id}/xml")
+def app_score_xml(score_id: str):
+    """按需下载单曲谱面 MusicXML。"""
+    with SessionLocal() as session:
+        score = session.get(Score, score_id)
+        if score is None or score.status != "published":
+            raise HTTPException(status_code=404, detail="曲目不存在或未发布")
+        row = session.query(ScoreFile).filter_by(
+            score_id=score_id, path=score.score_path
+        ).first()
+        if row is None:
+            raise HTTPException(status_code=404, detail="谱面文件不存在")
+    source = FILES_DIR / row.path
+    if not source.is_file():
+        raise HTTPException(status_code=500, detail="谱面文件丢失")
+    return Response(
+        content=source.read_bytes(),
+        media_type="application/xml",
+        headers={"Content-Disposition": f'attachment; filename="{score_id}.musicxml"'},
+    )
+
+
+@app.get("/app/scores/{score_id}/audio/{track}")
+def app_score_audio(score_id: str, track: str, request: Request):
+    """按需下载/流式播放单曲音频（支持 Range）。track: demo / accompaniment / metronome"""
+    if track not in ("demo", "accompaniment", "metronome"):
+        raise HTTPException(status_code=400, detail="无效音轨")
+    with SessionLocal() as session:
+        score = session.get(Score, score_id)
+        if score is None or score.status != "published":
+            raise HTTPException(status_code=404, detail="曲目不存在或未发布")
+        audio = _decode(score.audio_json, {})
+        path = audio.get(track)
+        if not path:
+            raise HTTPException(status_code=404, detail=f"没有{track}音频")
+        row = session.query(ScoreFile).filter_by(score_id=score_id, path=path).first()
+    if row is None:
+        raise HTTPException(status_code=404, detail="音频文件记录不存在")
+    source = FILES_DIR / row.path
+    if not source.is_file():
+        raise HTTPException(status_code=404, detail="音频文件丢失")
+    return _range_response(
+        source.read_bytes(), request, "audio/mp4", download_name=f"{score_id}-{track}.m4a"
+    )
+
+
 @app.get("/library/manifest.json")
 def library_manifest():
     path = LIBRARY_DIR / "manifest.json"

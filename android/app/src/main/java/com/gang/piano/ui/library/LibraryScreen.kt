@@ -30,7 +30,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
@@ -44,6 +43,7 @@ import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.ViewList
+import androidx.compose.material.icons.outlined.CloudDownload
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -54,6 +54,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -77,8 +78,6 @@ import coil.compose.AsyncImage
 import com.gang.piano.data.LibraryLoadResult
 import com.gang.piano.data.ScoreMeta
 import com.gang.piano.ui.AppViewModel
-import com.gang.piano.ui.UpdateState
-import com.gang.piano.ui.UpdateStatusText
 import com.gang.piano.ui.UserImportState
 import com.gang.piano.ui.formatDuration
 import com.gang.piano.ui.theme.LeftHandColor
@@ -215,8 +214,6 @@ fun LibraryScreen(
                         favoriteCount = favoriteCount,
                         practicedCount = recentCount,
                         userCount = userCount,
-                        updateState = vm.updateState,
-                        onCheckUpdate = { vm.checkUpdate(manual = true) },
                         modifier = Modifier.width(248.dp)
                     )
                 }
@@ -226,7 +223,25 @@ fun LibraryScreen(
                     onRefresh = { vm.reload() },
                     modifier = Modifier.weight(1f).fillMaxSize()
                 ) {
-                    if (filtered.isEmpty()) {
+                    // 显示连接错误
+                    val errMsg = vm.error
+                    if (errMsg != null) {
+                        Column(
+                            Modifier.fillMaxSize().padding(Space.xl),
+                            verticalArrangement = Arrangement.Center,
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Text("⚠️ 加载失败", style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.error)
+                            Spacer(Modifier.height(Space.md))
+                            Text(errMsg, style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.error)
+                            Spacer(Modifier.height(Space.lg))
+                            OutlinedButton(onClick = { vm.reload() }) {
+                                Text("重试")
+                            }
+                        }
+                    } else if (filtered.isEmpty()) {
                         Column(Modifier.fillMaxSize()) {
                             Box(Modifier.weight(1f)) {
                                 EmptyState(
@@ -241,16 +256,6 @@ fun LibraryScreen(
                                         selectedTags = emptySet()
                                         entry = Entry.ALL
                                     }
-                                )
-                            }
-                            // 窄屏没有侧栏，空库时也要能在这里拉更新
-                            if (!wide) {
-                                UpdateEntry(
-                                    library = library,
-                                    updateState = vm.updateState,
-                                    onCheckUpdate = { vm.checkUpdate(manual = true) },
-                                    modifier = Modifier.padding(horizontal = Space.xl, vertical = Space.md),
-                                    compact = true
                                 )
                             }
                         }
@@ -277,24 +282,14 @@ fun LibraryScreen(
                                     coverUri = vm.coverUriOf(score),
                                     progress = if (state.hasPracticed) state.lastMeasure + 1 else null,
                                     listMode = listMode,
+                                    cached = vm.isScoreCached(score.id),
+                                    isOnline = vm.isOnlineMode,
                                     onClick = { onOpenScore(score) },
                                     onLongClick = {
                                         if (score.id.startsWith("user-")) pendingDelete = score
                                         else vm.toggleFavorite(score.id)
                                     }
                                 )
-                            }
-                            if (!wide) {
-                                // 窄屏把状态条放在列表末尾，跟着内容一起滚
-                                item(span = { GridItemSpan(maxLineSpan) }) {
-                                    UpdateEntry(
-                                        library = library,
-                                        updateState = vm.updateState,
-                                        onCheckUpdate = { vm.checkUpdate(manual = true) },
-                                        modifier = Modifier.fillMaxWidth().padding(top = Space.xs),
-                                        compact = true
-                                    )
-                                }
                             }
                         }
                     }
@@ -427,8 +422,6 @@ private fun Sidebar(
     favoriteCount: Int,
     practicedCount: Int,
     userCount: Int,
-    updateState: UpdateState,
-    onCheckUpdate: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     Column(
@@ -522,57 +515,6 @@ private fun Sidebar(
             }
         }
 
-        Spacer(Modifier.height(Space.xl))
-        UpdateEntry(
-            library = library,
-            updateState = updateState,
-            onCheckUpdate = onCheckUpdate
-        )
-    }
-}
-
-/**
- * 库版本 + 校验数 + 检查更新入口。
- * [compact] 用于窄屏曲库页底部横条；不传则用于侧栏纵向排列。
- */
-@Composable
-private fun UpdateEntry(
-    library: LibraryLoadResult,
-    updateState: UpdateState,
-    onCheckUpdate: () -> Unit,
-    modifier: Modifier = Modifier,
-    compact: Boolean = false
-) {
-    val busy = updateState is UpdateState.Checking || updateState is UpdateState.Downloading
-    val versionText = "库版本 v${library.manifest.versionCode} · ${library.manifest.type}"
-    val verifyText = "校验 ${library.verifiedFiles}/${library.manifest.files.size} 个文件"
-    val textStyle = if (compact) {
-        MaterialTheme.typography.bodySmall
-    } else {
-        MaterialTheme.typography.bodyMedium
-    }
-    val muted = MaterialTheme.colorScheme.onSurfaceVariant
-    val button: @Composable () -> Unit = {
-        TextButton(onClick = onCheckUpdate, enabled = !busy) {
-            Text(if (busy) "更新中…" else "检查更新")
-        }
-    }
-
-    Column(modifier) {
-        if (compact) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(versionText, style = textStyle, color = muted)
-                    Text(verifyText, style = textStyle, color = muted)
-                }
-                button()
-            }
-        } else {
-            Text(versionText, style = textStyle, color = muted)
-            Text(verifyText, style = textStyle, color = muted)
-            button()
-        }
-        UpdateStatusText(updateState, idleHint = null)
     }
 }
 
@@ -584,6 +526,8 @@ private fun ScoreCard(
     coverUri: String?,
     progress: Int?,
     listMode: Boolean,
+    cached: Boolean = true,
+    isOnline: Boolean = false,
     onClick: () -> Unit,
     onLongClick: () -> Unit
 ) {
@@ -614,8 +558,9 @@ private fun ScoreCard(
             Row(Modifier.padding(Space.md), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(88.dp).clip(RoundedCornerShape(12.dp))) {
                     Cover(coverUri)
-                    if (isImported) {
-                        ImportedBadge(Modifier.align(Alignment.TopStart).padding(Space.xs))
+                    Column(Modifier.align(Alignment.TopStart).padding(Space.xs)) {
+                        if (isImported) ImportedBadge()
+                        if (isOnline && !cached) CloudBadge()
                     }
                 }
                 Spacer(Modifier.width(Space.lg))
@@ -646,7 +591,10 @@ private fun ScoreCard(
                         Modifier.fillMaxWidth().padding(Space.sm),
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        if (isImported) ImportedBadge() else Spacer(Modifier.width(1.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
+                            if (isImported) ImportedBadge()
+                            if (isOnline && !cached) CloudBadge()
+                        }
                         FavoriteMark(favorite)
                     }
                 }
@@ -730,6 +678,33 @@ private fun ImportedBadge(modifier: Modifier = Modifier) {
             color = MaterialTheme.colorScheme.onTertiary,
             modifier = Modifier.padding(horizontal = Space.sm, vertical = 2.dp)
         )
+    }
+}
+
+@Composable
+private fun CloudBadge(modifier: Modifier = Modifier) {
+    Surface(
+        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.85f),
+        shape = RoundedCornerShape(6.dp),
+        modifier = modifier
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = Space.sm, vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Icon(
+                Icons.Outlined.CloudDownload,
+                contentDescription = null,
+                modifier = Modifier.size(12.dp),
+                tint = MaterialTheme.colorScheme.onPrimary
+            )
+            Text(
+                "云端",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onPrimary
+            )
+        }
     }
 }
 
