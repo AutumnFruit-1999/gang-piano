@@ -8,24 +8,27 @@ data class PackCheckResult(
     val ok: Boolean,
     val reasons: List<String>,
     val manifest: PackManifest?,
-    val catalog: Catalog?
+    val catalog: Catalog?,
 )
 
 /** 手动导入的检查入口：给一份 zip 解出来的内存表，返回可读的失败原因。 */
 object PackImporter {
-
-    fun check(entries: Map<String, ByteArray>, currentVersion: Int = Int.MAX_VALUE): PackCheckResult {
+    fun check(
+        entries: Map<String, ByteArray>,
+        currentVersion: Int = Int.MAX_VALUE,
+    ): PackCheckResult {
         val reasons = mutableListOf<String>()
         val packBytes = entries["pack.json"]
         if (packBytes == null) {
             return PackCheckResult(false, listOf("包里缺少 pack.json"), null, null)
         }
 
-        val manifest = try {
-            PackManifest.fromJson(String(packBytes, Charsets.UTF_8))
-        } catch (e: Exception) {
-            return PackCheckResult(false, listOf("pack.json 格式错误：${e.message ?: "无法解析"}"), null, null)
-        }
+        val manifest =
+            try {
+                PackManifest.fromJson(String(packBytes, Charsets.UTF_8))
+            } catch (e: Exception) {
+                return PackCheckResult(false, listOf("pack.json 格式错误：${e.message ?: "无法解析"}"), null, null)
+            }
 
         if (manifest.schemaVersion != 1) {
             reasons.add("不支持的曲库包版本：schemaVersion=${manifest.schemaVersion}")
@@ -44,8 +47,9 @@ object PackImporter {
             }
         }
 
-        val allPaths = entries.keys.toList() + manifest.files.map { it.path } +
-            manifest.deleted.flatMap { it.paths }
+        val allPaths =
+            entries.keys.toList() + manifest.files.map { it.path } +
+                manifest.deleted.flatMap { it.paths }
         val unsafe = PackVerifier.unsafePaths(allPaths)
         if (unsafe.isNotEmpty()) {
             reasons.add("路径不合法：${unsafe.take(3).joinToString("、")}")
@@ -60,29 +64,29 @@ object PackImporter {
         reasons.addAll(verified.failures)
 
         val catalogBytes = entries[manifest.catalogPath]
-        val catalog = if (catalogBytes == null) {
-            reasons.add("清单指定的 ${manifest.catalogPath} 不在包里")
-            null
-        } else {
-            try {
-                val c = Catalog.fromJson(String(catalogBytes, Charsets.UTF_8))
-                val ids = c.scores.map { it.id }
-                if (ids.size != ids.toSet().size) {
-                    reasons.add("catalog 中存在重复的曲目 ID")
-                }
-                c
-            } catch (e: Exception) {
-                reasons.add("catalog.json 格式错误：${e.message ?: "无法解析"}")
+        val catalog =
+            if (catalogBytes == null) {
+                reasons.add("清单指定的 ${manifest.catalogPath} 不在包里")
                 null
+            } else {
+                try {
+                    val c = Catalog.fromJson(String(catalogBytes, Charsets.UTF_8))
+                    val ids = c.scores.map { it.id }
+                    if (ids.size != ids.toSet().size) {
+                        reasons.add("catalog 中存在重复的曲目 ID")
+                    }
+                    c
+                } catch (e: Exception) {
+                    reasons.add("catalog.json 格式错误：${e.message ?: "无法解析"}")
+                    null
+                }
             }
-        }
 
         return PackCheckResult(reasons.isEmpty(), reasons, manifest, catalog)
     }
 }
 
 object ZipReader {
-
     /** 把 zip 完整读进内存。包体只有几 MB，不值得为它写流式落盘。 */
     fun readAll(bytes: ByteArray): Map<String, ByteArray> {
         val out = linkedMapOf<String, ByteArray>()

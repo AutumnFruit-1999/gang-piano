@@ -13,7 +13,7 @@ data class NoteEvent(
     val hand: Hand,
     val fingering: Int?,
     val measureIndex: Int,
-    val voice: Int
+    val voice: Int,
 ) {
     val endMs: Long get() = startMs + durationMs
 
@@ -30,7 +30,10 @@ data class NoteEvent(
 }
 
 /** 一段踩下踏板的时间区间，跟练页用它显示 Ped 动画提示。 */
-data class PedalSegment(val startMs: Long, val endMs: Long) {
+data class PedalSegment(
+    val startMs: Long,
+    val endMs: Long,
+) {
     fun covers(ms: Long): Boolean = ms >= startMs && ms < endMs
 }
 
@@ -39,7 +42,7 @@ data class MeasureInfo(
     val index: Int,
     val startMs: Long,
     val durationMs: Long,
-    val beats: Int
+    val beats: Int,
 ) {
     val endMs: Long get() = startMs + durationMs
 }
@@ -55,7 +58,7 @@ data class ScoreTimeline(
     val durationMs: Long,
     val hasFingering: Boolean,
     val hasPedal: Boolean,
-    val pedalSegments: List<PedalSegment> = emptyList()
+    val pedalSegments: List<PedalSegment> = emptyList(),
 ) {
     val lowestMidi: Int = notes.minOfOrNull { it.midi } ?: 21
     val highestMidi: Int = notes.maxOfOrNull { it.midi } ?: 108
@@ -84,16 +87,20 @@ data class ScoreTimeline(
     fun pedalSegmentAt(ms: Long): PedalSegment? = pedalSegments.firstOrNull { it.covers(ms) }
 
     companion object {
-        val EMPTY = ScoreTimeline(
-            notes = emptyList(),
-            measures = emptyList(),
-            bpm = 120.0,
-            durationMs = 0,
-            hasFingering = false,
-            hasPedal = false
-        )
+        val EMPTY =
+            ScoreTimeline(
+                notes = emptyList(),
+                measures = emptyList(),
+                bpm = 120.0,
+                durationMs = 0,
+                hasFingering = false,
+                hasPedal = false,
+            )
     }
 }
 
 /** 解析失败时抛出，message 直接给用户看，必须说清是哪一类问题。 */
-class MusicXmlException(message: String, cause: Throwable? = null) : Exception(message, cause)
+class MusicXmlException(
+    message: String,
+    cause: Throwable? = null,
+) : Exception(message, cause)

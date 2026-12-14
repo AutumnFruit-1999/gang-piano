@@ -2,6 +2,7 @@ package com.gang.piano.ui
 
 import android.app.Application
 import android.net.Uri
+import android.os.StatFs
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
@@ -10,13 +11,10 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.gang.piano.data.AudioCache
-import com.gang.piano.ui.playback.SoundFontInfo
-import com.gang.piano.ui.playback.SoundFontSynth
 import com.gang.piano.data.CompositeLibrarySource
 import com.gang.piano.data.EmptyLibrarySource
 import com.gang.piano.data.ImportedLibrarySource
 import com.gang.piano.data.LibraryLoadResult
-import com.gang.piano.data.PackManifest
 import com.gang.piano.data.LibrarySource
 import com.gang.piano.data.OnlineLibrarySource
 import com.gang.piano.data.PackImporter
@@ -28,7 +26,6 @@ import com.gang.piano.data.SettingsStore
 import com.gang.piano.data.UserScoreImporter
 import com.gang.piano.data.UserScoreStore
 import com.gang.piano.data.ZipReader
-import java.io.File
 import com.gang.piano.data.local.AppDatabase
 import com.gang.piano.data.local.FavoriteEntity
 import com.gang.piano.data.local.toEntity
@@ -36,12 +33,14 @@ import com.gang.piano.data.local.toModel
 import com.gang.piano.domain.MusicXmlException
 import com.gang.piano.domain.MusicXmlParser
 import com.gang.piano.domain.ScoreTimeline
-import android.os.StatFs
+import com.gang.piano.ui.playback.SoundFontInfo
+import com.gang.piano.ui.playback.SoundFontSynth
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
 
 /**
  * 全应用共享的曲库状态 + 本地记录。
@@ -50,8 +49,9 @@ import kotlinx.coroutines.withContext
  * 内存里保留一份快照给 Compose 直接读，写操作立刻落库——切片期数据量很小，
  * 不需要为它引入 Flow 的响应式链路。
  */
-class AppViewModel(app: Application) : AndroidViewModel(app) {
-
+class AppViewModel(
+    app: Application,
+) : AndroidViewModel(app) {
     private val parser = MusicXmlParser()
     private val settingsStore = SettingsStore(app)
     private val userScoreStore = UserScoreStore(File(app.filesDir, "user-scores-data"))
@@ -176,7 +176,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             val url = settings.updateUrl.trim()
             val previousFile = soundFontSynth.currentSf2
             val wasLoaded = soundFontSynth.sf2Loaded
-            android.util.Log.i("AppViewModel", "switchSoundFont: $filename url='$url' previous=$previousFile wasLoaded=$wasLoaded")
+            android.util.Log.i(
+                "AppViewModel",
+                "switchSoundFont: $filename url='$url' previous=$previousFile wasLoaded=$wasLoaded",
+            )
 
             val ok = soundFontSynth.loadSoundFont(url.ifEmpty { null }, filename)
             sf2DownloadingFile = null
@@ -190,13 +193,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 android.util.Log.i("AppViewModel", "switchSoundFont: success, file=$filename")
             } else {
                 val failReason = soundFontSynth.loadStatus
-                android.util.Log.e("AppViewModel", "switchSoundFont: failed ($failReason), trying to restore $previousFile")
+                android.util.Log.e(
+                    "AppViewModel",
+                    "switchSoundFont: failed ($failReason), trying to restore $previousFile",
+                )
                 // 切换失败：尝试回退到之前的音色
                 if (wasLoaded && previousFile != filename) {
                     val restored = soundFontSynth.loadSoundFont(url.ifEmpty { null }, previousFile)
                     if (restored) {
                         sf2Status = "已加载"
-                        sf2Error = "切换到 ${filename} 失败（已恢复原音色）：$failReason"
+                        sf2Error = "切换到 $filename 失败（已恢复原音色）：$failReason"
                         android.util.Log.i("AppViewModel", "switchSoundFont: restored $previousFile")
                     } else {
                         sf2Status = "未加载（使用合成音色）"
@@ -302,25 +308,35 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      * 按需下载开启时，只有已经缓存到本地的音轨才返回 URI；
      * 没缓存的返回 null，由 UI 给出「下载音频」按钮。
      */
-    fun audioUriOf(score: ScoreMeta, kind: String): String? {
+    fun audioUriOf(
+        score: ScoreMeta,
+        kind: String,
+    ): String? {
         val path = score.audioPath(kind) ?: return null
         if (!settings.audioOnDemand) return source.audioUri(score, kind)
         return audioCache.cachedFile(path)?.let { "file://${it.absolutePath}" }
     }
 
-    fun audioCached(score: ScoreMeta, kind: String): Boolean {
+    fun audioCached(
+        score: ScoreMeta,
+        kind: String,
+    ): Boolean {
         val path = score.audioPath(kind) ?: return false
         return audioCache.has(path)
     }
 
     /** 从当前曲库包把音轨写入本地缓存，返回是否成功。 */
-    fun downloadAudio(score: ScoreMeta, kind: String): Boolean {
+    fun downloadAudio(
+        score: ScoreMeta,
+        kind: String,
+    ): Boolean {
         val path = score.audioPath(kind) ?: return false
-        val bytes = try {
-            source.fileBytes(path)
-        } catch (e: Exception) {
-            return false
-        }
+        val bytes =
+            try {
+                source.fileBytes(path)
+            } catch (e: Exception) {
+                return false
+            }
         val ok = audioCache.save(path, bytes)
         if (ok) audioCacheTick++
         return ok
@@ -334,17 +350,23 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     // ---------------------------------------------------------------- 曲库导入
 
     /** 检查剩余磁盘空间是否够用，不够时返回错误描述。 */
-    private fun checkDiskSpace(dir: File, requiredBytes: Long): String? {
-        return try {
+    private fun checkDiskSpace(
+        dir: File,
+        requiredBytes: Long,
+    ): String? =
+        try {
             val stat = StatFs(dir.absolutePath)
             val available = stat.availableBytes
             if (available < requiredBytes + 10 * 1024 * 1024) {
                 val needMb = requiredBytes / (1024 * 1024)
                 val freeMb = available / (1024 * 1024)
                 "存储空间不足：需要约 ${needMb}MB，当前可用 ${freeMb}MB"
-            } else null
-        } catch (_: Exception) { null }
-    }
+            } else {
+                null
+            }
+        } catch (_: Exception) {
+            null
+        }
 
     /**
      * SAF 选中的 zip → 校验 → 写临时目录 → 原子换名 → 切来源。
@@ -359,8 +381,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             var dest: File? = null
             var backup: File? = null
             try {
-                val bytes = ctx.contentResolver.openInputStream(uri)?.use { it.readBytes() }
-                    ?: throw IllegalStateException("无法读取所选文件")
+                val bytes =
+                    ctx.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                        ?: throw IllegalStateException("无法读取所选文件")
 
                 // 写入前检查磁盘空间（需求 9）
                 root.mkdirs()
@@ -389,9 +412,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 }
 
                 // 落盘后再校验一次，避免写坏或漏写
-                val disk = PackVerifier.verifyFiles(check.manifest) { path ->
-                    File(tmp, path).takeIf { it.isFile }?.readBytes()
-                }
+                val disk =
+                    PackVerifier.verifyFiles(check.manifest) { path ->
+                        File(tmp, path).takeIf { it.isFile }?.readBytes()
+                    }
                 if (!disk.ok) {
                     withContext(Dispatchers.Main) { importState = ImportState.Failed(disk.failures) }
                     return@launch
@@ -441,12 +465,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch(Dispatchers.IO) {
             val ctx = getApplication<Application>()
             try {
-                val bytes = ctx.contentResolver.openInputStream(uri)?.use { it.readBytes() }
-                    ?: throw IllegalStateException("无法读取所选文件")
-                val name = ctx.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
-                    val idx = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
-                    if (idx >= 0 && cursor.moveToFirst()) cursor.getString(idx) else "imported.musicxml"
-                } ?: "imported.musicxml"
+                val bytes =
+                    ctx.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                        ?: throw IllegalStateException("无法读取所选文件")
+                val name =
+                    ctx.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
+                        val idx = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
+                        if (idx >= 0 && cursor.moveToFirst()) cursor.getString(idx) else "imported.musicxml"
+                    } ?: "imported.musicxml"
 
                 val result = UserScoreImporter.inspect(name, bytes)
                 if (!result.ok || result.score == null) {
@@ -497,16 +523,17 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         // 服务器 URL 变化时，防抖 1 秒后重新加载曲库 + SF2
         if (prev.updateUrl.trim() != next.updateUrl.trim()) {
             urlReloadJob?.cancel()
-            urlReloadJob = viewModelScope.launch {
-                delay(1000)
-                baseSource = resolveBaseSource(next)
-                source = CompositeLibrarySource(baseSource, userScoreStore)
-                reload()
-                // URL 变了且 SF2 还没加载，尝试从新 URL 下载
-                if (!soundFontSynth.sf2Loaded) {
-                    preloadSoundFont()
+            urlReloadJob =
+                viewModelScope.launch {
+                    delay(1000)
+                    baseSource = resolveBaseSource(next)
+                    source = CompositeLibrarySource(baseSource, userScoreStore)
+                    reload()
+                    // URL 变了且 SF2 还没加载，尝试从新 URL 下载
+                    if (!soundFontSynth.sf2Loaded) {
+                        preloadSoundFont()
+                    }
                 }
-            }
         }
     }
 
@@ -537,11 +564,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 conn.requestMethod = "GET"
                 try {
                     val code = conn.responseCode
-                    val body = if (code in 200..299) {
-                        conn.inputStream.use { it.bufferedReader().readText() }
-                    } else {
-                        conn.errorStream?.bufferedReader()?.readText() ?: ""
-                    }
+                    val body =
+                        if (code in 200..299) {
+                            conn.inputStream.use { it.bufferedReader().readText() }
+                        } else {
+                            conn.errorStream?.bufferedReader()?.readText() ?: ""
+                        }
                     val elapsed = System.currentTimeMillis() - begin
                     if (code in 200..299) {
                         val json = org.json.JSONObject(body)
@@ -598,21 +626,28 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun practiceStateOf(id: String): PracticeState = practiceStates[id] ?: PracticeState()
 
-    private fun persist(id: String, state: PracticeState) {
+    private fun persist(
+        id: String,
+        state: PracticeState,
+    ) {
         practiceStates[id] = state
         viewModelScope.launch(Dispatchers.IO) { practiceDao.upsert(state.toEntity(id)) }
     }
 
     /** 退出跟练页时调用：内容和"最近练习时间"一起落库。 */
-    fun savePracticeState(id: String, state: PracticeState) {
+    fun savePracticeState(
+        id: String,
+        state: PracticeState,
+    ) {
         persist(id, state.copy(updatedAt = System.currentTimeMillis()))
     }
 
     /** 练过的曲目，按最近一次练习倒序。列表页"最近练习"和排序都用它。 */
-    fun recentScoreIds(): List<String> = practiceStates.entries
-        .filter { it.value.hasPracticed }
-        .sortedByDescending { it.value.updatedAt }
-        .map { it.key }
+    fun recentScoreIds(): List<String> =
+        practiceStates.entries
+            .filter { it.value.hasPracticed }
+            .sortedByDescending { it.value.updatedAt }
+            .map { it.key }
 
     fun practicedCount(): Int = practiceStates.count { it.value.hasPracticed }
 
@@ -623,19 +658,22 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         return PracticePreset(
             audioSourceKey = state.audioSourceKey,
             handKey = state.handKey,
-            speed = state.speed
+            speed = state.speed,
         )
     }
 
     /** 详情页改预设只存设置，不动"最近练习时间"。 */
-    fun savePreset(scoreId: String, preset: PracticePreset) {
+    fun savePreset(
+        scoreId: String,
+        preset: PracticePreset,
+    ) {
         persist(
             scoreId,
             practiceStateOf(scoreId).copy(
                 audioSourceKey = preset.audioSourceKey,
                 handKey = preset.handKey,
-                speed = preset.speed
-            )
+                speed = preset.speed,
+            ),
         )
     }
 
@@ -643,14 +681,18 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      * 五线谱页的"指法/踏板"开关。两者共用同一份练习状态，
      * 这样在一页关掉踏板，另一页进来也还是关着的。
      */
-    fun saveViewPrefs(scoreId: String, fingering: Boolean, pedal: Boolean) {
+    fun saveViewPrefs(
+        scoreId: String,
+        fingering: Boolean,
+        pedal: Boolean,
+    ) {
         persist(
             scoreId,
             practiceStateOf(scoreId).copy(
                 fingering = fingering,
                 pedal = pedal,
-                updatedAt = System.currentTimeMillis()
-            )
+                updatedAt = System.currentTimeMillis(),
+            ),
         )
     }
 }
@@ -658,22 +700,37 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 /** 用户曲谱导入状态。 */
 sealed interface UserImportState {
     data object Idle : UserImportState
+
     data object Running : UserImportState
-    data class Success(val title: String) : UserImportState
-    data class Failed(val reason: String) : UserImportState
+
+    data class Success(
+        val title: String,
+    ) : UserImportState
+
+    data class Failed(
+        val reason: String,
+    ) : UserImportState
 }
 
 /** 手动导入的状态，设置页据此显示进度或错误原因。 */
 sealed interface ImportState {
     data object Idle : ImportState
+
     data object Running : ImportState
-    data class Success(val version: Int, val scoreCount: Int) : ImportState
-    data class Failed(val reasons: List<String>) : ImportState
+
+    data class Success(
+        val version: Int,
+        val scoreCount: Int,
+    ) : ImportState
+
+    data class Failed(
+        val reasons: List<String>,
+    ) : ImportState
 }
 
 /** 曲目详情页选好的练习参数，进跟练页时作为初始值。 */
 data class PracticePreset(
     val audioSourceKey: String = "demo",
     val handKey: String = "both",
-    val speed: Float = 0.9f
+    val speed: Float = 0.9f,
 )

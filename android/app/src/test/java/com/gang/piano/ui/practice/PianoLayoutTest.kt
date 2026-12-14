@@ -5,7 +5,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PianoLayoutTest {
-
     @Test
     fun `黑键对齐到下方白键的右边界`() {
         // 43..70 从 G2 开始，44(G#2) 的基准白键是 43

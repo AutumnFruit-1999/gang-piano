@@ -6,7 +6,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class MusicXmlParserTest {
-
     private fun fixtureStream() = javaClass.classLoader!!.getResourceAsStream("ode-to-joy.musicxml")!!
 
     @Test
@@ -92,7 +91,8 @@ class MusicXmlParserTest {
 
     @Test
     fun `休止符不产生音，和弦音与主音同时起`() {
-        val xml = """
+        val xml =
+            """
             <?xml version="1.0" encoding="UTF-8"?>
             <score-partwise version="3.1">
               <part-list><score-part id="P1"><part-name>Piano</part-name></score-part></part-list>
@@ -119,7 +119,7 @@ class MusicXmlParserTest {
                 </measure>
               </part>
             </score-partwise>
-        """.trimIndent()
+            """.trimIndent()
 
         val timeline = MusicXmlParser().parseString(xml)
         assertEquals(3, timeline.notes.size)

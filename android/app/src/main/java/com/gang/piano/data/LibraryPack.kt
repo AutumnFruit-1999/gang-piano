@@ -7,13 +7,13 @@ data class PackFile(
     val path: String,
     val sha256: String,
     val size: Long,
-    val kind: String
+    val kind: String,
 )
 
 /** 增量包声明要删除的内容，对应需求文档 7.4 的 deleted */
 data class PackDeleted(
     val scoreId: String,
-    val paths: List<String>
+    val paths: List<String>,
 )
 
 /** 曲库包清单，对应需求文档 7.4 */
@@ -31,7 +31,7 @@ data class PackManifest(
     val minAppVersionCode: Int = 1,
     val deleted: List<PackDeleted> = emptyList(),
     val notes: String = "",
-    val createdAt: String = ""
+    val createdAt: String = "",
 ) {
     companion object {
         fun fromJson(text: String): PackManifest {
@@ -46,8 +46,8 @@ data class PackManifest(
                             path = f.getString("path"),
                             sha256 = f.getString("sha256"),
                             size = f.getLong("size"),
-                            kind = f.optString("kind", "")
-                        )
+                            kind = f.optString("kind", ""),
+                        ),
                     )
                 }
             }
@@ -78,7 +78,7 @@ data class PackManifest(
                 minAppVersionCode = o.optInt("minAppVersionCode", 1),
                 deleted = deleted,
                 notes = o.optString("notes", ""),
-                createdAt = o.optString("createdAt", "")
+                createdAt = o.optString("createdAt", ""),
             )
         }
     }
@@ -90,7 +90,7 @@ data class AudioSet(
     val metronome: String?,
     val defaultTrack: String,
     val offsetMs: Int,
-    val bpm: Int
+    val bpm: Int,
 ) {
     val hasAny: Boolean get() = demo != null || accompaniment != null || metronome != null
 }
@@ -115,31 +115,33 @@ data class ScoreMeta(
     val audio: AudioSet,
     val hasFingering: Boolean,
     val hasPedal: Boolean,
-    val copyright: String
+    val copyright: String,
 ) {
     val difficultyLabel: String
-        get() = when (difficulty) {
-            "beginner" -> "入门"
-            "elementary" -> "初级"
-            "intermediate" -> "中级"
-            "advanced" -> "高级"
-            "custom" -> "我的导入"
-            else -> difficulty
-        }
+        get() =
+            when (difficulty) {
+                "beginner" -> "入门"
+                "elementary" -> "初级"
+                "intermediate" -> "中级"
+                "advanced" -> "高级"
+                "custom" -> "我的导入"
+                else -> difficulty
+            }
 
     /** 音源在包内的相对路径，assets 与导入目录共用。 */
-    fun audioPath(kind: String): String? = when (kind) {
-        "demo" -> audio.demo
-        "accompaniment" -> audio.accompaniment
-        "metronome" -> audio.metronome
-        else -> null
-    }
+    fun audioPath(kind: String): String? =
+        when (kind) {
+            "demo" -> audio.demo
+            "accompaniment" -> audio.accompaniment
+            "metronome" -> audio.metronome
+            else -> null
+        }
 }
 
 data class Catalog(
     val libraryId: String,
     val versionCode: Int,
-    val scores: List<ScoreMeta>
+    val scores: List<ScoreMeta>,
 ) {
     companion object {
         fun fromJson(text: String): Catalog {
@@ -149,14 +151,19 @@ data class Catalog(
             for (i in 0 until arr.length()) {
                 val s = arr.getJSONObject(i)
                 val audioObj = s.optJSONObject("audio")
-                val audio = AudioSet(
-                    demo = audioObj?.optString("demo")?.takeIf { it.isNotEmpty() && it != "null" },
-                    accompaniment = audioObj?.optString("accompaniment")?.takeIf { it.isNotEmpty() && it != "null" },
-                    metronome = audioObj?.optString("metronome")?.takeIf { it.isNotEmpty() && it != "null" },
-                    defaultTrack = audioObj?.optString("defaultTrack", "demo") ?: "demo",
-                    offsetMs = audioObj?.optInt("offsetMs", 0) ?: 0,
-                    bpm = audioObj?.optInt("bpm", 0) ?: 0
-                )
+                val audio =
+                    AudioSet(
+                        demo = audioObj?.optString("demo")?.takeIf { it.isNotEmpty() && it != "null" },
+                        accompaniment =
+                            audioObj
+                                ?.optString(
+                                    "accompaniment",
+                                )?.takeIf { it.isNotEmpty() && it != "null" },
+                        metronome = audioObj?.optString("metronome")?.takeIf { it.isNotEmpty() && it != "null" },
+                        defaultTrack = audioObj?.optString("defaultTrack", "demo") ?: "demo",
+                        offsetMs = audioObj?.optInt("offsetMs", 0) ?: 0,
+                        bpm = audioObj?.optInt("bpm", 0) ?: 0,
+                    )
                 val range = s.optJSONObject("pitchRange")
                 val tags = mutableListOf<String>()
                 val tagArr = s.optJSONArray("tags")
@@ -183,14 +190,14 @@ data class Catalog(
                         audio = audio,
                         hasFingering = s.optBoolean("hasFingering", false),
                         hasPedal = s.optBoolean("hasPedal", false),
-                        copyright = s.optString("copyright", "")
-                    )
+                        copyright = s.optString("copyright", ""),
+                    ),
                 )
             }
             return Catalog(
                 libraryId = o.optString("libraryId", ""),
                 versionCode = o.optInt("versionCode", 0),
-                scores = list
+                scores = list,
             )
         }
     }
@@ -202,7 +209,7 @@ data class LibraryLoadResult(
     val catalog: Catalog,
     val verifiedFiles: Int,
     val failures: List<String>,
-    val elapsedMs: Long
+    val elapsedMs: Long,
 ) {
     val ok: Boolean get() = failures.isEmpty()
 }

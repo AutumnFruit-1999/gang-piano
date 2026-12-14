@@ -6,8 +6,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ScorePackageTest {
-
-    private fun manifestJson(): String = """
+    private fun manifestJson(): String =
+        """
         {
           "schemaVersion": 1,
           "libraryId": "gang-piano-library",
@@ -29,7 +29,7 @@ class ScorePackageTest {
             }
           }
         }
-    """.trimIndent()
+        """.trimIndent()
 
     @Test
     fun `解析单曲包清单`() {
@@ -46,10 +46,11 @@ class ScorePackageTest {
 
     @Test
     fun `全量包不走逐曲下载`() {
-        val text = manifestJson().replace(
-            "\"package\": \"library_patch_104_105.zip\"",
-            "\"type\": \"full\", \"package\": \"library_full_v105.zip\""
-        )
+        val text =
+            manifestJson().replace(
+                "\"package\": \"library_patch_104_105.zip\"",
+                "\"type\": \"full\", \"package\": \"library_full_v105.zip\"",
+            )
         val info = UpdateInfo.fromJson(text)
         assertEquals("full", info.type)
         // 即使清单里仍带 scorePackages，也必须整库替换
@@ -66,7 +67,11 @@ class ScorePackageTest {
 
     @Test
     fun `合并多个单曲包的 pack json`() {
-        fun pack(path: String, size: Int): String = """
+        fun pack(
+            path: String,
+            size: Int,
+        ): String =
+            """
             {
               "schemaVersion": 1,
               "libraryId": "gang-piano-library",
@@ -80,16 +85,17 @@ class ScorePackageTest {
               "catalogPath": "catalog.json",
               "files": [{"path": "$path", "sha256": "h", "size": $size, "kind": "scores"}]
             }
-        """.trimIndent()
+            """.trimIndent()
 
-        val merged = ScorePackageMerger.merge(
-            listOf(pack("scores/a.musicxml", 10), pack("scores/b.musicxml", 20)),
-            libraryId = "gang-piano-library",
-            versionCode = 105,
-            versionName = "1.0.5",
-            baseVersionCode = 104,
-            notes = "两首"
-        )
+        val merged =
+            ScorePackageMerger.merge(
+                listOf(pack("scores/a.musicxml", 10), pack("scores/b.musicxml", 20)),
+                libraryId = "gang-piano-library",
+                versionCode = 105,
+                versionName = "1.0.5",
+                baseVersionCode = 104,
+                notes = "两首",
+            )
         val obj = JSONObject(merged)
         assertEquals("patch", obj.getString("type"))
         assertEquals(105, obj.getInt("versionCode"))

@@ -7,7 +7,6 @@ import androidx.room.Query
 
 @Dao
 interface FavoriteDao {
-
     @Query("SELECT scoreId FROM favorites ORDER BY addedAt DESC")
     suspend fun all(): List<String>
 
@@ -20,7 +19,6 @@ interface FavoriteDao {
 
 @Dao
 interface PracticeStateDao {
-
     @Query("SELECT * FROM practice_state")
     suspend fun all(): List<PracticeStateEntity>
 

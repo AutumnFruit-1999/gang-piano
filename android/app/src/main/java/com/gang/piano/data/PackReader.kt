@@ -9,9 +9,8 @@ import android.util.Log
  */
 class PackReader(
     private val assets: AssetManager,
-    private val root: String = "library"
+    private val root: String = "library",
 ) : LibrarySource {
-
     override val label: String get() = "内置曲库"
 
     override fun load(): LibraryLoadResult {
@@ -25,13 +24,14 @@ class PackReader(
         }
 
         // 逐文件校验，任何一条对不上都记下来，不中断，最后一起报
-        val result = PackVerifier.verifyFiles(manifest) { path ->
-            try {
-                readBytes("$root/$path")
-            } catch (e: Exception) {
-                null
+        val result =
+            PackVerifier.verifyFiles(manifest) { path ->
+                try {
+                    readBytes("$root/$path")
+                } catch (e: Exception) {
+                    null
+                }
             }
-        }
         val failures = result.failures.toMutableList()
 
         val catalogText = readText("$root/${manifest.catalogPath}")
@@ -48,7 +48,7 @@ class PackReader(
             catalog = catalog,
             verifiedFiles = result.verified,
             failures = failures,
-            elapsedMs = System.currentTimeMillis() - begin
+            elapsedMs = System.currentTimeMillis() - begin,
         )
     }
 
@@ -60,11 +60,12 @@ class PackReader(
     override fun scoreXml(score: ScoreMeta): String = readText("$root/${score.scorePath}")
 
     /** 交给 ExoPlayer 的 asset 地址，不需要把音频拷出来。 */
-    override fun audioUri(score: ScoreMeta, kind: String): String? =
-        score.audioPath(kind)?.let { "asset:///$root/$it" }
+    override fun audioUri(
+        score: ScoreMeta,
+        kind: String,
+    ): String? = score.audioPath(kind)?.let { "asset:///$root/$it" }
 
-    override fun coverUri(score: ScoreMeta): String? =
-        score.coverPath?.let { "file:///android_asset/$root/$it" }
+    override fun coverUri(score: ScoreMeta): String? = score.coverPath?.let { "file:///android_asset/$root/$it" }
 
     override fun fileBytes(relativePath: String): ByteArray = readBytes("$root/$relativePath")
 

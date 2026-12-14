@@ -1,0 +1,311 @@
+<?xml version="1.0" ?>
+<SmellBaseline>
+  <ManuallySuppressedIssues/>
+  <CurrentIssues>
+    <ID>ComplexCondition:AudioCache.kt:AudioCache$relativePath.isBlank() || relativePath.contains("..") || relativePath.startsWith("/") || relativePath.contains("\\")</ID>
+    <ID>ComplexCondition:FallingNotes.kt:fingeringVisible &amp;&amp; !dim &amp;&amp; note.fingering != null &amp;&amp; bottom - top &gt; 22f</ID>
+    <ID>ComplexCondition:ImportedLibrarySource.kt:ImportedLibrarySource$path.isBlank() || path.startsWith("/") || path.contains("\\") || path.split("/").any { it == ".." }</ID>
+    <ID>ComplexCondition:PlaybackEngine.kt:PlaybackEngine$audioSource != AudioSource.OFF &amp;&amp; audioSource != AudioSource.SYNTH &amp;&amp; !audioFailed &amp;&amp; player.isPlaying</ID>
+    <ID>ComplexCondition:UpdateHttpClient.kt:UpdateHttpClient$packageName.isBlank() || packageName.contains("/") || packageName.contains("\\") || packageName.contains("..")</ID>
+    <ID>CyclomaticComplexMethod:AppRoot.kt:@Composable fun AppRoot</ID>
+    <ID>CyclomaticComplexMethod:AppViewModel.kt:AppViewModel$fun importPack</ID>
+    <ID>CyclomaticComplexMethod:FallingNotes.kt:@Composable fun FallingNotes</ID>
+    <ID>CyclomaticComplexMethod:Keyboard.kt:@Composable fun PianoKeyboard</ID>
+    <ID>CyclomaticComplexMethod:LibraryScreen.kt:@Composable fun LibraryScreen</ID>
+    <ID>CyclomaticComplexMethod:MidiParser.kt:MidiParser$fun parse: MidiSong</ID>
+    <ID>CyclomaticComplexMethod:MidiToMusicXml.kt:MidiToMusicXml$private fun writeStaff</ID>
+    <ID>CyclomaticComplexMethod:MusicXmlParser.kt:MusicXmlParser$fun parseString: ScoreTimeline</ID>
+    <ID>CyclomaticComplexMethod:PackImporter.kt:PackImporter$fun check: PackCheckResult</ID>
+    <ID>CyclomaticComplexMethod:PackMerger.kt:PackMerger$fun plan: MergeResult</ID>
+    <ID>CyclomaticComplexMethod:PianoSynth.kt:PianoSynth$override fun start</ID>
+    <ID>CyclomaticComplexMethod:PlaybackEngine.kt:PlaybackEngine$private fun startTicking</ID>
+    <ID>CyclomaticComplexMethod:PracticeScreen.kt:@Composable fun PracticeScreen</ID>
+    <ID>CyclomaticComplexMethod:ScoreScreen.kt:@Composable fun ScoreScreen</ID>
+    <ID>CyclomaticComplexMethod:SettingsScreen.kt:@Composable fun SettingsScreen</ID>
+    <ID>CyclomaticComplexMethod:SoundFontSynth.kt:SoundFontSynth$override fun start</ID>
+    <ID>CyclomaticComplexMethod:SoundFontSynth.kt:SoundFontSynth$private fun downloadSf2: Boolean</ID>
+    <ID>ImplicitDefaultLocale:Format.kt:"%02d:%02d.%d".format(min, sec, tenth)</ID>
+    <ID>ImplicitDefaultLocale:Format.kt:"%d:%02d".format(sec / 60, sec % 60)</ID>
+    <ID>ImplicitDefaultLocale:PracticeScreen.kt:"%.1f".format(engine.speed)</ID>
+    <ID>ImplicitDefaultLocale:ScoreDetailScreen.kt:"%.1f".format(preset.speed)</ID>
+    <ID>ImplicitDefaultLocale:ScoreScreen.kt:"%.1f".format(engine.speed)</ID>
+    <ID>ImplicitDefaultLocale:SettingsScreen.kt:"%.1f".format(font.size / (1024.0 * 1024.0))</ID>
+    <ID>ImplicitDefaultLocale:SoundFontSynth.kt:SoundFontSynth$"%.1f".format(contentLength / (1024.0 * 1024.0))</ID>
+    <ID>ImplicitDefaultLocale:SoundFontSynth.kt:SoundFontSynth$"%.1f".format(totalRead / (1024.0 * 1024.0))</ID>
+    <ID>InjectDispatcher:AppViewModel.kt:AppViewModel$IO</ID>
+    <ID>InjectDispatcher:SoundFontSynth.kt:SoundFontSynth$IO</ID>
+    <ID>LongMethod:AppRoot.kt:@Composable fun AppRoot</ID>
+    <ID>LongMethod:AppViewModel.kt:AppViewModel$fun importPack</ID>
+    <ID>LongMethod:FallingNotes.kt:@Composable fun FallingNotes</ID>
+    <ID>LongMethod:Keyboard.kt:@Composable fun PianoKeyboard</ID>
+    <ID>LongMethod:LibraryScreen.kt:@Composable fun LibraryScreen</ID>
+    <ID>LongMethod:LibraryScreen.kt:@Composable private fun Sidebar</ID>
+    <ID>LongMethod:LibraryScreen.kt:@OptIn(ExperimentalFoundationApi::class) @Composable private fun ScoreCard</ID>
+    <ID>LongMethod:MidiParser.kt:MidiParser$fun parse: MidiSong</ID>
+    <ID>LongMethod:MidiToMusicXml.kt:MidiToMusicXml$fun convert: String</ID>
+    <ID>LongMethod:MidiToMusicXml.kt:MidiToMusicXml$private fun writeStaff</ID>
+    <ID>LongMethod:MusicXmlParser.kt:MusicXmlParser$fun parseString: ScoreTimeline</ID>
+    <ID>LongMethod:PackImporter.kt:PackImporter$fun check: PackCheckResult</ID>
+    <ID>LongMethod:PackMerger.kt:PackMerger$fun plan: MergeResult</ID>
+    <ID>LongMethod:PianoSynth.kt:PianoSynth$override fun start</ID>
+    <ID>LongMethod:PracticeScreen.kt:@Composable fun PracticeScreen</ID>
+    <ID>LongMethod:PracticeScreen.kt:@Composable private fun ControlBar</ID>
+    <ID>LongMethod:ScoreDetailScreen.kt:@Composable fun ScoreDetailScreen</ID>
+    <ID>LongMethod:ScoreDetailScreen.kt:@Composable private fun ActionPane</ID>
+    <ID>LongMethod:ScoreDetailScreen.kt:@Composable private fun InfoPane</ID>
+    <ID>LongMethod:ScoreScreen.kt:@Composable fun ScoreScreen</ID>
+    <ID>LongMethod:ScoreWebView.kt:@SuppressLint("SetJavaScriptEnabled") @Composable fun ScoreWebView</ID>
+    <ID>LongMethod:SettingsScreen.kt:@Composable fun SettingsScreen</ID>
+    <ID>LongMethod:SoundFontSynth.kt:SoundFontSynth$private fun downloadSf2: Boolean</ID>
+    <ID>LongParameterList:AppRoot.kt:@Composable private fun MessagePane</ID>
+    <ID>LongParameterList:FallingNotes.kt:@Composable fun FallingNotes</ID>
+    <ID>LongParameterList:Keyboard.kt:@Composable fun PianoKeyboard</ID>
+    <ID>LongParameterList:LibraryScreen.kt:@Composable private fun LibraryTopBar</ID>
+    <ID>LongParameterList:LibraryScreen.kt:@Composable private fun Sidebar</ID>
+    <ID>LongParameterList:LibraryScreen.kt:@OptIn(ExperimentalFoundationApi::class) @Composable private fun ScoreCard</ID>
+    <ID>LongParameterList:MidiToMusicXml.kt:MidiToMusicXml$private fun emitNote</ID>
+    <ID>LongParameterList:MidiToMusicXml.kt:MidiToMusicXml$private fun writeStaff</ID>
+    <ID>LongParameterList:PracticeScreen.kt:@Composable private fun ControlBar</ID>
+    <ID>LongParameterList:PracticeScreen.kt:@Composable private fun TopStatusBar</ID>
+    <ID>LongParameterList:ScoreDetailScreen.kt:@Composable private fun ActionPane</ID>
+    <ID>LongParameterList:ScoreDetailScreen.kt:@Composable private fun EntryCard</ID>
+    <ID>LongParameterList:ScoreDetailScreen.kt:@Composable private fun PreviewButton</ID>
+    <ID>LongParameterList:ScorePackageMerger.kt:ScorePackageMerger$fun merge: String</ID>
+    <ID>LongParameterList:ScoreWebView.kt:@SuppressLint("SetJavaScriptEnabled") @Composable fun ScoreWebView</ID>
+    <ID>LoopWithTooManyJumpStatements:FallingNotes.kt:for</ID>
+    <ID>LoopWithTooManyJumpStatements:HandSplitRegressionTest.kt:HandSplitRegressionTest$for</ID>
+    <ID>LoopWithTooManyJumpStatements:HandSplitter.kt:HandSplitter$for</ID>
+    <ID>LoopWithTooManyJumpStatements:MidiParser.kt:MidiParser$while</ID>
+    <ID>LoopWithTooManyJumpStatements:MusicXmlParser.kt:MusicXmlParser$for</ID>
+    <ID>LoopWithTooManyJumpStatements:MusicXmlParser.kt:MusicXmlParser.TempoMap$for</ID>
+    <ID>LoopWithTooManyJumpStatements:PackImporter.kt:ZipReader$while</ID>
+    <ID>LoopWithTooManyJumpStatements:PackVerifier.kt:PackVerifier$for</ID>
+    <ID>LoopWithTooManyJumpStatements:PianoSynth.kt:PianoSynth$while</ID>
+    <ID>LoopWithTooManyJumpStatements:SoundFontSynth.kt:SoundFontSynth$while</ID>
+    <ID>LoopWithTooManyJumpStatements:UpdateChecker.kt:UpdateInfo.Companion$while</ID>
+    <ID>LoopWithTooManyJumpStatements:UserScoreImporter.kt:UserScoreImporter$for</ID>
+    <ID>MagicNumber:AppViewModel.kt:AppViewModel$10</ID>
+    <ID>MagicNumber:AppViewModel.kt:AppViewModel$1000</ID>
+    <ID>MagicNumber:AppViewModel.kt:AppViewModel$10000</ID>
+    <ID>MagicNumber:AppViewModel.kt:AppViewModel$1024</ID>
+    <ID>MagicNumber:AppViewModel.kt:AppViewModel$200</ID>
+    <ID>MagicNumber:AppViewModel.kt:AppViewModel$299</ID>
+    <ID>MagicNumber:AppViewModel.kt:AppViewModel$5000</ID>
+    <ID>MagicNumber:FallingNotes.kt:0xFF9AA0AA</ID>
+    <ID>MagicNumber:FallingNotes.kt:14f</ID>
+    <ID>MagicNumber:FallingNotes.kt:16f</ID>
+    <ID>MagicNumber:FallingNotes.kt:22f</ID>
+    <ID>MagicNumber:FallingNotes.kt:3f</ID>
+    <ID>MagicNumber:FallingNotes.kt:4f</ID>
+    <ID>MagicNumber:FallingNotes.kt:6f</ID>
+    <ID>MagicNumber:FallingNotes.kt:7f</ID>
+    <ID>MagicNumber:Format.kt:12</ID>
+    <ID>MagicNumber:Format.kt:60</ID>
+    <ID>MagicNumber:HandSplitter.kt:HandSplitter$127</ID>
+    <ID>MagicNumber:Keyboard.kt:0xFF23252B</ID>
+    <ID>MagicNumber:Keyboard.kt:0xFFD8D4CC</ID>
+    <ID>MagicNumber:Keyboard.kt:1.2f</ID>
+    <ID>MagicNumber:Keyboard.kt:10f</ID>
+    <ID>MagicNumber:Keyboard.kt:12</ID>
+    <ID>MagicNumber:LibraryPack.kt:Catalog.Companion$108</ID>
+    <ID>MagicNumber:LibraryPack.kt:Catalog.Companion$120</ID>
+    <ID>MagicNumber:LibraryPack.kt:Catalog.Companion$21</ID>
+    <ID>MagicNumber:LibraryScreen.kt:0.82f</ID>
+    <ID>MagicNumber:LibraryScreen.kt:0xFFE23B3B</ID>
+    <ID>MagicNumber:LibraryScreen.kt:1.15f</ID>
+    <ID>MagicNumber:LibraryScreen.kt:3</ID>
+    <ID>MagicNumber:LibraryScreen.kt:4</ID>
+    <ID>MagicNumber:MidiParser.kt:MidiParser$0x03</ID>
+    <ID>MagicNumber:MidiParser.kt:MidiParser$0x51</ID>
+    <ID>MagicNumber:MidiParser.kt:MidiParser$0x58</ID>
+    <ID>MagicNumber:MidiParser.kt:MidiParser$0x80</ID>
+    <ID>MagicNumber:MidiParser.kt:MidiParser$0x8000</ID>
+    <ID>MagicNumber:MidiParser.kt:MidiParser$0x90</ID>
+    <ID>MagicNumber:MidiParser.kt:MidiParser$0xA0</ID>
+    <ID>MagicNumber:MidiParser.kt:MidiParser$0xB0</ID>
+    <ID>MagicNumber:MidiParser.kt:MidiParser$0xC0</ID>
+    <ID>MagicNumber:MidiParser.kt:MidiParser$0xD0</ID>
+    <ID>MagicNumber:MidiParser.kt:MidiParser$0xE0</ID>
+    <ID>MagicNumber:MidiParser.kt:MidiParser$0xF0</ID>
+    <ID>MagicNumber:MidiParser.kt:MidiParser$0xF7</ID>
+    <ID>MagicNumber:MidiParser.kt:MidiParser$0xFF</ID>
+    <ID>MagicNumber:MidiParser.kt:MidiParser$3</ID>
+    <ID>MagicNumber:MidiParser.kt:MidiParser$32</ID>
+    <ID>MagicNumber:MidiParser.kt:MidiParser$6</ID>
+    <ID>MagicNumber:MidiParser.kt:MidiParser$60_000_000.0</ID>
+    <ID>MagicNumber:MidiParser.kt:MidiParser$8</ID>
+    <ID>MagicNumber:MidiParser.kt:MidiParser.Reader$0x7F</ID>
+    <ID>MagicNumber:MidiParser.kt:MidiParser.Reader$0x80</ID>
+    <ID>MagicNumber:MidiParser.kt:MidiParser.Reader$0xFF</ID>
+    <ID>MagicNumber:MidiParser.kt:MidiParser.Reader$16</ID>
+    <ID>MagicNumber:MidiParser.kt:MidiParser.Reader$4</ID>
+    <ID>MagicNumber:MidiParser.kt:MidiParser.Reader$7</ID>
+    <ID>MagicNumber:MidiParser.kt:MidiParser.Reader$8</ID>
+    <ID>MagicNumber:MidiToMusicXml.kt:MidiToMusicXml$12</ID>
+    <ID>MagicNumber:MidiToMusicXml.kt:MidiToMusicXml$16</ID>
+    <ID>MagicNumber:MidiToMusicXml.kt:MidiToMusicXml$24</ID>
+    <ID>MagicNumber:MidiToMusicXml.kt:MidiToMusicXml$3</ID>
+    <ID>MagicNumber:MidiToMusicXml.kt:MidiToMusicXml$32</ID>
+    <ID>MagicNumber:MidiToMusicXml.kt:MidiToMusicXml$4</ID>
+    <ID>MagicNumber:MidiToMusicXml.kt:MidiToMusicXml$6</ID>
+    <ID>MagicNumber:MidiToMusicXml.kt:MidiToMusicXml$8</ID>
+    <ID>MagicNumber:MusicXmlParser.kt:MusicXmlParser$12</ID>
+    <ID>MagicNumber:MusicXmlParser.kt:MusicXmlParser$127</ID>
+    <ID>MagicNumber:MusicXmlParser.kt:MusicXmlParser.TempoMap$120.0</ID>
+    <ID>MagicNumber:MusicXmlParser.kt:MusicXmlParser.TempoMap$60000.0</ID>
+    <ID>MagicNumber:OnlineLibrarySource.kt:OnlineLibrarySource$200</ID>
+    <ID>MagicNumber:OnlineLibrarySource.kt:OnlineLibrarySource$299</ID>
+    <ID>MagicNumber:PackImporter.kt:PackImporter$3</ID>
+    <ID>MagicNumber:PianoLayout.kt:PianoLayout.Companion$12</ID>
+    <ID>MagicNumber:PianoSynth.kt:PianoSynth$1024</ID>
+    <ID>MagicNumber:PianoSynth.kt:PianoSynth$256</ID>
+    <ID>MagicNumber:PianoSynth.kt:PianoSynth$32000f</ID>
+    <ID>MagicNumber:PianoSynth.kt:PianoSynth$44100</ID>
+    <ID>MagicNumber:PianoSynth.kt:PianoSynth$500</ID>
+    <ID>MagicNumber:PianoSynth.kt:PianoSynth.Voice$0.0005f</ID>
+    <ID>MagicNumber:PianoSynth.kt:PianoSynth.Voice$0.01</ID>
+    <ID>MagicNumber:PianoSynth.kt:PianoSynth.Voice$6</ID>
+    <ID>MagicNumber:PlaybackEngine.kt:PlaybackEngine$0.5f</ID>
+    <ID>MagicNumber:PlaybackEngine.kt:PlaybackEngine$1500</ID>
+    <ID>MagicNumber:PlaybackEngine.kt:PlaybackEngine$16</ID>
+    <ID>MagicNumber:PlaybackEngine.kt:PlaybackEngine$250</ID>
+    <ID>MagicNumber:PlaybackEngine.kt:PlaybackEngine$300</ID>
+    <ID>MagicNumber:PlaybackEngine.kt:PlaybackEngine$40</ID>
+    <ID>MagicNumber:PlaybackEngine.kt:PlaybackEngine$60</ID>
+    <ID>MagicNumber:PlaybackEngine.kt:PlaybackEngine$70</ID>
+    <ID>MagicNumber:PlaybackEngine.kt:PlaybackEngine$80</ID>
+    <ID>MagicNumber:PracticeScreen.kt:21</ID>
+    <ID>MagicNumber:PracticeScreen.kt:4</ID>
+    <ID>MagicNumber:ScoreDetailScreen.kt:0.5f</ID>
+    <ID>MagicNumber:ScoreDetailScreen.kt:0xFFE23B3B</ID>
+    <ID>MagicNumber:ScoreDetailScreen.kt:1.35f</ID>
+    <ID>MagicNumber:ScoreDetailScreen.kt:60</ID>
+    <ID>MagicNumber:ScoreScreen.kt:0.5f</ID>
+    <ID>MagicNumber:ScoreTimeline.kt:NoteEvent.Companion$12</ID>
+    <ID>MagicNumber:SoundFontSynth.kt:SoundFontSynth$100</ID>
+    <ID>MagicNumber:SoundFontSynth.kt:SoundFontSynth$1024</ID>
+    <ID>MagicNumber:SoundFontSynth.kt:SoundFontSynth$10_000</ID>
+    <ID>MagicNumber:SoundFontSynth.kt:SoundFontSynth$120_000</ID>
+    <ID>MagicNumber:SoundFontSynth.kt:SoundFontSynth$15_000</ID>
+    <ID>MagicNumber:SoundFontSynth.kt:SoundFontSynth$200</ID>
+    <ID>MagicNumber:SoundFontSynth.kt:SoundFontSynth$256</ID>
+    <ID>MagicNumber:SoundFontSynth.kt:SoundFontSynth$44100</ID>
+    <ID>MagicNumber:SoundFontSynth.kt:SoundFontSynth$500</ID>
+    <ID>MagicNumber:SoundFontSynth.kt:SoundFontSynth$5_000</ID>
+    <ID>MagicNumber:UpdateHttpClient.kt:UpdateHttpClient$100</ID>
+    <ID>MagicNumber:UpdateHttpClient.kt:UpdateHttpClient$100L</ID>
+    <ID>MagicNumber:UpdateHttpClient.kt:UpdateHttpClient$1024L</ID>
+    <ID>MagicNumber:UpdateHttpClient.kt:UpdateHttpClient$15_000</ID>
+    <ID>MagicNumber:UpdateHttpClient.kt:UpdateHttpClient$200</ID>
+    <ID>MagicNumber:UpdateHttpClient.kt:UpdateHttpClient$206</ID>
+    <ID>MagicNumber:UpdateHttpClient.kt:UpdateHttpClient$256L</ID>
+    <ID>MagicNumber:UpdateHttpClient.kt:UpdateHttpClient$299</ID>
+    <ID>MagicNumber:UpdateHttpClient.kt:UpdateHttpClient$5000</ID>
+    <ID>MapGetWithNotNullAssertionOperator:PackImportTest.kt:PackImportTest$entries["pack.json"]!!</ID>
+    <ID>MapGetWithNotNullAssertionOperator:PackImportTest.kt:PackImportTest$read["scores/t1.musicxml"]!!</ID>
+    <ID>MapGetWithNotNullAssertionOperator:PackMergeTest.kt:PackMergeTest$plan.filesToWrite["pack.json"]!!</ID>
+    <ID>MapGetWithNotNullAssertionOperator:Theme.kt:HandColorSchemes["blue_orange"]!!</ID>
+    <ID>MatchingDeclarationName:AppRoot.kt:Route</ID>
+    <ID>MaxLineLength:OnlineLibrarySource.kt:OnlineLibrarySource$"无法连接服务器 ($serverUrl): ${e.message}\n\n请检查：\n1. 服务器是否已启动\n2. 平板和电脑是否在同一网络\n3. 服务器地址是否正确（需要包含 http:// 和端口号）"</ID>
+    <ID>NestedBlockDepth:MidiParser.kt:MidiParser$fun parse: MidiSong</ID>
+    <ID>NestedBlockDepth:MusicXmlParser.kt:MusicXmlParser$fun parseString: ScoreTimeline</ID>
+    <ID>NestedBlockDepth:SoundFontSynth.kt:SoundFontSynth$private fun downloadSf2: Boolean</ID>
+    <ID>ReturnCount:AppViewModel.kt:AppViewModel$fun audioUriOf: String?</ID>
+    <ID>ReturnCount:AppViewModel.kt:AppViewModel$fun downloadAudio: Boolean</ID>
+    <ID>ReturnCount:AppViewModel.kt:AppViewModel$suspend fun ensureTimeline: Boolean</ID>
+    <ID>ReturnCount:AudioCache.kt:AudioCache$fun removeScore: Boolean</ID>
+    <ID>ReturnCount:AudioCache.kt:AudioCache$fun save: Boolean</ID>
+    <ID>ReturnCount:HandSplitter.kt:HandSplitter$fun decide: HandSplit</ID>
+    <ID>ReturnCount:HandSplitter.kt:HandSplitter$private fun validate: Int</ID>
+    <ID>ReturnCount:Keyboard.kt:private fun findKeyAt: Int?</ID>
+    <ID>ReturnCount:OnlineLibrarySource.kt:OnlineLibrarySource$override fun audioUri: String?</ID>
+    <ID>ReturnCount:PackImporter.kt:PackImporter$fun check: PackCheckResult</ID>
+    <ID>ReturnCount:PianoSynth.kt:PianoSynth$override fun start</ID>
+    <ID>ReturnCount:SoundFontSynth.kt:SoundFontSynth$override fun start</ID>
+    <ID>ReturnCount:UpdateChecker.kt:UpdateChecker$fun check: UpdateCheckResult</ID>
+    <ID>ReturnCount:UpdateChecker.kt:UpdateChecker$fun verifyBytes: DownloadResult</ID>
+    <ID>ReturnCount:UpdateHttpClient.kt:UpdateHttpClient$fun getBytesResumable: ByteArray</ID>
+    <ID>ReturnCount:UserScoreImporter.kt:UserScoreImporter$fun inspect: UserScoreImportResult</ID>
+    <ID>ReturnCount:UserScoreImporter.kt:UserScoreImporter$private fun finish: UserScoreImportResult</ID>
+    <ID>ReturnCount:UserScoreImporter.kt:UserScoreImporter$private fun importMidi: UserScoreImportResult</ID>
+    <ID>StringShouldBeRawString:AppViewModel.kt:AppViewModel$connectionTestResult = "✅ 连接成功！（${elapsed}ms）\n服务器返回 $count 首曲目\nURL: $testUrl\nHTTP $code"</ID>
+    <ID>StringShouldBeRawString:AppViewModel.kt:AppViewModel$connectionTestResult = "❌ 服务器返回错误\nHTTP $code\nURL: $testUrl\n响应: ${body.take(200)}"</ID>
+    <ID>StringShouldBeRawString:MidiToMusicXml.kt:MidiToMusicXml$" &lt;clef number=\"1\"&gt;&lt;sign&gt;G&lt;/sign&gt;&lt;line&gt;2&lt;/line&gt;&lt;/clef&gt;\n"</ID>
+    <ID>StringShouldBeRawString:MidiToMusicXml.kt:MidiToMusicXml$" &lt;clef number=\"2\"&gt;&lt;sign&gt;F&lt;/sign&gt;&lt;line&gt;4&lt;/line&gt;&lt;/clef&gt;\n"</ID>
+    <ID>StringShouldBeRawString:MidiToMusicXml.kt:MidiToMusicXml$" &lt;part id=\"P1\"&gt;\n"</ID>
+    <ID>StringShouldBeRawString:MidiToMusicXml.kt:MidiToMusicXml$" &lt;tie type=\"start\"/&gt;\n"</ID>
+    <ID>StringShouldBeRawString:MidiToMusicXml.kt:MidiToMusicXml$" &lt;tie type=\"stop\"/&gt;\n"</ID>
+    <ID>StringShouldBeRawString:MidiToMusicXml.kt:MidiToMusicXml$"&lt;?xml version=\"1.0\" encoding=\"UTF-8\"?&gt;\n"</ID>
+    <ID>StringShouldBeRawString:MidiToMusicXml.kt:MidiToMusicXml$"&lt;score-partwise version=\"3.1\"&gt;\n"</ID>
+    <ID>StringShouldBeRawString:OnlineLibrarySource.kt:OnlineLibrarySource$"无法连接服务器 ($serverUrl): ${e.message}\n\n请检查：\n1. 服务器是否已启动\n2. 平板和电脑是否在同一网络\n3. 服务器地址是否正确（需要包含 http:// 和端口号）"</ID>
+    <ID>StringShouldBeRawString:PackImportTest.kt:PackImportTest$",\"deleted\":[{\"scoreId\":\"old\",\"paths\":[\"$path\"]}]"</ID>
+    <ID>StringShouldBeRawString:PackMergeTest.kt:PackMergeTest$",\"deleted\":[{\"scoreId\":\"old\",\"paths\":[\"$path\"]}]"</ID>
+    <ID>StringShouldBeRawString:ScorePackageTest.kt:ScorePackageTest$"\"package\": \"library_patch_104_105.zip\""</ID>
+    <ID>StringShouldBeRawString:ScorePackageTest.kt:ScorePackageTest$"\"type\": \"full\", \"package\": \"library_full_v105.zip\""</ID>
+    <ID>SwallowedException:AppViewModel.kt:AppViewModel$e: Exception</ID>
+    <ID>SwallowedException:ImportedLibrarySource.kt:ImportedLibrarySource$e: Exception</ID>
+    <ID>SwallowedException:OnlineLibrarySource.kt:OnlineLibrarySource$e: Exception</ID>
+    <ID>SwallowedException:PackReader.kt:PackReader$e: Exception</ID>
+    <ID>SwallowedException:UserScoreImporter.kt:UserScoreImporter$e: Exception</ID>
+    <ID>SwallowedException:UserScoreStore.kt:UserScoreStore$e: Exception</ID>
+    <ID>ThrowsCount:AppViewModel.kt:AppViewModel$fun importPack</ID>
+    <ID>ThrowsCount:MidiParser.kt:MidiParser$fun parse: MidiSong</ID>
+    <ID>ThrowsCount:MusicXmlParser.kt:MusicXmlParser$fun parseString: ScoreTimeline</ID>
+    <ID>ThrowsCount:MusicXmlParser.kt:MusicXmlParser$private fun parseXml: Element</ID>
+    <ID>TooGenericExceptionCaught:AppViewModel.kt:AppViewModel$e: Exception</ID>
+    <ID>TooGenericExceptionCaught:ImportedLibrarySource.kt:ImportedLibrarySource$e: Exception</ID>
+    <ID>TooGenericExceptionCaught:MusicXmlParser.kt:MusicXmlParser$e: Exception</ID>
+    <ID>TooGenericExceptionCaught:OnlineLibrarySource.kt:OnlineLibrarySource$e: Exception</ID>
+    <ID>TooGenericExceptionCaught:PackImporter.kt:PackImporter$e: Exception</ID>
+    <ID>TooGenericExceptionCaught:PackMerger.kt:PackMerger$e: Exception</ID>
+    <ID>TooGenericExceptionCaught:PackReader.kt:PackReader$e: Exception</ID>
+    <ID>TooGenericExceptionCaught:PianoSynth.kt:PianoSynth$e: Exception</ID>
+    <ID>TooGenericExceptionCaught:SoundFontSynth.kt:SoundFontSynth$e: Exception</ID>
+    <ID>TooGenericExceptionCaught:UpdateChecker.kt:UpdateChecker$e: Exception</ID>
+    <ID>TooGenericExceptionCaught:UserScoreImporter.kt:UserScoreImporter$e: Exception</ID>
+    <ID>TooGenericExceptionCaught:UserScoreStore.kt:UserScoreStore$e: Exception</ID>
+    <ID>TooManyFunctions:AppViewModel.kt:AppViewModel : AndroidViewModel</ID>
+    <ID>TooManyFunctions:LibraryScreen.kt:com.gang.piano.ui.library.LibraryScreen.kt</ID>
+    <ID>TooManyFunctions:OnlineLibrarySource.kt:OnlineLibrarySource : LibrarySource</ID>
+    <ID>TooManyFunctions:PlaybackEngine.kt:PlaybackEngine</ID>
+    <ID>TooManyFunctions:PracticeScreen.kt:com.gang.piano.ui.practice.PracticeScreen.kt</ID>
+    <ID>TooManyFunctions:SoundFontSynth.kt:SoundFontSynth : SynthEngine</ID>
+    <ID>UnsafeCallOnNullableType:PackMerger.kt:PackMerger$newCatalog!!</ID>
+    <ID>UnsafeCallOnNullableType:PianoSynth.kt:PianoSynth$audioManager!!</ID>
+    <ID>UnsafeCallOnNullableType:PianoSynth.kt:PianoSynth$focusChangeListener!!</ID>
+    <ID>UnsafeCallOnNullableType:PianoSynth.kt:PianoSynth$renderThread!!</ID>
+    <ID>UnsafeCallOnNullableType:SoundFontSynth.kt:SoundFontSynth$audioManager!!</ID>
+    <ID>UnsafeCallOnNullableType:SoundFontSynth.kt:SoundFontSynth$focusChangeListener!!</ID>
+    <ID>UnsafeCallOnNullableType:SoundFontSynth.kt:SoundFontSynth$renderThread!!</ID>
+    <ID>UnsafeCallOnNullableType:Theme.kt:HandColorSchemes["blue_orange"]!!</ID>
+    <ID>UnusedPrivateFunction:SoundFontSynth.kt:SoundFontSynth$private external fun nativeLoadMemory: Boolean</ID>
+    <ID>UnusedPrivateProperty:PlaybackEngine.kt:PlaybackEngine$val</ID>
+    <ID>UnusedPrivateProperty:UserScoreStore.kt:UserScoreStore$val</ID>
+    <ID>UnusedVariable:PianoSynth.kt:PianoSynth.Voice$val step = if (stereo) 2 else 1</ID>
+    <ID>UnusedVariable:ScoreDetailScreen.kt:val cacheTick = vm.audioCacheTick</ID>
+    <ID>UseCheckOrError:AppViewModel.kt:AppViewModel$throw IllegalStateException("不是有效的 zip 曲库包")</ID>
+    <ID>UseCheckOrError:AppViewModel.kt:AppViewModel$throw IllegalStateException("无法读取所选文件")</ID>
+    <ID>UseCheckOrError:AppViewModel.kt:AppViewModel$throw IllegalStateException("旧版曲库无法备份，导入已中止")</ID>
+    <ID>UseCheckOrError:AppViewModel.kt:AppViewModel$throw IllegalStateException("曲库包无法就位，已恢复原状")</ID>
+    <ID>UseCheckOrError:EmptyLibrarySource.kt:EmptyLibrarySource$throw IllegalStateException("未配置服务器，无法获取文件")</ID>
+    <ID>UseCheckOrError:EmptyLibrarySource.kt:EmptyLibrarySource$throw IllegalStateException("未配置服务器，无法获取谱面")</ID>
+    <ID>UseCheckOrError:ImportedLibrarySource.kt:ImportedLibrarySource$throw IllegalStateException("曲库包版本不支持：schemaVersion=${manifest.schemaVersion}")</ID>
+    <ID>UseCheckOrError:OnlineLibrarySource.kt:OnlineLibrarySource$throw IllegalStateException( "无法连接服务器 ($serverUrl): ${e.message}\n\n请检查：\n1. 服务器是否已启动\n2. 平板和电脑是否在同一网络\n3. 服务器地址是否正确（需要包含 http:// 和端口号）", )</ID>
+    <ID>UseCheckOrError:OnlineLibrarySource.kt:OnlineLibrarySource$throw IllegalStateException("HTTP $code")</ID>
+    <ID>UseCheckOrError:OnlineLibrarySource.kt:OnlineLibrarySource$throw IllegalStateException("HTTP $code: $body")</ID>
+    <ID>UseCheckOrError:OnlineLibrarySource.kt:OnlineLibrarySource$throw IllegalStateException("在线模式不支持 fileBytes: $relativePath")</ID>
+    <ID>UseCheckOrError:PackReader.kt:PackReader$throw IllegalStateException("曲库包版本不支持：schemaVersion=${manifest.schemaVersion}")</ID>
+    <ID>UseCheckOrError:UpdateHttpClient.kt:UpdateHttpClient$throw IllegalStateException("分段下载失败：$code")</ID>
+    <ID>UseCheckOrError:UpdateHttpClient.kt:UpdateHttpClient$throw IllegalStateException("服务器返回 $code")</ID>
+    <ID>UseEmptyCounterpart:LibraryScreen.kt:setOf&lt;String&gt;()</ID>
+    <ID>UseOrEmpty:AppRoot.kt:vm.error ?: ""</ID>
+    <ID>UseOrEmpty:AppViewModel.kt:AppViewModel$conn.errorStream?.bufferedReader()?.readText() ?: ""</ID>
+    <ID>UseOrEmpty:OnlineLibrarySource.kt:OnlineLibrarySource$xmlCacheDir .listFiles() ?.filter { it.extension == "musicxml" } ?.map { it.nameWithoutExtension } ?.toSet() ?: emptySet()</ID>
+    <ID>UseOrEmpty:SettingsStore.kt:SettingsStore$prefs.getString(KEY_SF2, "") ?: ""</ID>
+    <ID>UseOrEmpty:SettingsStore.kt:SettingsStore$prefs.getString(KEY_URL, "") ?: ""</ID>
+    <ID>UseRequire:ImportedLibrarySource.kt:ImportedLibrarySource$throw IllegalArgumentException("非法包内路径：$path")</ID>
+    <ID>UseRequire:UpdateHttpClient.kt:UpdateHttpClient$throw IllegalArgumentException("非法的更新包名：$packageName")</ID>
+    <ID>VarCouldBeVal:PracticeScreen.kt:var customHigh by remember { mutableStateOf(timeline.highestMidi + 2) }</ID>
+    <ID>VarCouldBeVal:PracticeScreen.kt:var customLow by remember { mutableStateOf(timeline.lowestMidi - 2) }</ID>
+  </CurrentIssues>
+</SmellBaseline>

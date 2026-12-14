@@ -1,16 +1,16 @@
 package com.gang.piano.ui.detail
 
-import androidx.compose.foundation.background
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -50,8 +50,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -75,18 +75,19 @@ fun ScoreDetailScreen(
     score: ScoreMeta,
     onBack: () -> Unit,
     onPractice: () -> Unit,
-    onScore: () -> Unit
+    onScore: () -> Unit,
 ) {
     val context = LocalContext.current
     val preview = remember { ExoPlayer.Builder(context).build() }
     var playingKind by remember { mutableStateOf<String?>(null) }
 
     DisposableEffect(Unit) {
-        val listener = object : Player.Listener {
-            override fun onPlaybackStateChanged(state: Int) {
-                if (state == Player.STATE_ENDED) playingKind = null
+        val listener =
+            object : Player.Listener {
+                override fun onPlaybackStateChanged(state: Int) {
+                    if (state == Player.STATE_ENDED) playingKind = null
+                }
             }
-        }
         preview.addListener(listener)
         onDispose {
             preview.removeListener(listener)
@@ -119,7 +120,7 @@ fun ScoreDetailScreen(
             Surface(color = MaterialTheme.colorScheme.surface, tonalElevation = 1.dp, shadowElevation = 2.dp) {
                 Row(
                     Modifier.fillMaxWidth().padding(horizontal = Space.sm, vertical = Space.sm),
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
@@ -127,14 +128,18 @@ fun ScoreDetailScreen(
                     Text(
                         score.title,
                         style = MaterialTheme.typography.titleLarge,
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.weight(1f),
                     )
                     IconButton(onClick = { vm.toggleFavorite(score.id) }) {
                         Icon(
                             if (vm.isFavorite(score.id)) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
                             contentDescription = "收藏",
-                            tint = if (vm.isFavorite(score.id)) Color(0xFFE23B3B)
-                            else MaterialTheme.colorScheme.onSurfaceVariant
+                            tint =
+                                if (vm.isFavorite(score.id)) {
+                                    Color(0xFFE23B3B)
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
                         )
                     }
                 }
@@ -145,11 +150,12 @@ fun ScoreDetailScreen(
                     InfoPane(
                         vm = vm,
                         score = score,
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight()
-                            .verticalScroll(rememberScrollState())
-                            .padding(Space.xxl)
+                        modifier =
+                            Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                                .verticalScroll(rememberScrollState())
+                                .padding(Space.xxl),
                     )
                     ActionPane(
                         vm = vm,
@@ -163,16 +169,17 @@ fun ScoreDetailScreen(
                         onPlayPreview = { playPreview(it) },
                         onPractice = onPractice,
                         onScore = onScore,
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight()
-                            .verticalScroll(rememberScrollState())
-                            .padding(Space.xxl)
+                        modifier =
+                            Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                                .verticalScroll(rememberScrollState())
+                                .padding(Space.xxl),
                     )
                 }
             } else {
                 Column(
-                    Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(Space.xl)
+                    Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(Space.xl),
                 ) {
                     InfoPane(vm, score, Modifier.fillMaxWidth())
                     Spacer(Modifier.height(Space.xl))
@@ -188,7 +195,7 @@ fun ScoreDetailScreen(
                         onPlayPreview = { playPreview(it) },
                         onPractice = onPractice,
                         onScore = onScore,
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier.fillMaxWidth(),
                     )
                 }
             }
@@ -197,29 +204,33 @@ fun ScoreDetailScreen(
 }
 
 @Composable
-private fun InfoPane(vm: AppViewModel, score: ScoreMeta, modifier: Modifier = Modifier) {
+private fun InfoPane(
+    vm: AppViewModel,
+    score: ScoreMeta,
+    modifier: Modifier = Modifier,
+) {
     Column(modifier) {
         val cover = vm.coverUriOf(score)
         Box(
             Modifier
                 .fillMaxWidth()
                 .aspectRatio(1.35f)
-                .clip(RoundedCornerShape(20.dp))
+                .clip(RoundedCornerShape(20.dp)),
         ) {
             if (cover != null) {
                 AsyncImage(
                     model = cover,
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize()
+                    modifier = Modifier.fillMaxSize(),
                 )
             } else {
                 Box(
                     Modifier.fillMaxSize().background(
                         Brush.linearGradient(
-                            listOf(RightHandColor.copy(alpha = 0.4f), LeftHandColor.copy(alpha = 0.3f))
-                        )
-                    )
+                            listOf(RightHandColor.copy(alpha = 0.4f), LeftHandColor.copy(alpha = 0.3f)),
+                        ),
+                    ),
                 )
             }
         }
@@ -232,7 +243,7 @@ private fun InfoPane(vm: AppViewModel, score: ScoreMeta, modifier: Modifier = Mo
                 if (score.arranger != null) append(" · 编曲 ${score.arranger}")
             },
             style = MaterialTheme.typography.bodyLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
 
         Spacer(Modifier.height(Space.lg))
@@ -243,8 +254,8 @@ private fun InfoPane(vm: AppViewModel, score: ScoreMeta, modifier: Modifier = Mo
                 score.timeSignature,
                 "${score.bpm} BPM",
                 formatDuration(score.durationSec),
-                "音域 ${midiLabel(score.pitchLow)}–${midiLabel(score.pitchHigh)}"
-            )
+                "音域 ${midiLabel(score.pitchLow)}–${midiLabel(score.pitchHigh)}",
+            ),
         )
 
         Spacer(Modifier.height(Space.md))
@@ -263,7 +274,7 @@ private fun InfoPane(vm: AppViewModel, score: ScoreMeta, modifier: Modifier = Mo
         Text(
             "版权：${score.copyright}",
             style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
 }
@@ -278,7 +289,7 @@ private fun ActionPane(
     onPlayPreview: (String) -> Unit,
     onPractice: () -> Unit,
     onScore: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
 ) {
     val cacheTick = vm.audioCacheTick
     Column(modifier) {
@@ -289,7 +300,7 @@ private fun ActionPane(
                 icon = { Icon(Icons.Outlined.Piano, null, Modifier.size(30.dp)) },
                 tint = RightHandColor,
                 onClick = onPractice,
-                modifier = Modifier.weight(1f)
+                modifier = Modifier.weight(1f),
             )
             Spacer(Modifier.width(Space.lg))
             EntryCard(
@@ -298,7 +309,7 @@ private fun ActionPane(
                 icon = { Icon(Icons.Outlined.GridOn, null, Modifier.size(30.dp)) },
                 tint = LeftHandColor,
                 onClick = onScore,
-                modifier = Modifier.weight(1f)
+                modifier = Modifier.weight(1f),
             )
         }
 
@@ -310,7 +321,7 @@ private fun ActionPane(
             Text(
                 "暂无音频，使用节拍器",
                 style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         } else {
             Row {
@@ -323,19 +334,24 @@ private fun ActionPane(
 
             if (vm.settings.audioOnDemand) {
                 Spacer(Modifier.height(Space.sm))
-                val kinds = listOf(
-                    "demo" to "示范", "accompaniment" to "伴奏", "metronome" to "节拍器"
-                ).filter { score.audioPath(it.first) != null }
+                val kinds =
+                    listOf(
+                        "demo" to "示范",
+                        "accompaniment" to "伴奏",
+                        "metronome" to "节拍器",
+                    ).filter { score.audioPath(it.first) != null }
                 Row(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
                     for ((kind, label) in kinds) {
                         Button(
                             onClick = { vm.downloadAudio(score, kind) },
-                            enabled = !(cacheTick >= 0 && vm.audioCached(score, kind))
+                            enabled = !(cacheTick >= 0 && vm.audioCached(score, kind)),
                         ) {
                             Text(
-                                if (cacheTick >= 0 && vm.audioCached(score, kind))
+                                if (cacheTick >= 0 && vm.audioCached(score, kind)) {
                                     "已下载 $label"
-                                else "下载 $label"
+                                } else {
+                                    "下载 $label"
+                                },
                             )
                         }
                     }
@@ -343,7 +359,7 @@ private fun ActionPane(
                 Text(
                     "按需下载已开启：先下载音轨，再点上面的试听按钮。",
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
         }
@@ -358,13 +374,13 @@ private fun ActionPane(
             Text(
                 "上次停在$where · 累计 ${formatSpan(record.practicedMs)}",
                 style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         } else {
             Text(
                 "还没练过，点上面的入口开始",
                 style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
 
@@ -380,7 +396,7 @@ private fun ActionPane(
                     selected = preset.audioSourceKey == key,
                     onClick = { onPresetChange(preset.copy(audioSourceKey = key)) },
                     label = { Text(label) },
-                    modifier = Modifier.padding(end = Space.sm)
+                    modifier = Modifier.padding(end = Space.sm),
                 )
             }
         }
@@ -394,7 +410,7 @@ private fun ActionPane(
                     selected = preset.handKey == key,
                     onClick = { onPresetChange(preset.copy(handKey = key)) },
                     label = { Text(label) },
-                    modifier = Modifier.padding(end = Space.sm)
+                    modifier = Modifier.padding(end = Space.sm),
                 )
             }
         }
@@ -405,9 +421,8 @@ private fun ActionPane(
             value = preset.speed,
             onValueChange = { onPresetChange(preset.copy(speed = it.coerceIn(0.5f, 1.0f))) },
             valueRange = 0.5f..1.0f,
-            steps = 9
+            steps = 9,
         )
-
     }
 }
 
@@ -418,34 +433,47 @@ private fun PreviewButton(
     playingKind: String?,
     score: ScoreMeta,
     vm: AppViewModel,
-    onPlay: (String) -> Unit
+    onPlay: (String) -> Unit,
 ) {
     val available = vm.audioUriOf(score, kind) != null
     val active = playingKind == kind
     Surface(
         shape = RoundedCornerShape(14.dp),
-        color = if (active) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
-        else MaterialTheme.colorScheme.surfaceVariant,
-        modifier = Modifier
-            .clip(RoundedCornerShape(14.dp))
-            .clickable(enabled = available) { onPlay(kind) }
+        color =
+            if (active) {
+                MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+            } else {
+                MaterialTheme.colorScheme.surfaceVariant
+            },
+        modifier =
+            Modifier
+                .clip(RoundedCornerShape(14.dp))
+                .clickable(enabled = available) { onPlay(kind) },
     ) {
         Row(
             Modifier.padding(horizontal = Space.lg, vertical = Space.md),
-            verticalAlignment = Alignment.CenterVertically
+            verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(
                 if (active) Icons.Filled.Stop else Icons.Filled.PlayArrow,
                 contentDescription = null,
-                tint = if (available) MaterialTheme.colorScheme.primary
-                else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
+                tint =
+                    if (available) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
+                    },
             )
             Spacer(Modifier.width(Space.sm))
             Text(
                 label,
                 style = MaterialTheme.typography.bodyLarge,
-                color = if (available) MaterialTheme.colorScheme.onSurface
-                else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
+                color =
+                    if (available) {
+                        MaterialTheme.colorScheme.onSurface
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
+                    },
             )
         }
     }
@@ -458,7 +486,7 @@ private fun EntryCard(
     icon: @Composable () -> Unit,
     tint: Color,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
@@ -468,19 +496,22 @@ private fun EntryCard(
         shape = RoundedCornerShape(20.dp),
         color = tint.copy(alpha = 0.10f),
         shadowElevation = if (pressed) 0.dp else 4.dp,
-        modifier = modifier
-            .height(132.dp)
-            .graphicsLayer { scaleX = scale; scaleY = scale }
-            .clip(RoundedCornerShape(20.dp))
-            .clickable(
-                interactionSource = interactionSource,
-                indication = androidx.compose.material3.ripple(),
-                onClick = onClick
-            )
+        modifier =
+            modifier
+                .height(132.dp)
+                .graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                }.clip(RoundedCornerShape(20.dp))
+                .clickable(
+                    interactionSource = interactionSource,
+                    indication = androidx.compose.material3.ripple(),
+                    onClick = onClick,
+                ),
     ) {
         Column(
             Modifier.fillMaxSize().padding(Space.lg),
-            verticalArrangement = Arrangement.Center
+            verticalArrangement = Arrangement.Center,
         ) {
             icon()
             Spacer(Modifier.height(Space.sm))
@@ -488,7 +519,7 @@ private fun EntryCard(
             Text(
                 subtitle,
                 style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
     }
@@ -499,20 +530,23 @@ private fun EntryCard(
 private fun FlowRowItems(items: List<String>) {
     FlowRow(
         horizontalArrangement = Arrangement.spacedBy(Space.sm),
-        verticalArrangement = Arrangement.spacedBy(Space.sm)
+        verticalArrangement = Arrangement.spacedBy(Space.sm),
     ) {
         items.forEach { Badge(it, MaterialTheme.colorScheme.primary) }
     }
 }
 
 @Composable
-private fun Badge(text: String, color: Color) {
+private fun Badge(
+    text: String,
+    color: Color,
+) {
     Surface(color = color.copy(alpha = 0.12f), shape = RoundedCornerShape(8.dp)) {
         Text(
             text,
             style = MaterialTheme.typography.bodyMedium,
             color = color,
-            modifier = Modifier.padding(horizontal = Space.sm, vertical = Space.xs)
+            modifier = Modifier.padding(horizontal = Space.sm, vertical = Space.xs),
         )
     }
 }
@@ -520,7 +554,7 @@ private fun Badge(text: String, color: Color) {
 /** 累计练习时长按人话显示：不到 1 分钟给秒，超过给"x 分 y 秒"。 */
 private fun formatSpan(ms: Long): String {
     val totalSec = (ms / 1000).toInt()
-    if (totalSec < 60) return "${totalSec} 秒"
+    if (totalSec < 60) return "$totalSec 秒"
     val min = totalSec / 60
     val sec = totalSec % 60
     return if (sec == 0) "$min 分钟" else "$min 分 $sec 秒"

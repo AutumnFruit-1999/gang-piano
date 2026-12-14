@@ -7,7 +7,7 @@ import androidx.room.PrimaryKey
 @Entity(tableName = "favorites")
 data class FavoriteEntity(
     @PrimaryKey val scoreId: String,
-    val addedAt: Long
+    val addedAt: Long,
 )
 
 /**
@@ -31,5 +31,5 @@ data class PracticeStateEntity(
     val pedal: Boolean,
     val loopStart: Int,
     val loopEnd: Int,
-    val updatedAt: Long
+    val updatedAt: Long,
 )

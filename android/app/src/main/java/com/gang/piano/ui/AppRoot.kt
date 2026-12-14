@@ -28,7 +28,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
-import kotlinx.coroutines.launch
 import com.gang.piano.ui.detail.ScoreDetailScreen
 import com.gang.piano.ui.library.LibraryScreen
 import com.gang.piano.ui.library.SkeletonGrid
@@ -36,12 +35,23 @@ import com.gang.piano.ui.practice.PracticeScreen
 import com.gang.piano.ui.score.ScoreScreen
 import com.gang.piano.ui.settings.SettingsScreen
 import com.gang.piano.ui.theme.Space
+import kotlinx.coroutines.launch
 
 sealed interface Route {
     data object Library : Route
-    data class Detail(val scoreId: String) : Route
-    data class Score(val scoreId: String) : Route
-    data class Practice(val scoreId: String) : Route
+
+    data class Detail(
+        val scoreId: String,
+    ) : Route
+
+    data class Score(
+        val scoreId: String,
+    ) : Route
+
+    data class Practice(
+        val scoreId: String,
+    ) : Route
+
     data object Settings : Route
 }
 
@@ -50,41 +60,45 @@ fun AppRoot(vm: AppViewModel = viewModel()) {
     var route by remember { mutableStateOf<Route>(Route.Library) }
 
     BackHandler(enabled = route != Route.Library) {
-        route = when (val r = route) {
-            is Route.Detail -> Route.Library
-            is Route.Score -> Route.Detail(r.scoreId)
-            is Route.Practice -> Route.Detail(r.scoreId)
-            Route.Settings -> Route.Library
-            Route.Library -> Route.Library
-        }
+        route =
+            when (val r = route) {
+                is Route.Detail -> Route.Library
+                is Route.Score -> Route.Detail(r.scoreId)
+                is Route.Practice -> Route.Detail(r.scoreId)
+                Route.Settings -> Route.Library
+                Route.Library -> Route.Library
+            }
     }
 
     when {
-        vm.loading -> BoxWithConstraints(Modifier.fillMaxSize()) {
-            val cols = when {
-                maxWidth > com.gang.piano.ui.theme.WindowSize.MediumMax -> 4
-                maxWidth > com.gang.piano.ui.theme.WindowSize.CompactMax -> 3
-                else -> 2
+        vm.loading ->
+            BoxWithConstraints(Modifier.fillMaxSize()) {
+                val cols =
+                    when {
+                        maxWidth > com.gang.piano.ui.theme.WindowSize.MediumMax -> 4
+                        maxWidth > com.gang.piano.ui.theme.WindowSize.CompactMax -> 3
+                        else -> 2
+                    }
+                Column(Modifier.fillMaxSize()) {
+                    Spacer(Modifier.height(Space.xxl))
+                    Text(
+                        "正在读取曲库…",
+                        style = MaterialTheme.typography.bodyLarge,
+                        modifier = Modifier.padding(horizontal = Space.xl),
+                    )
+                    SkeletonGrid(columns = cols, modifier = Modifier.fillMaxSize())
+                }
             }
-            Column(Modifier.fillMaxSize()) {
-                Spacer(Modifier.height(Space.xxl))
-                Text(
-                    "正在读取曲库…",
-                    style = MaterialTheme.typography.bodyLarge,
-                    modifier = Modifier.padding(horizontal = Space.xl)
-                )
-                SkeletonGrid(columns = cols, modifier = Modifier.fillMaxSize())
-            }
-        }
 
-        vm.error != null -> MessagePane(
-            title = "曲库读取失败",
-            body = vm.error ?: "",
-            actionLabel = "重试",
-            onAction = { vm.reload() },
-            secondaryLabel = "去设置页修改地址",
-            onSecondary = { route = Route.Settings }
-        )
+        vm.error != null ->
+            MessagePane(
+                title = "曲库读取失败",
+                body = vm.error ?: "",
+                actionLabel = "重试",
+                onAction = { vm.reload() },
+                secondaryLabel = "去设置页修改地址",
+                onSecondary = { route = Route.Settings },
+            )
 
         else -> {
             val library = vm.library
@@ -94,21 +108,23 @@ fun AppRoot(vm: AppViewModel = viewModel()) {
             }
 
             when (val r = route) {
-                Route.Library -> LibraryScreen(
-                    vm = vm,
-                    library = library,
-                    onOpenScore = { route = Route.Detail(it.id) },
-                    onOpenSettings = { route = Route.Settings }
-                )
+                Route.Library ->
+                    LibraryScreen(
+                        vm = vm,
+                        library = library,
+                        onOpenScore = { route = Route.Detail(it.id) },
+                        onOpenSettings = { route = Route.Settings },
+                    )
 
-                Route.Settings -> SettingsScreen(
-                    vm = vm,
-                    onBack = {
-                        // 返回曲库时强制刷新（配置了新 URL 后需要重新加载）
-                        vm.refreshOnlineLibrary()
-                        route = Route.Library
-                    }
-                )
+                Route.Settings ->
+                    SettingsScreen(
+                        vm = vm,
+                        onBack = {
+                            // 返回曲库时强制刷新（配置了新 URL 后需要重新加载）
+                            vm.refreshOnlineLibrary()
+                            route = Route.Library
+                        },
+                    )
 
                 is Route.Detail -> {
                     val score = vm.scoreById(r.scoreId)
@@ -124,7 +140,7 @@ fun AppRoot(vm: AppViewModel = viewModel()) {
                                 score = score,
                                 onBack = { route = Route.Library },
                                 onPractice = { route = Route.Practice(score.id) },
-                                onScore = { route = Route.Score(score.id) }
+                                onScore = { route = Route.Score(score.id) },
                             )
                         }
                     }
@@ -141,7 +157,7 @@ fun AppRoot(vm: AppViewModel = viewModel()) {
                             ScoreScreen(
                                 vm = vm,
                                 score = score,
-                                onBack = { route = Route.Detail(score.id) }
+                                onBack = { route = Route.Detail(score.id) },
                             )
                         }
                     }
@@ -159,7 +175,7 @@ fun AppRoot(vm: AppViewModel = viewModel()) {
                                 vm = vm,
                                 score = score,
                                 onBack = { route = Route.Detail(score.id) },
-                                onOpenScore = { route = Route.Score(score.id) }
+                                onOpenScore = { route = Route.Score(score.id) },
                             )
                         }
                     }
@@ -184,7 +200,7 @@ private fun MessagePane(
     onAction: () -> Unit,
     secondaryLabel: String? = null,
     onSecondary: (() -> Unit)? = null,
-    footer: @Composable () -> Unit = {}
+    footer: @Composable () -> Unit = {},
 ) {
     Centered {
         Text(title, style = MaterialTheme.typography.titleLarge)
@@ -194,7 +210,7 @@ private fun MessagePane(
             style = MaterialTheme.typography.bodyMedium,
             textAlign = TextAlign.Center,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = Space.xxl)
+            modifier = Modifier.padding(horizontal = Space.xxl),
         )
         Spacer(Modifier.height(Space.xl))
         Row(horizontalArrangement = Arrangement.spacedBy(Space.md)) {
@@ -218,7 +234,7 @@ private fun MessagePane(
 private fun ScoreLoadingGate(
     vm: AppViewModel,
     score: com.gang.piano.data.ScoreMeta,
-    content: @Composable () -> Unit
+    content: @Composable () -> Unit,
 ) {
     // 非在线模式 或 已有 timeline → 直接展示
     if (!vm.isOnlineMode || vm.timelineOf(score.id) != null) {
@@ -250,7 +266,7 @@ private fun ScoreLoadingGate(
                 Text(
                     score.title,
                     style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
         }
@@ -261,7 +277,7 @@ private fun ScoreLoadingGate(
                 Text(
                     errorMsg,
                     style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.error
+                    color = MaterialTheme.colorScheme.error,
                 )
                 Spacer(Modifier.height(Space.xl))
                 Button(onClick = {

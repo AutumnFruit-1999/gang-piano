@@ -5,15 +5,17 @@ import java.util.Locale
 
 data class VerifyResult(
     val verified: Int,
-    val failures: List<String>
+    val failures: List<String>,
 ) {
     val ok: Boolean get() = failures.isEmpty()
 }
 
 /** 曲库包的纯校验逻辑，不依赖 Android，便于单元测试。 */
 object PackVerifier {
-
-    fun verifyFiles(manifest: PackManifest, read: (String) -> ByteArray?): VerifyResult {
+    fun verifyFiles(
+        manifest: PackManifest,
+        read: (String) -> ByteArray?,
+    ): VerifyResult {
         val failures = mutableListOf<String>()
         var verified = 0
         for (f in manifest.files) {
@@ -36,12 +38,13 @@ object PackVerifier {
     }
 
     /** 防 zip-slip：只允许包内相对路径，不允许 .. 或绝对路径。 */
-    fun unsafePaths(paths: List<String>): List<String> = paths.filter { path ->
-        path.isBlank() ||
-            path.startsWith("/") ||
-            path.contains("\\") ||
-            path.split("/").any { it == ".." }
-    }
+    fun unsafePaths(paths: List<String>): List<String> =
+        paths.filter { path ->
+            path.isBlank() ||
+                path.startsWith("/") ||
+                path.contains("\\") ||
+                path.split("/").any { it == ".." }
+        }
 
     fun countProblems(manifest: PackManifest): List<String> {
         val problems = mutableListOf<String>()

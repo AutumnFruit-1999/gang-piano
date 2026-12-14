@@ -14,10 +14,9 @@ import androidx.room.RoomDatabase
 @Database(
     entities = [FavoriteEntity::class, PracticeStateEntity::class],
     version = 1,
-    exportSchema = false
+    exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
-
     abstract fun favorites(): FavoriteDao
 
     abstract fun practiceStates(): PracticeStateDao
@@ -26,12 +25,15 @@ abstract class AppDatabase : RoomDatabase() {
         @Volatile
         private var instance: AppDatabase? = null
 
-        fun get(context: Context): AppDatabase = instance ?: synchronized(this) {
-            instance ?: Room.databaseBuilder(
-                context.applicationContext,
-                AppDatabase::class.java,
-                "piano-local.db"
-            ).build().also { instance = it }
-        }
+        fun get(context: Context): AppDatabase =
+            instance ?: synchronized(this) {
+                instance ?: Room
+                    .databaseBuilder(
+                        context.applicationContext,
+                        AppDatabase::class.java,
+                        "piano-local.db",
+                    ).build()
+                    .also { instance = it }
+            }
     }
 }

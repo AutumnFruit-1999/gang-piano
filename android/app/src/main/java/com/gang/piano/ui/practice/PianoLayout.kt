@@ -11,15 +11,18 @@ class PianoLayout(
     val low: Int,
     val high: Int,
     val width: Float,
-    maxWhiteWidth: Float = Float.MAX_VALUE
+    maxWhiteWidth: Float = Float.MAX_VALUE,
 ) {
-
     fun isWhite(midi: Int): Boolean = isWhiteKey(midi)
 
     val whiteKeys: List<Int> = (low..high).filter { isWhite(it) }
 
-    val whiteWidth: Float = if (whiteKeys.isEmpty()) width
-    else minOf(width / whiteKeys.size, maxWhiteWidth)
+    val whiteWidth: Float =
+        if (whiteKeys.isEmpty()) {
+            width
+        } else {
+            minOf(width / whiteKeys.size, maxWhiteWidth)
+        }
 
     /** 键盘实际占用的宽度，小于 [width] 时两侧对称留白 */
     val contentWidth: Float = whiteWidth * whiteKeys.size
@@ -49,8 +52,11 @@ class PianoLayout(
 
     /** 音符中心 x，下落区用它对齐 */
     fun centerX(midi: Int): Float =
-        if (isWhite(midi)) whiteLeft(midi) + whiteWidth / 2f
-        else blackLeft(midi) + blackWidth / 2f
+        if (isWhite(midi)) {
+            whiteLeft(midi) + whiteWidth / 2f
+        } else {
+            blackLeft(midi) + blackWidth / 2f
+        }
 
     fun contains(midi: Int): Boolean = midi in low..high
 

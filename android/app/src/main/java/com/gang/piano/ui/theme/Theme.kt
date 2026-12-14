@@ -17,16 +17,19 @@ val RightHandColor = Color(0xFF1D6FF2)
 val LeftHandColor = Color(0xFFE8642B)
 
 /** 配色方案：每种方案的 (右手, 左手) 都是色弱友好的对比色对。 */
-data class HandColors(val right: Color, val left: Color)
-
-val HandColorSchemes = mapOf(
-    "blue_orange" to HandColors(Color(0xFF1D6FF2), Color(0xFFE8642B)),
-    "green_purple" to HandColors(Color(0xFF16A34A), Color(0xFF9333EA)),
-    "red_teal" to HandColors(Color(0xFFDC2626), Color(0xFF0D9488)),
+data class HandColors(
+    val right: Color,
+    val left: Color,
 )
 
-fun handColorsOf(scheme: String): HandColors =
-    HandColorSchemes[scheme] ?: HandColorSchemes["blue_orange"]!!
+val HandColorSchemes =
+    mapOf(
+        "blue_orange" to HandColors(Color(0xFF1D6FF2), Color(0xFFE8642B)),
+        "green_purple" to HandColors(Color(0xFF16A34A), Color(0xFF9333EA)),
+        "red_teal" to HandColors(Color(0xFFDC2626), Color(0xFF0D9488)),
+    )
+
+fun handColorsOf(scheme: String): HandColors = HandColorSchemes[scheme] ?: HandColorSchemes["blue_orange"]!!
 
 /**
  * 同一个语义色拆成"图形"和"文字"两档。
@@ -42,8 +45,8 @@ val MutedColor = Color(0xFF6B6B72)
 
 /** M3 推荐的 WindowSizeClass 分档阈值。 */
 object WindowSize {
-    val CompactMax = 600.dp   // ≤600 Compact（手机竖屏、小平板竖屏）
-    val MediumMax = 840.dp    // 601-840 Medium（平板竖屏、折叠屏展开）
+    val CompactMax = 600.dp // ≤600 Compact（手机竖屏、小平板竖屏）
+    val MediumMax = 840.dp // 601-840 Medium（平板竖屏、折叠屏展开）
     // >840 Expanded（平板横屏、桌面）
 }
 
@@ -71,61 +74,64 @@ object PracticeMetrics {
     val ControlBar = 64.dp
 }
 
-private val LightScheme = lightColorScheme(
-    primary = Color(0xFF1D6FF2),
-    onPrimary = Color.White,
-    secondary = Color(0xFFE8642B),
-    onSecondary = Color.White,
-    // 选中态（FilterChip / 分段控件）也走品牌蓝，别用 M3 默认的浅紫
-    secondaryContainer = Color(0xFFDCE8FF),
-    onSecondaryContainer = Color(0xFF0B3A8F),
-    background = PaperColor,
-    onBackground = InkColor,
-    surface = Color.White,
-    onSurface = InkColor,
-    surfaceVariant = Color(0xFFF1EEE8),
-    onSurfaceVariant = MutedColor
-)
+private val LightScheme =
+    lightColorScheme(
+        primary = Color(0xFF1D6FF2),
+        onPrimary = Color.White,
+        secondary = Color(0xFFE8642B),
+        onSecondary = Color.White,
+        // 选中态（FilterChip / 分段控件）也走品牌蓝，别用 M3 默认的浅紫
+        secondaryContainer = Color(0xFFDCE8FF),
+        onSecondaryContainer = Color(0xFF0B3A8F),
+        background = PaperColor,
+        onBackground = InkColor,
+        surface = Color.White,
+        onSurface = InkColor,
+        surfaceVariant = Color(0xFFF1EEE8),
+        onSurfaceVariant = MutedColor,
+    )
 
-private val DarkScheme = darkColorScheme(
-    primary = Color(0xFF6FA8FF),
-    onPrimary = Color(0xFF0B1B33),
-    secondary = Color(0xFFFF9B6E),
-    onSecondary = Color(0xFF34130A),
-    secondaryContainer = Color(0xFF1E3A63),
-    onSecondaryContainer = Color(0xFFCFE0FF),
-    background = Color(0xFF14161A),
-    onBackground = Color(0xFFE8E8EA),
-    surface = Color(0xFF1C1F24),
-    onSurface = Color(0xFFE8E8EA),
-    surfaceVariant = Color(0xFF262A31),
-    onSurfaceVariant = Color(0xFFA8ADB8)
-)
+private val DarkScheme =
+    darkColorScheme(
+        primary = Color(0xFF6FA8FF),
+        onPrimary = Color(0xFF0B1B33),
+        secondary = Color(0xFFFF9B6E),
+        onSecondary = Color(0xFF34130A),
+        secondaryContainer = Color(0xFF1E3A63),
+        onSecondaryContainer = Color(0xFFCFE0FF),
+        background = Color(0xFF14161A),
+        onBackground = Color(0xFFE8E8EA),
+        surface = Color(0xFF1C1F24),
+        onSurface = Color(0xFFE8E8EA),
+        surfaceVariant = Color(0xFF262A31),
+        onSurfaceVariant = Color(0xFFA8ADB8),
+    )
 
 // 谱架距离看，字号整体放大一档
-private val AppTypography = Typography(
-    displaySmall = TextStyle(fontSize = 34.sp, lineHeight = 42.sp, fontWeight = FontWeight.SemiBold),
-    headlineMedium = TextStyle(fontSize = 26.sp, lineHeight = 34.sp, fontWeight = FontWeight.SemiBold),
-    titleLarge = TextStyle(fontSize = 22.sp, lineHeight = 30.sp, fontWeight = FontWeight.Medium),
-    titleMedium = TextStyle(fontSize = 19.sp, lineHeight = 26.sp, fontWeight = FontWeight.Medium),
-    bodyLarge = TextStyle(fontSize = 17.sp, lineHeight = 26.sp),
-    bodyMedium = TextStyle(fontSize = 15.sp, lineHeight = 22.sp),
-    // 卡片里的次级信息：作曲、说明文字。和标题拉开 6sp，层级才立得起来
-    bodySmall = TextStyle(fontSize = 13.sp, lineHeight = 18.sp),
-    labelLarge = TextStyle(fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.Medium),
-    // 元信息：BPM、时长、进度、标签
-    labelMedium = TextStyle(fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium),
-    labelSmall = TextStyle(fontSize = 11.sp, lineHeight = 14.sp, fontWeight = FontWeight.Medium)
-)
+private val AppTypography =
+    Typography(
+        displaySmall = TextStyle(fontSize = 34.sp, lineHeight = 42.sp, fontWeight = FontWeight.SemiBold),
+        headlineMedium = TextStyle(fontSize = 26.sp, lineHeight = 34.sp, fontWeight = FontWeight.SemiBold),
+        titleLarge = TextStyle(fontSize = 22.sp, lineHeight = 30.sp, fontWeight = FontWeight.Medium),
+        titleMedium = TextStyle(fontSize = 19.sp, lineHeight = 26.sp, fontWeight = FontWeight.Medium),
+        bodyLarge = TextStyle(fontSize = 17.sp, lineHeight = 26.sp),
+        bodyMedium = TextStyle(fontSize = 15.sp, lineHeight = 22.sp),
+        // 卡片里的次级信息：作曲、说明文字。和标题拉开 6sp，层级才立得起来
+        bodySmall = TextStyle(fontSize = 13.sp, lineHeight = 18.sp),
+        labelLarge = TextStyle(fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.Medium),
+        // 元信息：BPM、时长、进度、标签
+        labelMedium = TextStyle(fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium),
+        labelSmall = TextStyle(fontSize = 11.sp, lineHeight = 14.sp, fontWeight = FontWeight.Medium),
+    )
 
 @Composable
 fun GangPianoTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
-    content: @Composable () -> Unit
+    content: @Composable () -> Unit,
 ) {
     MaterialTheme(
         colorScheme = if (darkTheme) DarkScheme else LightScheme,
         typography = AppTypography,
-        content = content
+        content = content,
     )
 }

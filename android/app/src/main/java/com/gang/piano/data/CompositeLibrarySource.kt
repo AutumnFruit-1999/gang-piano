@@ -6,9 +6,8 @@ package com.gang.piano.data
  */
 class CompositeLibrarySource(
     private val base: LibrarySource,
-    private val store: UserScoreStore
+    private val store: UserScoreStore,
 ) : LibrarySource {
-
     override val label: String get() = base.label
 
     override fun load(): LibraryLoadResult {
@@ -22,11 +21,12 @@ class CompositeLibrarySource(
         if (score.id.startsWith("user-")) store.readXml(score.id) else base.scoreXml(score)
 
     /** 用户导入的谱面没有配套音频，返回 null 让播放引擎走静音降级。 */
-    override fun audioUri(score: ScoreMeta, kind: String): String? =
-        if (score.id.startsWith("user-")) null else base.audioUri(score, kind)
+    override fun audioUri(
+        score: ScoreMeta,
+        kind: String,
+    ): String? = if (score.id.startsWith("user-")) null else base.audioUri(score, kind)
 
-    override fun coverUri(score: ScoreMeta): String? =
-        if (score.id.startsWith("user-")) null else base.coverUri(score)
+    override fun coverUri(score: ScoreMeta): String? = if (score.id.startsWith("user-")) null else base.coverUri(score)
 
     override fun fileBytes(relativePath: String): ByteArray = base.fileBytes(relativePath)
 }

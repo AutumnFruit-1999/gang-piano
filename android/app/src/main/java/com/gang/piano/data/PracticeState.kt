@@ -20,7 +20,7 @@ data class PracticeState(
     val pedal: Boolean = false,
     val loopStart: Int = -1,
     val loopEnd: Int = -1,
-    val updatedAt: Long = 0L
+    val updatedAt: Long = 0L,
 ) {
     /** 有没有存过设置（详情页改过预设也算）。 */
     val hasRecord: Boolean get() = updatedAt > 0L

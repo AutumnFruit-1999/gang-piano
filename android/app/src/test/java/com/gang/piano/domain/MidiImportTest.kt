@@ -11,10 +11,12 @@ import java.io.ByteArrayOutputStream
  * 往返断言比单看转换结果更可靠，能同时覆盖时值、音高、左右手。
  */
 class MidiImportTest {
-
     // ---------------------------------------------------------------- 造 MIDI
 
-private class MidiBuilder(private val ppq: Int = 480, private val format: Int = 1) {
+    private class MidiBuilder(
+        private val ppq: Int = 480,
+        private val format: Int = 1,
+    ) {
         private val tracks = mutableListOf<ByteArrayOutputStream>()
 
         fun track(block: ByteArrayOutputStream.() -> Unit): MidiBuilder {
@@ -40,20 +42,22 @@ private class MidiBuilder(private val ppq: Int = 480, private val format: Int = 
         }
     }
 
-    private fun fourNotes(): ByteArray = MidiBuilder().track {
-        tempo(0, 120)
-        timeSig(0, 4, 4)
-        trackName(0, "练习曲")
-        noteOn(0, 0, 60)
-        noteOff(480, 0, 60)
-        noteOn(0, 0, 62)
-        noteOff(480, 0, 62)
-        noteOn(0, 0, 64)
-        noteOff(480, 0, 64)
-        noteOn(0, 0, 65)
-        noteOff(480, 0, 65)
-        endOfTrack(0)
-    }.build()
+    private fun fourNotes(): ByteArray =
+        MidiBuilder()
+            .track {
+                tempo(0, 120)
+                timeSig(0, 4, 4)
+                trackName(0, "练习曲")
+                noteOn(0, 0, 60)
+                noteOff(480, 0, 60)
+                noteOn(0, 0, 62)
+                noteOff(480, 0, 62)
+                noteOn(0, 0, 64)
+                noteOff(480, 0, 64)
+                noteOn(0, 0, 65)
+                noteOff(480, 0, 65)
+                endOfTrack(0)
+            }.build()
 
     // ---------------------------------------------------------------- 解析
 
@@ -82,14 +86,16 @@ private class MidiBuilder(private val ppq: Int = 480, private val format: Int = 
 
     @Test
     fun `跳过打击乐通道`() {
-        val bytes = MidiBuilder().track {
-            tempo(0, 120)
-            noteOn(0, 0, 60)
-            noteOn(0, 9, 38) // channel 10 是打击乐，不该进谱面
-            noteOff(480, 0, 60)
-            noteOff(0, 9, 38)
-            endOfTrack(0)
-        }.build()
+        val bytes =
+            MidiBuilder()
+                .track {
+                    tempo(0, 120)
+                    noteOn(0, 0, 60)
+                    noteOn(0, 9, 38) // channel 10 是打击乐，不该进谱面
+                    noteOff(480, 0, 60)
+                    noteOff(0, 9, 38)
+                    endOfTrack(0)
+                }.build()
         val song = MidiParser.parse(bytes)
         assertEquals(1, song.notes.size)
         assertEquals(60, song.notes[0].midi)
@@ -97,15 +103,25 @@ private class MidiBuilder(private val ppq: Int = 480, private val format: Int = 
 
     @Test
     fun `running status 连续音符`() {
-        val bytes = MidiBuilder().track {
-            tempo(0, 120)
-            delta(0)
-            write(0x90); write(60); write(64)
-            delta(240); write(60); write(0x00) // velocity 0 视为松开
-            delta(0); write(62); write(64)
-            delta(240); write(62); write(0x00)
-            endOfTrack(0)
-        }.build()
+        val bytes =
+            MidiBuilder()
+                .track {
+                    tempo(0, 120)
+                    delta(0)
+                    write(0x90)
+                    write(60)
+                    write(64)
+                    delta(240)
+                    write(60)
+                    write(0x00) // velocity 0 视为松开
+                    delta(0)
+                    write(62)
+                    write(64)
+                    delta(240)
+                    write(62)
+                    write(0x00)
+                    endOfTrack(0)
+                }.build()
         val song = MidiParser.parse(bytes)
         assertEquals(2, song.notes.size)
         assertEquals(240L, song.notes[0].durationTick)
@@ -132,17 +148,20 @@ private class MidiBuilder(private val ppq: Int = 480, private val format: Int = 
 
     @Test
     fun `按音高分左右手`() {
-        val bytes = MidiBuilder().track {
-            tempo(0, 120)
-            noteOn(0, 0, 72)
-            noteOn(0, 1, 48)
-            noteOff(480, 0, 72)
-            noteOff(0, 1, 48)
-            endOfTrack(0)
-        }.build()
-        val timeline = MusicXmlParser().parseString(
-            MidiToMusicXml.convert(MidiParser.parse(bytes), "双手")
-        )
+        val bytes =
+            MidiBuilder()
+                .track {
+                    tempo(0, 120)
+                    noteOn(0, 0, 72)
+                    noteOn(0, 1, 48)
+                    noteOff(480, 0, 72)
+                    noteOff(0, 1, 48)
+                    endOfTrack(0)
+                }.build()
+        val timeline =
+            MusicXmlParser().parseString(
+                MidiToMusicXml.convert(MidiParser.parse(bytes), "双手"),
+            )
         val right = timeline.notes.first { it.midi == 72 }
         val left = timeline.notes.first { it.midi == 48 }
         assertEquals(Hand.RIGHT, right.hand)
@@ -154,15 +173,18 @@ private class MidiBuilder(private val ppq: Int = 480, private val format: Int = 
     @Test
     fun `非整拍时值用连音线拆开`() {
         // 5/16 拍：480ppq 下是 600 tick，量化成 5 个十六分单位，需拆成 4 + 1
-        val bytes = MidiBuilder().track {
-            tempo(0, 120)
-            noteOn(0, 0, 60)
-            noteOff(600, 0, 60)
-            endOfTrack(0)
-        }.build()
-        val timeline = MusicXmlParser().parseString(
-            MidiToMusicXml.convert(MidiParser.parse(bytes), "碎拍")
-        )
+        val bytes =
+            MidiBuilder()
+                .track {
+                    tempo(0, 120)
+                    noteOn(0, 0, 60)
+                    noteOff(600, 0, 60)
+                    endOfTrack(0)
+                }.build()
+        val timeline =
+            MusicXmlParser().parseString(
+                MidiToMusicXml.convert(MidiParser.parse(bytes), "碎拍"),
+            )
         assertEquals(2, timeline.notes.size)
         assertEquals(0L, timeline.notes[0].startMs)
         assertEquals(500L, timeline.notes[0].durationMs)
@@ -173,10 +195,12 @@ private class MidiBuilder(private val ppq: Int = 480, private val format: Int = 
 
     @Test
     fun `空 MIDI 报没有音符`() {
-        val bytes = MidiBuilder().track {
-            tempo(0, 120)
-            endOfTrack(0)
-        }.build()
+        val bytes =
+            MidiBuilder()
+                .track {
+                    tempo(0, 120)
+                    endOfTrack(0)
+                }.build()
         val song = MidiParser.parse(bytes)
         assertTrue(song.notes.isEmpty())
     }
@@ -206,21 +230,33 @@ private fun ByteArrayOutputStream.delta(v: Int) {
     for (b in stack) write(b.toInt())
 }
 
-private fun ByteArrayOutputStream.noteOn(at: Int, ch: Int, pitch: Int, vel: Int = 64) {
+private fun ByteArrayOutputStream.noteOn(
+    at: Int,
+    ch: Int,
+    pitch: Int,
+    vel: Int = 64,
+) {
     delta(at)
     write(0x90 or ch)
     write(pitch)
     write(vel)
 }
 
-private fun ByteArrayOutputStream.noteOff(at: Int, ch: Int, pitch: Int) {
+private fun ByteArrayOutputStream.noteOff(
+    at: Int,
+    ch: Int,
+    pitch: Int,
+) {
     delta(at)
     write(0x80 or ch)
     write(pitch)
     write(64)
 }
 
-private fun ByteArrayOutputStream.tempo(at: Int, bpm: Int) {
+private fun ByteArrayOutputStream.tempo(
+    at: Int,
+    bpm: Int,
+) {
     delta(at)
     write(0xFF)
     write(0x51)
@@ -231,7 +267,11 @@ private fun ByteArrayOutputStream.tempo(at: Int, bpm: Int) {
     write(us and 0xFF)
 }
 
-private fun ByteArrayOutputStream.timeSig(at: Int, beats: Int, beatType: Int) {
+private fun ByteArrayOutputStream.timeSig(
+    at: Int,
+    beats: Int,
+    beatType: Int,
+) {
     delta(at)
     write(0xFF)
     write(0x58)
@@ -248,7 +288,10 @@ private fun ByteArrayOutputStream.timeSig(at: Int, beats: Int, beatType: Int) {
     write(8)
 }
 
-private fun ByteArrayOutputStream.trackName(at: Int, name: String) {
+private fun ByteArrayOutputStream.trackName(
+    at: Int,
+    name: String,
+) {
     val data = name.toByteArray(Charsets.UTF_8)
     delta(at)
     write(0xFF)

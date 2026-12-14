@@ -10,5 +10,7 @@ package com.gang.piano.ui.library
  * @param ids 收藏 id 集合 / 练习记录 id 集合
  * @param libraryIds 当前曲库（catalog）里所有曲目的 id
  */
-internal fun countInLibrary(ids: Collection<String>, libraryIds: Set<String>): Int =
-    ids.toSet().count { it in libraryIds }
+internal fun countInLibrary(
+    ids: Collection<String>,
+    libraryIds: Set<String>,
+): Int = ids.toSet().count { it in libraryIds }

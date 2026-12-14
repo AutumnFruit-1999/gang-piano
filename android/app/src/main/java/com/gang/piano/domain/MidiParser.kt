@@ -1,7 +1,9 @@
 package com.gang.piano.domain
 
 /** MIDI 解析失败。message 直接展示给用户，必须说清是哪一类问题。 */
-class MidiException(message: String) : Exception(message)
+class MidiException(
+    message: String,
+) : Exception(message)
 
 /** 一个原始 MIDI 音符，时间用 tick 表示，还没量化。 */
 data class MidiNote(
@@ -9,7 +11,7 @@ data class MidiNote(
     val startTick: Long,
     val durationTick: Long,
     val channel: Int,
-    val track: Int
+    val track: Int,
 )
 
 data class MidiSong(
@@ -18,7 +20,7 @@ data class MidiSong(
     val bpm: Double,
     val beatsPerMeasure: Int,
     val beatType: Int,
-    val trackName: String?
+    val trackName: String?,
 )
 
 /**
@@ -26,7 +28,6 @@ data class MidiSong(
  * 音符、速度、拍号、曲名。音色、力度、控制器一律丢弃。
  */
 object MidiParser {
-
     private const val MAX_NOTES = 20_000
     private const val PERCUSSION_CHANNEL = 9
 
@@ -84,23 +85,25 @@ object MidiParser {
                         val type = reader.u8()
                         val length = reader.vlq()
                         when (type) {
-                            0x51 -> if (length >= 3) {
-                                val us = (reader.u8() shl 16) or (reader.u8() shl 8) or reader.u8()
-                                reader.skip(length - 3)
-                                if (us > 0) bpm = 60_000_000.0 / us
-                            } else {
-                                reader.skip(length)
-                            }
+                            0x51 ->
+                                if (length >= 3) {
+                                    val us = (reader.u8() shl 16) or (reader.u8() shl 8) or reader.u8()
+                                    reader.skip(length - 3)
+                                    if (us > 0) bpm = 60_000_000.0 / us
+                                } else {
+                                    reader.skip(length)
+                                }
 
-                            0x58 -> if (length >= 2) {
-                                val b = reader.u8()
-                                val e = reader.u8()
-                                reader.skip(length - 2)
-                                if (b in 1..32) beats = b
-                                if (e in 0..6) beatType = 1 shl e
-                            } else {
-                                reader.skip(length)
-                            }
+                            0x58 ->
+                                if (length >= 2) {
+                                    val b = reader.u8()
+                                    val e = reader.u8()
+                                    reader.skip(length - 2)
+                                    if (b in 1..32) beats = b
+                                    if (e in 0..6) beatType = 1 shl e
+                                } else {
+                                    reader.skip(length)
+                                }
 
                             0x03 -> {
                                 val data = reader.bytes(length)
@@ -164,8 +167,8 @@ object MidiParser {
                         startTick = start,
                         durationTick = maxOf(1L, tick - start),
                         channel = 0,
-                        track = trackIndex
-                    )
+                        track = trackIndex,
+                    ),
                 )
             }
             if (name == null) name = trackName
@@ -182,7 +185,7 @@ object MidiParser {
             bpm = bpm,
             beatsPerMeasure = beats,
             beatType = beatType,
-            trackName = name
+            trackName = name,
         )
     }
 
@@ -191,7 +194,7 @@ object MidiParser {
         notes: MutableList<MidiNote>,
         pitch: Int,
         tick: Long,
-        track: Int
+        track: Int,
     ) {
         val start = open.remove(pitch) ?: return
         notes.add(
@@ -200,13 +203,15 @@ object MidiParser {
                 startTick = start,
                 durationTick = maxOf(1L, tick - start),
                 channel = 0,
-                track = track
-            )
+                track = track,
+            ),
         )
     }
 
     /** 顺序读取字节的小工具，越界统一抛 MidiException。 */
-    private class Reader(private val data: ByteArray) {
+    private class Reader(
+        private val data: ByteArray,
+    ) {
         var position = 0
             set(value) {
                 field = value.coerceIn(0, data.size)

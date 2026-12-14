@@ -7,8 +7,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class UserScoreImporterTest {
-
-    private val goodXml = """
+    private val goodXml =
+        """
         <?xml version="1.0" encoding="UTF-8"?>
         <score-partwise>
           <work><work-title>测试小曲</work-title></work>
@@ -29,7 +29,7 @@ class UserScoreImporterTest {
             </measure>
           </part>
         </score-partwise>
-    """.trimIndent().toByteArray(Charsets.UTF_8)
+        """.trimIndent().toByteArray(Charsets.UTF_8)
 
     @Test
     fun `合法 MusicXML 导入成功并提取元数据`() {
@@ -46,19 +46,51 @@ class UserScoreImporterTest {
     }
 
     /** 最小可用 MIDI：120 BPM、480 PPQ、一个中央 C 四分音符。 */
-    private fun tinyMidi(): ByteArray = byteArrayOf(
-        'M'.code.toByte(), 'T'.code.toByte(), 'h'.code.toByte(), 'd'.code.toByte(),
-        0, 0, 0, 6,
-        0, 0,                        // format 0
-        0, 1,                        // 1 条轨道
-        0x01, 0xE0.toByte(),         // 480 PPQ
-        'M'.code.toByte(), 'T'.code.toByte(), 'r'.code.toByte(), 'k'.code.toByte(),
-        0, 0, 0, 20,
-        0x00, 0xFF.toByte(), 0x51, 0x03, 0x07, 0xA1.toByte(), 0x20, // tempo 120
-        0x00, 0x90.toByte(), 60, 64,                                 // note on C4
-        0x83.toByte(), 0x60, 0x80.toByte(), 60, 64,                  // delta 480 + note off
-        0x00, 0xFF.toByte(), 0x2F, 0x00                              // end of track
-    )
+    private fun tinyMidi(): ByteArray =
+        byteArrayOf(
+            'M'.code.toByte(),
+            'T'.code.toByte(),
+            'h'.code.toByte(),
+            'd'.code.toByte(),
+            0,
+            0,
+            0,
+            6,
+            0,
+            0, // format 0
+            0,
+            1, // 1 条轨道
+            0x01,
+            0xE0.toByte(), // 480 PPQ
+            'M'.code.toByte(),
+            'T'.code.toByte(),
+            'r'.code.toByte(),
+            'k'.code.toByte(),
+            0,
+            0,
+            0,
+            20,
+            0x00,
+            0xFF.toByte(),
+            0x51,
+            0x03,
+            0x07,
+            0xA1.toByte(),
+            0x20, // tempo 120
+            0x00,
+            0x90.toByte(),
+            60,
+            64, // note on C4
+            0x83.toByte(),
+            0x60,
+            0x80.toByte(),
+            60,
+            64, // delta 480 + note off
+            0x00,
+            0xFF.toByte(),
+            0x2F,
+            0x00, // end of track
+        )
 
     @Test
     fun `MIDI 导入成功并转成 MusicXML`() {
@@ -102,7 +134,8 @@ class UserScoreImporterTest {
 
     @Test
     fun `没有音符的谱面被拒绝`() {
-        val xml = """
+        val xml =
+            """
             <?xml version="1.0"?>
             <score-partwise>
               <part-list><score-part id="P1"><part-name>P</part-name></score-part></part-list>
@@ -111,7 +144,7 @@ class UserScoreImporterTest {
                 <note><rest/><duration>4</duration><voice>1</voice><staff>1</staff></note>
               </measure></part>
             </score-partwise>
-        """.trimIndent().toByteArray(Charsets.UTF_8)
+            """.trimIndent().toByteArray(Charsets.UTF_8)
         val result = UserScoreImporter.inspect("只有休止.musicxml", xml)
         assertFalse(result.ok)
         assertTrue(result.reason.toString(), result.reason!!.contains("音符"))

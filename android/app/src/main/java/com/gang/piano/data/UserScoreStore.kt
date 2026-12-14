@@ -5,8 +5,9 @@ import org.json.JSONObject
 import java.io.File
 
 /** 用户导入曲谱的落盘存储。不参与曲库版本与增量更新。 */
-class UserScoreStore(private val root: File) {
-
+class UserScoreStore(
+    private val root: File,
+) {
     private val scoreDir = File(root, "user-scores")
     private val indexFile = File(root, "user-scores-index.json")
 
@@ -26,7 +27,10 @@ class UserScoreStore(private val root: File) {
         }
     }
 
-    fun add(score: ScoreMeta, xml: String) {
+    fun add(
+        score: ScoreMeta,
+        xml: String,
+    ) {
         scoreDir.mkdirs()
         File(scoreDir, "${score.id}.musicxml").writeText(xml)
         val all = load().filter { it.id != score.id } + score

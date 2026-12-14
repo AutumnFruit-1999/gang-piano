@@ -7,7 +7,6 @@ import org.junit.Test
 import java.nio.file.Files
 
 class AudioCacheTest {
-
     @Test
     fun `保存读取与按曲目清理`() {
         val root = Files.createTempDirectory("piano-audio-cache").toFile()
