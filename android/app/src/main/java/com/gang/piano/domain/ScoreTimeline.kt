@@ -148,9 +148,3 @@ data class ScoreTimeline(
     /** 当前时刻所在的踏板区间，动画提示用。 */
     fun pedalSegmentAt(ms: Long): PedalSegment? = pedalSegments.firstOrNull { it.covers(ms) }
 }
-
-/** 解析失败时抛出，message 直接给用户看，必须说清是哪一类问题。 */
-class MusicXmlException(
-    message: String,
-    cause: Throwable? = null,
-) : Exception(message, cause)

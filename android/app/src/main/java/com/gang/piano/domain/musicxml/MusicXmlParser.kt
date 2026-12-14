@@ -140,8 +140,9 @@ class MusicXmlParser {
 
         if (openAt != null) {
             val from = tempoMap.msAt(openAt)
-            val end =
-                rawNotes.maxOfOrNull { tempoMap.msAt(it.startQuarter + it.durationQuarter) } ?: from
+            // 这里不能用 maxOfOrNull 再兜一个 from：[build] 在 rawNotes 为空时已经
+            // 提前失败，走到这里 rawNotes 一定非空，兜底分支永远进不去。
+            val end = rawNotes.maxOf { tempoMap.msAt(it.startQuarter + it.durationQuarter) }
             if (end > from) segments.add(PedalSegment(from, end))
         }
 
