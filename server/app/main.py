@@ -1518,6 +1518,19 @@ def library_package(filename: str, request: Request):
 
 init_db()
 
+# ------------------------------------------------------------------ Web 管理前端
+# 把 web/dist 挂载为静态文件，访问 / 返回 index.html
+_WEB_DIST = Path(__file__).resolve().parent.parent.parent / "web" / "dist"
+if _WEB_DIST.is_dir():
+    from starlette.staticfiles import StaticFiles as _SF
+    from starlette.responses import FileResponse as _FR
+
+    app.mount("/assets", _SF(directory=str(_WEB_DIST / "assets")), name="web-assets")
+
+    @app.get("/")
+    def _web_index():
+        return _FR(str(_WEB_DIST / "index.html"))
+
 
 if __name__ == "__main__":
     uvicorn.run("app.main:app", host="0.0.0.0", port=PORT, reload=False)
