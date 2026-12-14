@@ -84,9 +84,7 @@ fun AppRoot(vm: AppViewModel = viewModel()) {
             onAction = { vm.reload() },
             secondaryLabel = "去设置页修改地址",
             onSecondary = { route = Route.Settings }
-        ) {
-            UpdateStatusText(vm.updateState, idleHint = null)
-        }
+        )
 
         else -> {
             val library = vm.library

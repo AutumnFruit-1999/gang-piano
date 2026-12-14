@@ -32,8 +32,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.gang.piano.ui.AppViewModel
 import com.gang.piano.ui.ImportState
-import com.gang.piano.ui.UpdateState
-import com.gang.piano.ui.UpdateStatusText
 import com.gang.piano.ui.theme.HandColorSchemes
 import com.gang.piano.ui.theme.Space
 import kotlin.math.roundToInt
