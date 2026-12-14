@@ -427,8 +427,24 @@ def confirm_job(job_id: str, _user: str = Depends(require_login)):
 
         lower_name = job.filename.lower()
         is_midi = lower_name.endswith((".mid", ".midi"))
-        ext = ".mid" if is_midi else ".musicxml"
-        relative_path = f"scores/{score_id}{ext}"
+
+        # MIDI 文件需要转换为 MusicXML，OSMD 只能渲染 MusicXML
+        raw_bytes = source.read_bytes()
+        if is_midi:
+            from .midi_to_musicxml import convert as midi_to_xml
+            title_hint = parsed.get("title") or "未命名曲目"
+            try:
+                xml_text = midi_to_xml(raw_bytes, title_hint)
+            except Exception as exc:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"MIDI 转 MusicXML 失败：{exc}",
+                )
+            score_bytes = xml_text.encode("utf-8")
+        else:
+            score_bytes = raw_bytes
+
+        relative_path = f"scores/{score_id}.musicxml"
 
         bpm = int(parsed.get("bpm") or 120)
         score = Score(
@@ -451,7 +467,7 @@ def confirm_job(job_id: str, _user: str = Depends(require_login)):
             status="draft",
         )
         session.add(score)
-        _save_file(session, score_id, relative_path, source.read_bytes(), "scores")
+        _save_file(session, score_id, relative_path, score_bytes, "scores")
 
         job.status = "confirmed"
         job.score_id = score_id
