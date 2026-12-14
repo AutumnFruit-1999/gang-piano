@@ -237,6 +237,28 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit) {
                 }
             }
 
+            Section("钢琴音色") {
+                val sf2 = vm.soundFontSynth
+                val statusColor = when {
+                    sf2.sf2Loaded -> MaterialTheme.colorScheme.primary
+                    sf2.loadStatus.contains("下载") -> MaterialTheme.colorScheme.onSurfaceVariant
+                    else -> MaterialTheme.colorScheme.error
+                }
+                Text(
+                    "状态：${sf2.loadStatus}",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = statusColor
+                )
+                Text(
+                    if (sf2.sf2Loaded)
+                        "✅ 使用 SoundFont 真实钢琴采样，音质更好"
+                    else
+                        "⚠️ 未加载 SF2 音色，合成模式使用加法合成（电子音）。配置服务器后自动下载。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
             Section("关于") {
                 Text("钢琴谱收录与跟练 App · 0.1.0（切片 8）", style = MaterialTheme.typography.bodyMedium)
                 Text(

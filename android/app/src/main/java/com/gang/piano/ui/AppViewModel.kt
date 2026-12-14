@@ -423,14 +423,18 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         settings = next
         viewModelScope.launch(Dispatchers.IO) { settingsStore.save(next) }
 
-        // 服务器 URL 变化时，防抖 1 秒后重新加载曲库
+        // 服务器 URL 变化时，防抖 1 秒后重新加载曲库 + SF2
         if (prev.updateUrl.trim() != next.updateUrl.trim()) {
             urlReloadJob?.cancel()
             urlReloadJob = viewModelScope.launch {
-                delay(1000) // 等待用户停止输入
+                delay(1000)
                 baseSource = resolveBaseSource(next)
                 source = CompositeLibrarySource(baseSource, userScoreStore)
                 reload()
+                // URL 变了且 SF2 还没加载，尝试从新 URL 下载
+                if (!soundFontSynth.sf2Loaded) {
+                    preloadSoundFont()
+                }
             }
         }
     }
