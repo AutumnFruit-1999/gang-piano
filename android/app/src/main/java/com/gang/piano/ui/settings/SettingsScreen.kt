@@ -188,23 +188,27 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit) {
                 )
             }
 
-            Section("更新") {
+            Section("服务器") {
                 OutlinedTextField(
                     value = settings.updateUrl,
                     onValueChange = { vm.updateSettings { s -> s.copy(updateUrl = it) } },
-                    label = { Text("曲库更新地址") },
-                    placeholder = { Text("http://192.168.1.10:8000") },
+                    label = { Text("服务器地址") },
+                    placeholder = { Text("http://192.168.1.10:9999") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
-                Spacer(Modifier.height(Space.sm))
-                val busy = vm.updateState is UpdateState.Checking || vm.updateState is UpdateState.Downloading
-                OutlinedButton(
-                    onClick = { vm.checkUpdate(manual = true) },
-                    enabled = settings.updateUrl.isNotBlank() && !busy
-                ) { Text(if (busy) "正在更新…" else "立即检查更新") }
-
-                UpdateStatusText(vm.updateState)
+                Spacer(Modifier.height(Space.xs))
+                Text(
+                    if (vm.isOnlineMode)
+                        "✅ 在线模式已启用。返回曲库页下拉刷新获取最新曲目。"
+                    else
+                        "填写服务器地址后，曲目将从服务器在线获取。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (vm.isOnlineMode)
+                        MaterialTheme.colorScheme.primary
+                    else
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
 
             Section("关于") {

@@ -105,7 +105,11 @@ fun AppRoot(vm: AppViewModel = viewModel()) {
 
                 Route.Settings -> SettingsScreen(
                     vm = vm,
-                    onBack = { route = Route.Library }
+                    onBack = {
+                        // 返回曲库时强制刷新（配置了新 URL 后需要重新加载）
+                        vm.refreshOnlineLibrary()
+                        route = Route.Library
+                    }
                 )
 
                 is Route.Detail -> {

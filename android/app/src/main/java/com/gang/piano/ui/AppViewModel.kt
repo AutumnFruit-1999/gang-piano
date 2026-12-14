@@ -146,6 +146,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         error = null
         timelines.clear()
         parseErrors.clear()
+
+        // 确保使用最新的数据源
+        baseSource = resolveBaseSource(settings)
+        source = CompositeLibrarySource(baseSource, userScoreStore)
+
         viewModelScope.launch {
             try {
                 val result = withContext(Dispatchers.IO) { source.load() }
@@ -654,10 +659,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** 手动触发刷新在线曲库（从设置页的"立即检查更新"按钮调用）。 */
+    /** 手动触发刷新在线曲库。 */
     fun refreshOnlineLibrary() {
-        baseSource = resolveBaseSource(settings)
-        source = CompositeLibrarySource(baseSource, userScoreStore)
         reload()
     }
 
