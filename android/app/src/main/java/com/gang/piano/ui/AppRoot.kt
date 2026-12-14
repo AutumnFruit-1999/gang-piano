@@ -242,22 +242,23 @@ private fun ScoreLoadingGate(
         return
     }
 
-    var loadState by remember { mutableStateOf("loading") } // loading / ok / error
-    var errorMsg by remember { mutableStateOf("") }
+    var loadState by remember { mutableStateOf<ScoreState>(ScoreState.Loading) }
 
     LaunchedEffect(score.id) {
-        loadState = "loading"
+        loadState = ScoreState.Loading
         val ok = vm.ensureTimeline(score)
-        if (ok) {
-            loadState = "ok"
-        } else {
-            loadState = "error"
-            errorMsg = vm.parseErrorOf(score.id) ?: "下载失败"
-        }
+        loadState =
+            if (ok) {
+                ScoreState.Ready
+            } else {
+                ScoreState.Failed(vm.parseErrorOf(score.id) ?: "下载失败")
+            }
     }
 
-    when (loadState) {
-        "loading" -> {
+    // 用 when(val state = ...) 而不是直接 when(loadState)：
+    // loadState 是 by remember 的委托属性，编译器不能对它做智能转换。
+    when (val state = loadState) {
+        is ScoreState.Loading -> {
             Centered {
                 CircularProgressIndicator()
                 Spacer(Modifier.height(Space.lg))
@@ -270,23 +271,32 @@ private fun ScoreLoadingGate(
                 )
             }
         }
-        "error" -> {
+        is ScoreState.Failed -> {
             Centered {
                 Text("下载失败", style = MaterialTheme.typography.titleLarge)
                 Spacer(Modifier.height(Space.sm))
                 Text(
-                    errorMsg,
+                    state.message,
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.error,
                 )
                 Spacer(Modifier.height(Space.xl))
                 Button(onClick = {
-                    loadState = "loading"
-                    // 触发重新下载
-                    vm.viewModelScope.launch { vm.ensureTimeline(score) }
+                    loadState = ScoreState.Loading
+                    // 触发重新下载。LaunchedEffect 只在 score.id 变化时重跑，
+                    // 所以重试必须在这里显式把结果写回 loadState，否则会永远停在 Loading。
+                    vm.viewModelScope.launch {
+                        val ok = vm.ensureTimeline(score)
+                        loadState =
+                            if (ok) {
+                                ScoreState.Ready
+                            } else {
+                                ScoreState.Failed(vm.parseErrorOf(score.id) ?: "下载失败")
+                            }
+                    }
                 }) { Text("重试") }
             }
         }
-        "ok" -> content()
+        ScoreState.Ready -> content()
     }
 }
