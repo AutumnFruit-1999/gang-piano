@@ -32,6 +32,7 @@ from app.db import (
     LIBRARY_ID,
     PACKAGES_DIR,
     PORT,
+    SOUNDFONT_DIR,
     UPLOADS_DIR,
     engine,
     AdminUser,
@@ -1619,6 +1620,54 @@ def library_package(filename: str, request: Request):
     return _range_response(
         path.read_bytes(), request, "application/zip", download_name=name
     )
+
+
+# ------------------------------------------------------------------ SoundFont 音色文件
+# App 启动时下载 SF2 钢琴音色，放在 data/soundfont/ 目录下。
+
+@app.get("/app/soundfont/{filename}")
+def app_soundfont(filename: str, request: Request):
+    """提供 SF2 钢琴音色文件下载，支持 Range 请求。"""
+    name = Path(filename).name
+    if name != filename or ".." in filename:
+        raise HTTPException(status_code=400, detail="非法文件名")
+    path = SOUNDFONT_DIR / name
+    if not path.is_file():
+        raise HTTPException(status_code=404, detail="音色文件不存在，请将 .sf2 文件放入 server/data/soundfont/ 目录")
+    return FileResponse(path, media_type="application/octet-stream", filename=name)
+
+
+@api.post("/soundfont/upload")
+async def upload_soundfont(
+    file: UploadFile = File(...),
+    _user: str = Depends(require_login),
+):
+    """管理员上传 SF2 音色文件。"""
+    data = await file.read()
+    if len(data) < 100:
+        raise HTTPException(status_code=400, detail="文件太小，不是有效的 SF2")
+    # SF2 文件以 RIFF 头开始
+    if data[:4] != b"RIFF":
+        raise HTTPException(status_code=400, detail="不是有效的 SoundFont 文件（缺少 RIFF 头）")
+
+    name = _safe_name(file.filename)
+    if not name.lower().endswith(".sf2"):
+        name += ".sf2"
+    target = SOUNDFONT_DIR / name
+    target.write_bytes(data)
+
+    # 同时保存为 piano.sf2（App 默认下载的文件名）
+    piano = SOUNDFONT_DIR / "piano.sf2"
+    if target.name != "piano.sf2":
+        shutil.copy2(target, piano)
+
+    return {
+        "ok": True,
+        "filename": name,
+        "size": len(data),
+        "path": f"/app/soundfont/{name}",
+        "defaultPath": "/app/soundfont/piano.sf2",
+    }
 
 
 init_db()

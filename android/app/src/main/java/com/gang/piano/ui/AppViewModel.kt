@@ -10,6 +10,7 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.gang.piano.data.AudioCache
+import com.gang.piano.ui.playback.SoundFontSynth
 import com.gang.piano.data.CompositeLibrarySource
 import com.gang.piano.data.EmptyLibrarySource
 import com.gang.piano.data.ImportedLibrarySource
@@ -57,6 +58,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** 音轨缓存变化计数，Compose 读它来刷新「已下载」状态。 */
     var audioCacheTick by mutableStateOf(0)
+        private set
+
+    /** SF2 钢琴音色合成器（全局共享加载状态）。 */
+    val soundFontSynth = SoundFontSynth(app)
+
+    /** SF2 加载状态。 */
+    var sf2Status by mutableStateOf("未加载")
         private set
 
     /** 设置页的单值偏好，Compose 直接读这份快照。 */
@@ -127,6 +135,18 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     init {
         loadLocal()
         reload()
+        preloadSoundFont()
+    }
+
+    /** 后台预加载 SF2 钢琴音色。 */
+    private fun preloadSoundFont() {
+        viewModelScope.launch {
+            val url = settings.updateUrl.trim().ifEmpty { null }
+            sf2Status = "加载中..."
+            val ok = soundFontSynth.loadSoundFont(url)
+            sf2Status = if (ok) "已加载" else "未加载（使用合成音色）"
+            android.util.Log.i("AppViewModel", "SF2 preload: ok=$ok status=$sf2Status")
+        }
     }
 
     // ---------------------------------------------------------------- 曲库

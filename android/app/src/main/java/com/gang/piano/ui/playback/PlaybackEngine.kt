@@ -49,7 +49,8 @@ class PlaybackEngine(
     private val context: Context,
     private val timeline: ScoreTimeline,
     private val uriForKind: (String) -> String?,
-    private val scope: CoroutineScope
+    private val scope: CoroutineScope,
+    private val soundFontSynth: SoundFontSynth? = null
 ) {
     private companion object { const val TAG = "PlaybackEngine" }
     var playheadMs by mutableLongStateOf(0L)
@@ -103,8 +104,10 @@ class PlaybackEngine(
     private var lastBeatIndex = -1
     private var tone: ToneGenerator? = null
 
-    /** 实时钢琴合成器。 */
-    private val synth = PianoSynth(context)
+    /** 实时钢琴合成器：SF2 音色优先，加法合成作后备。 */
+    private val synth: SynthEngine =
+        if (soundFontSynth?.sf2Loaded == true) soundFontSynth
+        else PianoSynth(context)
 
     /** 当前正在发声的合成音符集合（MIDI 音高），用于增量 noteOn/Off。 */
     private val synthSounding = mutableSetOf<Int>()
