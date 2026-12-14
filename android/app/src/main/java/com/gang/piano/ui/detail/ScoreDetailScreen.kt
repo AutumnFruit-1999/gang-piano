@@ -1,10 +1,15 @@
 package com.gang.piano.ui.detail
 
 import androidx.compose.foundation.background
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -45,6 +50,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -106,11 +112,11 @@ fun ScoreDetailScreen(
     }
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val wide = maxWidth > 900.dp
+        val wide = maxWidth > com.gang.piano.ui.theme.WindowSize.MediumMax
 
         Column(Modifier.fillMaxSize()) {
             // 顶部栏
-            Surface(color = MaterialTheme.colorScheme.surface, tonalElevation = 1.dp) {
+            Surface(color = MaterialTheme.colorScheme.surface, tonalElevation = 1.dp, shadowElevation = 2.dp) {
                 Row(
                     Modifier.fillMaxWidth().padding(horizontal = Space.sm, vertical = Space.sm),
                     verticalAlignment = Alignment.CenterVertically
@@ -140,7 +146,7 @@ fun ScoreDetailScreen(
                         vm = vm,
                         score = score,
                         modifier = Modifier
-                            .weight(0.85f)
+                            .weight(1f)
                             .fillMaxHeight()
                             .verticalScroll(rememberScrollState())
                             .padding(Space.xxl)
@@ -158,7 +164,7 @@ fun ScoreDetailScreen(
                         onPractice = onPractice,
                         onScore = onScore,
                         modifier = Modifier
-                            .weight(1.15f)
+                            .weight(1f)
                             .fillMaxHeight()
                             .verticalScroll(rememberScrollState())
                             .padding(Space.xxl)
@@ -399,7 +405,7 @@ private fun ActionPane(
             value = preset.speed,
             onValueChange = { onPresetChange(preset.copy(speed = it.coerceIn(0.5f, 1.0f))) },
             valueRange = 0.5f..1.0f,
-            steps = 4
+            steps = 9
         )
 
     }
@@ -454,13 +460,23 @@ private fun EntryCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(if (pressed) 0.95f else 1f, label = "entryPress")
+
     Surface(
         shape = RoundedCornerShape(20.dp),
         color = tint.copy(alpha = 0.10f),
+        shadowElevation = if (pressed) 0.dp else 4.dp,
         modifier = modifier
             .height(132.dp)
+            .graphicsLayer { scaleX = scale; scaleY = scale }
             .clip(RoundedCornerShape(20.dp))
-            .clickable(onClick = onClick)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = androidx.compose.material3.ripple(),
+                onClick = onClick
+            )
     ) {
         Column(
             Modifier.fillMaxSize().padding(Space.lg),
@@ -478,17 +494,14 @@ private fun EntryCard(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun FlowRowItems(items: List<String>) {
-    Column {
-        items.chunked(3).forEach { row ->
-            Row(Modifier.padding(bottom = Space.sm)) {
-                row.forEach {
-                    Badge(it, MaterialTheme.colorScheme.primary)
-                    Spacer(Modifier.width(Space.sm))
-                }
-            }
-        }
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(Space.sm),
+        verticalArrangement = Arrangement.spacedBy(Space.sm)
+    ) {
+        items.forEach { Badge(it, MaterialTheme.colorScheme.primary) }
     }
 }
 

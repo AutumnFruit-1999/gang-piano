@@ -13,6 +13,7 @@ import androidx.compose.ui.unit.dp
 import com.gang.piano.domain.Hand
 import com.gang.piano.domain.ScoreTimeline
 import com.gang.piano.ui.playback.HandMode
+import com.gang.piano.ui.theme.HandColors
 import com.gang.piano.ui.theme.LeftHandColor
 import com.gang.piano.ui.theme.PracticeMetrics
 import com.gang.piano.ui.theme.RightHandColor
@@ -33,8 +34,11 @@ fun FallingNotes(
     keyboardHigh: Int,
     handMode: HandMode,
     fingeringVisible: Boolean,
+    handColors: HandColors? = null,
     modifier: Modifier = Modifier
 ) {
+    val rightColor = handColors?.right ?: RightHandColor
+    val leftColor = handColors?.left ?: LeftHandColor
     val textPaint = android.graphics.Paint().apply {
         color = android.graphics.Color.WHITE
         textSize = 22f
@@ -89,7 +93,7 @@ fun FallingNotes(
                 ((handMode == HandMode.LEFT && note.hand == Hand.RIGHT) ||
                     (handMode == HandMode.RIGHT && note.hand == Hand.LEFT))
 
-            val baseColor = if (note.hand == Hand.RIGHT) RightHandColor else LeftHandColor
+            val baseColor = if (note.hand == Hand.RIGHT) rightColor else leftColor
             val color = baseColor.copy(alpha = if (dim) 0.2f else 0.92f)
 
             val centerX = layout.centerX(note.midi)

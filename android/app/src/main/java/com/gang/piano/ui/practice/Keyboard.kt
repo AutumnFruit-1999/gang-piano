@@ -14,6 +14,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import com.gang.piano.ui.midiLabel
+import com.gang.piano.ui.theme.HandColors
 import com.gang.piano.ui.theme.LeftHandColor
 import com.gang.piano.ui.theme.PracticeMetrics
 import com.gang.piano.ui.theme.RightHandColor
@@ -28,9 +29,12 @@ fun PianoKeyboard(
     high: Int,
     activeLeft: Set<Int>,
     activeRight: Set<Int>,
+    handColors: HandColors? = null,
     modifier: Modifier = Modifier,
     onKeyTap: (Int) -> Unit = {}
 ) {
+    val rightColor = handColors?.right ?: RightHandColor
+    val leftColor = handColors?.left ?: LeftHandColor
     val labelPaint = android.graphics.Paint().apply {
         color = android.graphics.Color.parseColor("#7A7A85")
         textSize = 24f
@@ -58,8 +62,8 @@ fun PianoKeyboard(
             val left = layout.whiteLeft(midi)
             val isActive = midi in activeLeft || midi in activeRight
             val tint = when {
-                midi in activeRight -> RightHandColor
-                midi in activeLeft -> LeftHandColor
+                midi in activeRight -> rightColor
+                midi in activeLeft -> leftColor
                 else -> Color.White
             }
             drawRect(
@@ -90,8 +94,8 @@ fun PianoKeyboard(
             val left = layout.blackLeft(midi)
             val isActive = midi in activeLeft || midi in activeRight
             val tint = when {
-                midi in activeRight -> RightHandColor
-                midi in activeLeft -> LeftHandColor
+                midi in activeRight -> rightColor
+                midi in activeLeft -> leftColor
                 else -> Color(0xFF23252B)
             }
             drawRect(

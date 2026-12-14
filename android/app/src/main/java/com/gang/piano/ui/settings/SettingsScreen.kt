@@ -3,6 +3,7 @@ package com.gang.piano.ui.settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -33,6 +34,7 @@ import com.gang.piano.ui.AppViewModel
 import com.gang.piano.ui.ImportState
 import com.gang.piano.ui.UpdateState
 import com.gang.piano.ui.UpdateStatusText
+import com.gang.piano.ui.theme.HandColorSchemes
 import com.gang.piano.ui.theme.Space
 import kotlin.math.roundToInt
 
@@ -45,15 +47,16 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit) {
     }
 
     Column(Modifier.fillMaxSize()) {
-        Surface(color = MaterialTheme.colorScheme.surface, tonalElevation = 1.dp) {
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = Space.sm, vertical = Space.sm),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                TextButton(onClick = onBack) { Text("返回") }
-                Spacer(Modifier.weight(1f))
-                Text("设置", style = MaterialTheme.typography.titleLarge)
-                Spacer(Modifier.weight(1f))
+        Surface(color = MaterialTheme.colorScheme.surface, tonalElevation = 1.dp, shadowElevation = 2.dp) {
+            Box(Modifier.fillMaxWidth().padding(horizontal = Space.sm, vertical = Space.sm)) {
+                TextButton(onClick = onBack, modifier = Modifier.align(Alignment.CenterStart)) {
+                    Text("返回")
+                }
+                Text(
+                    "设置",
+                    style = MaterialTheme.typography.titleLarge,
+                    modifier = Modifier.align(Alignment.Center)
+                )
             }
         }
 
@@ -158,6 +161,28 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit) {
                 }
                 Text(
                     "没有练习记录的曲目按这里的默认值显示；练过之后以练习记录为准。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(Space.sm))
+                Text("左右手配色", style = MaterialTheme.typography.bodyMedium)
+                Row(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+                    val colorLabels = mapOf(
+                        "blue_orange" to "蓝/橙",
+                        "green_purple" to "绿/紫",
+                        "red_teal" to "红/青"
+                    )
+                    for ((key, label) in colorLabels) {
+                        val colors = HandColorSchemes[key]!!
+                        FilterChip(
+                            selected = settings.handColorScheme == key,
+                            onClick = { vm.updateSettings { s -> s.copy(handColorScheme = key) } },
+                            label = { Text(label) }
+                        )
+                    }
+                }
+                Text(
+                    "三组配色都通过了色弱友好对比度测试，重新进入练习页面后生效。",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

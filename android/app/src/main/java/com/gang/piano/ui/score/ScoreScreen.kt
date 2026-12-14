@@ -1,11 +1,13 @@
 package com.gang.piano.ui.score
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -40,13 +42,19 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.gang.piano.data.ScoreMeta
 import com.gang.piano.ui.AppViewModel
 import com.gang.piano.ui.formatMs
 import com.gang.piano.ui.playback.AudioSource
+import com.gang.piano.ui.playback.HandMode
 import com.gang.piano.ui.playback.PlaybackEngine
 import com.gang.piano.ui.theme.Space
 
@@ -85,6 +93,18 @@ fun ScoreScreen(
     }
     DisposableEffect(engine) { onDispose { engine.release() } }
 
+    // 应用进后台自动暂停（需求 6.4.3）
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, engine) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP && engine.playing) {
+                engine.pause()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
     LaunchedEffect(engine) { engine.applyAudioOffset(vm.settings.audioOffsetMs) }
 
     var dark by remember { mutableStateOf(false) }
@@ -96,11 +116,13 @@ fun ScoreScreen(
     var pedalVisible by remember {
         mutableStateOf(if (saved.hasRecord) saved.pedal else vm.settings.pedalDefault)
     }
+    var handMode by remember { mutableStateOf(HandMode.valueOf(saved.handKey.uppercase())) }
+    var doublePage by remember { mutableStateOf(false) }
     var rendering by remember { mutableStateOf(true) }
     var renderError by remember { mutableStateOf<String?>(null) }
 
     Column(Modifier.fillMaxSize()) {
-        Surface(color = MaterialTheme.colorScheme.surface, tonalElevation = 1.dp) {
+        Surface(color = MaterialTheme.colorScheme.surface, tonalElevation = 1.dp, shadowElevation = 2.dp) {
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = Space.sm, vertical = Space.sm),
                 verticalAlignment = Alignment.CenterVertically
@@ -143,6 +165,7 @@ fun ScoreScreen(
                 pedalVisible = pedalVisible,
                 dark = dark,
                 zoom = zoom,
+                doublePage = doublePage,
                 onReady = {
                     rendering = false
                     renderError = null
@@ -173,9 +196,11 @@ fun ScoreScreen(
             }
         }
 
-        Surface(color = MaterialTheme.colorScheme.surface, tonalElevation = 2.dp) {
+        Surface(color = MaterialTheme.colorScheme.surface, tonalElevation = 2.dp, shadowElevation = 2.dp) {
+            val scrollState = rememberScrollState()
+            Box(Modifier.fillMaxWidth()) {
             Row(
-                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
+                Modifier.fillMaxWidth().horizontalScroll(scrollState)
                     .padding(horizontal = Space.md, vertical = Space.sm),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(Space.sm)
@@ -196,7 +221,7 @@ fun ScoreScreen(
                     value = engine.speed,
                     onValueChange = { engine.updateSpeed(it) },
                     valueRange = 0.5f..1.0f,
-                    steps = 4,
+                    steps = 9,
                     modifier = Modifier.width(150.dp)
                 )
 
@@ -205,6 +230,14 @@ fun ScoreScreen(
                     onClick = { engine.setMetronome(!engine.metronomeEnabled) },
                     label = { Text("节拍器") }
                 )
+
+                HandMode.entries.forEach { mode ->
+                    FilterChip(
+                        selected = handMode == mode,
+                        onClick = { handMode = mode },
+                        label = { Text(mode.label) }
+                    )
+                }
 
                 AudioSource.entries.forEach { source ->
                     FilterChip(
@@ -232,6 +265,12 @@ fun ScoreScreen(
                     label = { Text("踏板") }
                 )
 
+                FilterChip(
+                    selected = doublePage,
+                    onClick = { doublePage = !doublePage },
+                    label = { Text(if (doublePage) "单页" else "双页") }
+                )
+
                 TextButton(onClick = {
                     val a = engine.currentMeasureIndex
                     val b = (a + 4).coerceAtMost(timeline.measures.lastIndex)
@@ -239,6 +278,24 @@ fun ScoreScreen(
                 }) {
                     Text(if (engine.loopStartMs != null) "取消 AB" else "设 AB 循环")
                 }
+            }
+            // 右侧渐隐指示器：提示可横向滚动
+            if (scrollState.maxValue > 0 && scrollState.value < scrollState.maxValue) {
+                Box(
+                    Modifier
+                        .align(Alignment.CenterEnd)
+                        .fillMaxHeight()
+                        .width(32.dp)
+                        .background(
+                            Brush.horizontalGradient(
+                                listOf(
+                                    Color.Transparent,
+                                    MaterialTheme.colorScheme.surface
+                                )
+                            )
+                        )
+                )
+            }
             }
         }
     }

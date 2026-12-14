@@ -48,7 +48,7 @@ from app.db import (
     now_iso,
 )
 from app.packer import build_full_pack, build_manifest, build_patch_pack, sha256_of
-from app.parser import ScoreParseError, inspect_xml
+from app.parser import ScoreParseError, inspect_midi, inspect_xml
 from app.preview import build_timeline
 from app.validator import validate_score
 
@@ -292,6 +292,57 @@ def me(user: str = Depends(require_login)):
 
 # ------------------------------------------------------------------ 导入
 
+@api.post("/import/upload-batch")
+async def import_upload_batch(
+    files: list[UploadFile] = File(...),
+    _user: str = Depends(require_login),
+):
+    """批量上传：一次选多个谱面，逐个解析，返回所有任务结果。"""
+    results = []
+    for f in files:
+        data = await f.read()
+        filename = _safe_name(f.filename)
+        job_id = uuid.uuid4().hex
+        (UPLOADS_DIR / f"{job_id}-{filename}").write_bytes(data)
+
+        parsed = None
+        error = None
+        lower = filename.lower()
+        if lower.endswith((".mid", ".midi")):
+            try:
+                parsed = inspect_midi(data, fallback_title=Path(filename).stem)
+            except ScoreParseError as exc:
+                error = str(exc)
+            except Exception as exc:
+                error = f"MIDI 解析失败：{exc}"
+        elif lower.endswith((".musicxml", ".xml")):
+            try:
+                parsed = inspect_xml(data.decode("utf-8-sig"), fallback_title=Path(filename).stem)
+            except UnicodeDecodeError:
+                error = "谱面损坏：文件不是 UTF-8 文本"
+            except ScoreParseError as exc:
+                error = str(exc)
+            except Exception as exc:
+                error = f"谱面解析失败：{exc}"
+        else:
+            error = "谱面格式不支持：请上传 .musicxml、.xml、.mid 或 .midi 文件"
+
+        status = "failed" if error else "parsed"
+        with SessionLocal() as session:
+            job = ImportJob(
+                id=job_id,
+                filename=filename,
+                status=status,
+                parsed_json=json.dumps(parsed, ensure_ascii=False) if parsed else None,
+                error=error,
+            )
+            session.add(job)
+            session.commit()
+            session.refresh(job)
+            results.append(job_dict(job))
+    return results
+
+
 @api.post("/import/upload")
 async def import_upload(
     file: UploadFile = File(...),
@@ -304,9 +355,15 @@ async def import_upload(
 
     parsed = None
     error = None
-    if not filename.lower().endswith((".musicxml", ".xml")):
-        error = "谱面格式不支持：请上传 .musicxml 文件"
-    else:
+    lower = filename.lower()
+    if lower.endswith((".mid", ".midi")):
+        try:
+            parsed = inspect_midi(data, fallback_title=Path(filename).stem)
+        except ScoreParseError as exc:
+            error = str(exc)
+        except Exception as exc:
+            error = f"MIDI 解析失败：{exc}"
+    elif lower.endswith((".musicxml", ".xml")):
         try:
             parsed = inspect_xml(data.decode("utf-8-sig"), fallback_title=Path(filename).stem)
         except UnicodeDecodeError:
@@ -315,6 +372,8 @@ async def import_upload(
             error = str(exc)
         except Exception as exc:
             error = f"谱面解析失败：{exc}"
+    else:
+        error = "谱面格式不支持：请上传 .musicxml、.xml、.mid 或 .midi 文件"
 
     status = "failed" if error else "parsed"
     with SessionLocal() as session:
@@ -362,10 +421,14 @@ def confirm_job(job_id: str, _user: str = Depends(require_login)):
 
         parsed = _decode(job.parsed_json, {}) or {}
         score_id = f"score-{uuid.uuid4().hex[:10]}"
-        relative_path = f"scores/{score_id}.musicxml"
         source = UPLOADS_DIR / f"{job_id}-{job.filename}"
         if not source.is_file():
             raise HTTPException(status_code=500, detail="上传的谱面文件已丢失，请重新导入")
+
+        lower_name = job.filename.lower()
+        is_midi = lower_name.endswith((".mid", ".midi"))
+        ext = ".mid" if is_midi else ".musicxml"
+        relative_path = f"scores/{score_id}{ext}"
 
         bpm = int(parsed.get("bpm") or 120)
         score = Score(

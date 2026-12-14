@@ -1,12 +1,21 @@
-@file:OptIn(ExperimentalFoundationApi::class)
+@file:OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
 
 package com.gang.piano.ui.library
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -37,6 +46,8 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.ViewList
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
@@ -99,6 +110,7 @@ fun LibraryScreen(
     var query by remember { mutableStateOf("") }
     var entry by remember { mutableStateOf(Entry.ALL) }
     var difficulties by remember { mutableStateOf(setOf<String>()) }
+    var selectedTags by remember { mutableStateOf(setOf<String>()) }
     var sort by remember { mutableStateOf(Sort.DEFAULT) }
     var listMode by remember { mutableStateOf(false) }
     // 长按导入曲谱不直接删，先弹确认——误触代价是整首曲子连同练习记录
@@ -109,6 +121,8 @@ fun LibraryScreen(
 
     val all = library.catalog.scores
     val userCount = all.count { it.id.startsWith("user-") }
+    // 收集所有不重复的标签，给侧栏筛选用
+    val allTags = remember(all) { all.flatMap { it.tags }.distinct().sorted() }
     // 最近练过的曲目 id，按时间倒序；读取它会订阅练习记录的变化
     val recentIds = vm.recentScoreIds()
     // 收藏和练习记录里会留下已经不在曲库的 id（删掉的导入曲、换过 id 的旧版本曲），
@@ -117,7 +131,7 @@ fun LibraryScreen(
     val favIds = vm.favorites.toList()
     val favoriteCount = countInLibrary(favIds, libraryIds)
     val recentCount = countInLibrary(recentIds, libraryIds)
-    val filtered = remember(query, entry, difficulties, sort, favIds, recentIds) {
+    val filtered = remember(query, entry, difficulties, selectedTags, sort, favIds, recentIds) {
         var list = all
         if (entry == Entry.FAVORITES) list = list.filter { vm.isFavorite(it.id) }
         if (entry == Entry.IMPORTED) list = list.filter { it.id.startsWith("user-") }
@@ -125,6 +139,9 @@ fun LibraryScreen(
             list = recentIds.mapNotNull { id -> list.firstOrNull { it.id == id } }
         }
         if (difficulties.isNotEmpty()) list = list.filter { it.difficulty in difficulties }
+        if (selectedTags.isNotEmpty()) list = list.filter { score ->
+            selectedTags.all { tag -> tag in score.tags }
+        }
         if (query.isNotBlank()) {
             val q = query.trim()
             list = list.filter {
@@ -142,7 +159,8 @@ fun LibraryScreen(
     }
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val wide = maxWidth > 840.dp
+        val wide = maxWidth > com.gang.piano.ui.theme.WindowSize.MediumMax
+        val medium = maxWidth > com.gang.piano.ui.theme.WindowSize.CompactMax
 
         Column(Modifier.fillMaxSize()) {
             LibraryTopBar(
@@ -189,6 +207,11 @@ fun LibraryScreen(
                         onToggleDifficulty = { d ->
                             difficulties = if (d in difficulties) difficulties - d else difficulties + d
                         },
+                        allTags = allTags,
+                        selectedTags = selectedTags,
+                        onToggleTag = { t ->
+                            selectedTags = if (t in selectedTags) selectedTags - t else selectedTags + t
+                        },
                         favoriteCount = favoriteCount,
                         practicedCount = recentCount,
                         userCount = userCount,
@@ -198,18 +221,24 @@ fun LibraryScreen(
                     )
                 }
 
-                Box(Modifier.weight(1f).fillMaxSize()) {
+                PullToRefreshBox(
+                    isRefreshing = vm.loading,
+                    onRefresh = { vm.reload() },
+                    modifier = Modifier.weight(1f).fillMaxSize()
+                ) {
                     if (filtered.isEmpty()) {
                         Column(Modifier.fillMaxSize()) {
                             Box(Modifier.weight(1f)) {
                                 EmptyState(
                                     hasFilter = query.isNotBlank() ||
                                         difficulties.isNotEmpty() ||
+                                        selectedTags.isNotEmpty() ||
                                         entry != Entry.ALL,
                                     importedEmpty = entry == Entry.IMPORTED,
                                     onClear = {
                                         query = ""
                                         difficulties = emptySet()
+                                        selectedTags = emptySet()
                                         entry = Entry.ALL
                                     }
                                 )
@@ -227,7 +256,14 @@ fun LibraryScreen(
                         }
                     } else {
                         LazyVerticalGrid(
-                            columns = GridCells.Fixed(if (listMode) 1 else if (wide) 4 else 2),
+                            columns = GridCells.Fixed(
+                                when {
+                                    listMode -> 1
+                                    wide -> 4
+                                    medium -> 3
+                                    else -> 2
+                                }
+                            ),
                             contentPadding = androidx.compose.foundation.layout.PaddingValues(Space.xl),
                             horizontalArrangement = Arrangement.spacedBy(Space.lg),
                             verticalArrangement = Arrangement.spacedBy(Space.lg),
@@ -303,7 +339,7 @@ private fun LibraryTopBar(
     onImportScore: () -> Unit,
     resultCount: Int
 ) {
-    Surface(color = MaterialTheme.colorScheme.surface, tonalElevation = 1.dp) {
+    Surface(color = MaterialTheme.colorScheme.surface, tonalElevation = 1.dp, shadowElevation = 2.dp) {
         Row(
             Modifier.fillMaxWidth().padding(horizontal = Space.xl, vertical = Space.md),
             verticalAlignment = Alignment.CenterVertically
@@ -340,6 +376,7 @@ private fun LibraryTopBar(
 
             IconButton(onClick = onToggleListMode) {
                 Icon(
+                    @Suppress("DEPRECATION")
                     if (listMode) Icons.Filled.GridView else Icons.Filled.ViewList,
                     contentDescription = if (listMode) "切换到网格" else "切换到列表"
                 )
@@ -384,6 +421,9 @@ private fun Sidebar(
     onEntryChange: (Entry) -> Unit,
     difficulties: Set<String>,
     onToggleDifficulty: (String) -> Unit,
+    allTags: List<String>,
+    selectedTags: Set<String>,
+    onToggleTag: (String) -> Unit,
     favoriteCount: Int,
     practicedCount: Int,
     userCount: Int,
@@ -463,6 +503,25 @@ private fun Sidebar(
             )
         }
 
+        if (allTags.isNotEmpty()) {
+            Spacer(Modifier.height(Space.xl))
+            Text(
+                "标签",
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(Modifier.height(Space.sm))
+
+            allTags.forEach { tag ->
+                FilterChip(
+                    selected = tag in selectedTags,
+                    onClick = { onToggleTag(tag) },
+                    label = { Text(tag) },
+                    modifier = Modifier.fillMaxWidth().padding(vertical = Space.xs)
+                )
+            }
+        }
+
         Spacer(Modifier.height(Space.xl))
         UpdateEntry(
             library = library,
@@ -528,19 +587,36 @@ private fun ScoreCard(
     onClick: () -> Unit,
     onLongClick: () -> Unit
 ) {
+    val isImported = score.id.startsWith("user-")
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.96f else 1f,
+        label = "cardPress"
+    )
+
     Surface(
         shape = RoundedCornerShape(18.dp),
         color = MaterialTheme.colorScheme.surface,
         tonalElevation = 2.dp,
         modifier = Modifier
             .fillMaxWidth()
+            .graphicsLayer { scaleX = scale; scaleY = scale }
             .clip(RoundedCornerShape(18.dp))
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+            .combinedClickable(
+                interactionSource = interactionSource,
+                indication = androidx.compose.material3.ripple(),
+                onClick = onClick,
+                onLongClick = onLongClick
+            )
     ) {
         if (listMode) {
             Row(Modifier.padding(Space.md), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(88.dp).clip(RoundedCornerShape(12.dp))) {
                     Cover(coverUri)
+                    if (isImported) {
+                        ImportedBadge(Modifier.align(Alignment.TopStart).padding(Space.xs))
+                    }
                 }
                 Spacer(Modifier.width(Space.lg))
                 Column(Modifier.weight(1f)) {
@@ -568,8 +644,9 @@ private fun ScoreCard(
                     Cover(coverUri)
                     Row(
                         Modifier.fillMaxWidth().padding(Space.sm),
-                        horizontalArrangement = Arrangement.End
+                        horizontalArrangement = Arrangement.SpaceBetween
                     ) {
+                        if (isImported) ImportedBadge() else Spacer(Modifier.width(1.dp))
                         FavoriteMark(favorite)
                     }
                 }
@@ -641,6 +718,22 @@ private fun Badge(text: String, color: Color) {
 }
 
 @Composable
+private fun ImportedBadge(modifier: Modifier = Modifier) {
+    Surface(
+        color = MaterialTheme.colorScheme.tertiary.copy(alpha = 0.85f),
+        shape = RoundedCornerShape(6.dp),
+        modifier = modifier
+    ) {
+        Text(
+            "导入",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onTertiary,
+            modifier = Modifier.padding(horizontal = Space.sm, vertical = 2.dp)
+        )
+    }
+}
+
+@Composable
 private fun FavoriteMark(favorite: Boolean) {
     Icon(
         imageVector = if (favorite) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
@@ -698,6 +791,36 @@ private fun EmptyState(hasFilter: Boolean, importedEmpty: Boolean, onClear: () -
                 Spacer(Modifier.height(Space.lg))
                 TextButton(onClick = onClear) { Text("清除筛选") }
             }
+        }
+    }
+}
+
+/** 加载骨架：用 shimmer 动画模拟卡片占位，给用户"正在加载"的视觉反馈。 */
+@Composable
+fun SkeletonGrid(columns: Int, modifier: Modifier = Modifier) {
+    val transition = rememberInfiniteTransition(label = "shimmer")
+    val alpha by transition.animateFloat(
+        initialValue = 0.15f,
+        targetValue = 0.35f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(800),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "shimmerAlpha"
+    )
+    LazyVerticalGrid(
+        columns = GridCells.Fixed(columns),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(Space.xl),
+        horizontalArrangement = Arrangement.spacedBy(Space.lg),
+        verticalArrangement = Arrangement.spacedBy(Space.lg),
+        modifier = modifier
+    ) {
+        items(columns * 2) {
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = alpha),
+                modifier = Modifier.fillMaxWidth().aspectRatio(0.82f)
+            ) {}
         }
     }
 }

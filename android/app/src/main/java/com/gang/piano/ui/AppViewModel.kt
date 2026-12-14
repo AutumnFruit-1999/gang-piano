@@ -39,6 +39,7 @@ import com.gang.piano.data.local.toModel
 import com.gang.piano.domain.MusicXmlException
 import com.gang.piano.domain.MusicXmlParser
 import com.gang.piano.domain.ScoreTimeline
+import android.os.StatFs
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -195,6 +196,19 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---------------------------------------------------------------- 曲库导入
 
+    /** 检查剩余磁盘空间是否够用，不够时返回错误描述。 */
+    private fun checkDiskSpace(dir: File, requiredBytes: Long): String? {
+        return try {
+            val stat = StatFs(dir.absolutePath)
+            val available = stat.availableBytes
+            if (available < requiredBytes + 10 * 1024 * 1024) {
+                val needMb = requiredBytes / (1024 * 1024)
+                val freeMb = available / (1024 * 1024)
+                "存储空间不足：需要约 ${needMb}MB，当前可用 ${freeMb}MB"
+            } else null
+        } catch (_: Exception) { null }
+    }
+
     /**
      * SAF 选中的 zip → 校验 → 写临时目录 → 原子换名 → 切来源。
      * 任何一步失败都保留原来源，错误原因逐条反馈给设置页。
@@ -210,6 +224,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             try {
                 val bytes = ctx.contentResolver.openInputStream(uri)?.use { it.readBytes() }
                     ?: throw IllegalStateException("无法读取所选文件")
+
+                // 写入前检查磁盘空间（需求 9）
+                root.mkdirs()
+                val spaceError = checkDiskSpace(root, bytes.size.toLong() * 2)
+                if (spaceError != null) {
+                    withContext(Dispatchers.Main) { importState = ImportState.Failed(listOf(spaceError)) }
+                    return@launch
+                }
                 val entries = ZipReader.readAll(bytes)
                 if (entries.isEmpty()) throw IllegalStateException("不是有效的 zip 曲库包")
 
@@ -474,8 +496,17 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 val plan = merged.plan
 
-                // 内置库在 assets 里不可写，先把当前完整库复制到本地临时目录再合并
+                // 写入前检查磁盘空间（需求 9）
                 val root = File(ctx.filesDir, "library")
+                root.mkdirs()
+                val totalBytes = plan.filesToWrite.values.sumOf { it.size.toLong() }
+                val spaceError = checkDiskSpace(root, totalBytes * 2)
+                if (spaceError != null) {
+                    withContext(Dispatchers.Main) { updateState = UpdateState.NoUpdate(spaceError) }
+                    return@launch
+                }
+
+                // 内置库在 assets 里不可写，先把当前完整库复制到本地临时目录再合并
                 tmp = File(root, ".tmp-${System.currentTimeMillis()}")
                 for (f in lib?.manifest?.files.orEmpty()) {
                     val out = File(tmp, f.path)

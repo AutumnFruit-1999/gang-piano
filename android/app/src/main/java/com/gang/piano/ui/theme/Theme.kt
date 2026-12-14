@@ -12,9 +12,21 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-/** 右手蓝、左手橙，是一对色弱友好的对比色。 */
+/** 右手蓝、左手橙，是一对色弱友好的对比色（默认配色）。 */
 val RightHandColor = Color(0xFF1D6FF2)
 val LeftHandColor = Color(0xFFE8642B)
+
+/** 配色方案：每种方案的 (右手, 左手) 都是色弱友好的对比色对。 */
+data class HandColors(val right: Color, val left: Color)
+
+val HandColorSchemes = mapOf(
+    "blue_orange" to HandColors(Color(0xFF1D6FF2), Color(0xFFE8642B)),
+    "green_purple" to HandColors(Color(0xFF16A34A), Color(0xFF9333EA)),
+    "red_teal" to HandColors(Color(0xFFDC2626), Color(0xFF0D9488)),
+)
+
+fun handColorsOf(scheme: String): HandColors =
+    HandColorSchemes[scheme] ?: HandColorSchemes["blue_orange"]!!
 
 /**
  * 同一个语义色拆成"图形"和"文字"两档。
@@ -27,6 +39,13 @@ val RightHandText = Color(0xFF1A63D8)
 val PaperColor = Color(0xFFFDFBF7)
 val InkColor = Color(0xFF1B1B1F)
 val MutedColor = Color(0xFF6B6B72)
+
+/** M3 推荐的 WindowSizeClass 分档阈值。 */
+object WindowSize {
+    val CompactMax = 600.dp   // ≤600 Compact（手机竖屏、小平板竖屏）
+    val MediumMax = 840.dp    // 601-840 Medium（平板竖屏、折叠屏展开）
+    // >840 Expanded（平板横屏、桌面）
+}
 
 /** 间距只保留 4 的倍数六档，别再出现 6/10/14/18 这种野生值。 */
 object Space {

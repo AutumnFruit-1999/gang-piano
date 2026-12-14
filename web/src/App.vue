@@ -13,7 +13,7 @@ const releases = ref([])
 const health = ref(null)
 const notes = ref('')
 const forceFull = ref(false)
-const picked = ref(null)
+const picked = ref([])
 const error = ref('')
 const busy = ref(false)
 const offsets = ref({})
@@ -93,15 +93,21 @@ async function logout() {
 }
 
 async function upload() {
-  if (!picked.value) {
-    error.value = '请先选择 .musicxml 文件'
+  if (!picked.value.length) {
+    error.value = '请先选择谱面文件'
     return
   }
-  const form = new FormData()
-  form.append('file', picked.value)
   await run(async () => {
-    await api('/api/import/upload', { method: 'POST', body: form })
-    picked.value = null
+    if (picked.value.length === 1) {
+      const form = new FormData()
+      form.append('file', picked.value[0])
+      await api('/api/import/upload', { method: 'POST', body: form })
+    } else {
+      const form = new FormData()
+      for (const f of picked.value) form.append('files', f)
+      await api('/api/import/upload-batch', { method: 'POST', body: form })
+    }
+    picked.value = []
   })
 }
 
@@ -327,10 +333,10 @@ onMounted(() => {
     <div v-else-if="tab === 'import'">
       <div class="card">
         <div class="row">
-          <input type="file" accept=".musicxml,.xml" @change="e => picked = e.target.files[0]" />
-          <button :disabled="busy || !picked" @click="upload">上传并解析</button>
+          <input type="file" accept=".musicxml,.xml,.mid,.midi" multiple @change="e => picked = [...e.target.files]" />
+          <button :disabled="busy || !picked.length" @click="upload">上传并解析</button>
         </div>
-        <p class="muted">解析结果先落到导入任务，确认后才生成曲目。</p>
+        <p class="muted">支持 .musicxml / .xml / .mid / .midi，可多选。解析结果先落到导入任务，确认后才生成曲目。</p>
       </div>
       <div v-for="j in jobs" :key="j.id" class="card">
         <div class="spread">

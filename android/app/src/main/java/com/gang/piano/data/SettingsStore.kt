@@ -10,7 +10,8 @@ data class SettingsSnapshot(
     val audioOffsetMs: Int = 0,             // -300..300
     val updateUrl: String = "",
     val importedVersion: Int = 0,           // 0 = 用内置曲库
-    val audioOnDemand: Boolean = false      // 开启后音轨需手动下载到本地才能播放
+    val audioOnDemand: Boolean = false,     // 开启后音轨需手动下载到本地才能播放
+    val handColorScheme: String = "blue_orange" // blue_orange / green_purple / red_teal
 )
 
 class SettingsStore(context: Context) {
@@ -24,7 +25,8 @@ class SettingsStore(context: Context) {
         audioOffsetMs = prefs.getInt(KEY_OFFSET, 0),
         updateUrl = prefs.getString(KEY_URL, "") ?: "",
         importedVersion = prefs.getInt(KEY_IMPORTED, 0),
-        audioOnDemand = prefs.getBoolean(KEY_ON_DEMAND, false)
+        audioOnDemand = prefs.getBoolean(KEY_ON_DEMAND, false),
+        handColorScheme = prefs.getString(KEY_HAND_COLOR, "blue_orange") ?: "blue_orange"
     )
 
     fun save(s: SettingsSnapshot) {
@@ -36,6 +38,7 @@ class SettingsStore(context: Context) {
             .putString(KEY_URL, s.updateUrl)
             .putInt(KEY_IMPORTED, s.importedVersion)
             .putBoolean(KEY_ON_DEMAND, s.audioOnDemand)
+            .putString(KEY_HAND_COLOR, s.handColorScheme)
             .apply()
     }
 
@@ -47,5 +50,6 @@ class SettingsStore(context: Context) {
         const val KEY_URL = "update_url"
         const val KEY_IMPORTED = "imported_version"
         const val KEY_ON_DEMAND = "audio_on_demand"
+        const val KEY_HAND_COLOR = "hand_color_scheme"
     }
 }

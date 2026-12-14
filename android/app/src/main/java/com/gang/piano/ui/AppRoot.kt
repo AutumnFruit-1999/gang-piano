@@ -3,6 +3,7 @@ package com.gang.piano.ui
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -27,6 +28,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.gang.piano.ui.detail.ScoreDetailScreen
 import com.gang.piano.ui.library.LibraryScreen
+import com.gang.piano.ui.library.SkeletonGrid
 import com.gang.piano.ui.practice.PracticeScreen
 import com.gang.piano.ui.score.ScoreScreen
 import com.gang.piano.ui.settings.SettingsScreen
@@ -55,10 +57,21 @@ fun AppRoot(vm: AppViewModel = viewModel()) {
     }
 
     when {
-        vm.loading -> Centered {
-            CircularProgressIndicator()
-            Spacer(Modifier.height(Space.lg))
-            Text("正在读取曲库…", style = MaterialTheme.typography.bodyLarge)
+        vm.loading -> BoxWithConstraints(Modifier.fillMaxSize()) {
+            val cols = when {
+                maxWidth > com.gang.piano.ui.theme.WindowSize.MediumMax -> 4
+                maxWidth > com.gang.piano.ui.theme.WindowSize.CompactMax -> 3
+                else -> 2
+            }
+            Column(Modifier.fillMaxSize()) {
+                Spacer(Modifier.height(Space.xxl))
+                Text(
+                    "正在读取曲库…",
+                    style = MaterialTheme.typography.bodyLarge,
+                    modifier = Modifier.padding(horizontal = Space.xl)
+                )
+                SkeletonGrid(columns = cols, modifier = Modifier.fillMaxSize())
+            }
         }
 
         vm.error != null -> MessagePane(

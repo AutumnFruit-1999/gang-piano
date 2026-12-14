@@ -29,6 +29,7 @@ fun ScoreWebView(
     pedalVisible: Boolean,
     dark: Boolean,
     zoom: Float,
+    doublePage: Boolean = false,
     onReady: (Int) -> Unit,
     onError: (String) -> Unit,
     modifier: Modifier = Modifier
@@ -116,6 +117,11 @@ fun ScoreWebView(
     LaunchedEffect(pageReady, zoom) {
         if (!pageReady) return@LaunchedEffect
         webView.evaluateJavascript("setZoom($zoom)", null)
+    }
+
+    LaunchedEffect(pageReady, doublePage) {
+        if (!pageReady) return@LaunchedEffect
+        webView.evaluateJavascript("setDoublePage($doublePage)", null)
     }
 }
 

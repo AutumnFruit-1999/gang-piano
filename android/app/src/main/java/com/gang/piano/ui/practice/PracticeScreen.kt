@@ -4,8 +4,10 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -26,8 +28,10 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Replay
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -51,9 +55,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.gang.piano.data.PracticeState
@@ -69,6 +79,7 @@ import com.gang.piano.ui.theme.LeftHandColor
 import com.gang.piano.ui.theme.PracticeMetrics
 import com.gang.piano.ui.theme.RightHandColor
 import com.gang.piano.ui.theme.Space
+import com.gang.piano.ui.theme.handColorsOf
 
 @Composable
 fun PracticeScreen(
@@ -118,6 +129,7 @@ fun PracticeScreen(
     var pedalVisible by remember {
         mutableStateOf(if (saved.hasRecord) saved.pedal else vm.settings.pedalDefault)
     }
+    val handColors = remember(vm.settings.handColorScheme) { handColorsOf(vm.settings.handColorScheme) }
     // 谱面默认收起：跟练时视线主要在落键区，需要核对时再展开
     var panelExpanded by remember { mutableStateOf(false) }
     var fullscreen by remember { mutableStateOf(false) }
@@ -154,6 +166,19 @@ fun PracticeScreen(
             saveNow.value()
             engine.release()
         }
+    }
+
+    // 应用进后台自动暂停，回前台保持 Paused，不自动恢复（需求 6.4.3）
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, engine) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP && engine.playing) {
+                engine.pause()
+                saveNow.value()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
     // 暂停时也落一次盘：用户可能直接清后台，不能只等 onDispose
@@ -198,8 +223,24 @@ fun PracticeScreen(
     val activeRight = if (handMode == HandMode.LEFT) emptySet()
     else sounding.filter { it.hand == Hand.RIGHT }.map { it.midi }.toSet()
 
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+    val isPortrait = maxHeight > maxWidth
     Column(Modifier.fillMaxSize()) {
         if (!fullscreen) {
+            if (isPortrait) {
+                Surface(
+                    color = MaterialTheme.colorScheme.secondaryContainer,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        "建议横屏使用，以获得更好的跟练体验",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        modifier = Modifier.padding(horizontal = Space.lg, vertical = Space.xs),
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                    )
+                }
+            }
             TopStatusBar(
                 title = score.title,
                 currentMeasure = currentMeasure,
@@ -240,8 +281,12 @@ fun PracticeScreen(
                 keyboardHigh = high,
                 handMode = handMode,
                 fingeringVisible = fingeringVisible,
+                handColors = handColors,
                 modifier = Modifier.fillMaxSize()
             )
+            if (engine.countingIn && engine.countInBeat > 0) {
+                CountInOverlay(beat = engine.countInBeat)
+            }
             if (engine.finished) {
                 FinishedOverlay(
                     durationMs = timeline.durationMs,
@@ -268,6 +313,7 @@ fun PracticeScreen(
             high = high,
             activeLeft = activeLeft,
             activeRight = activeRight,
+            handColors = handColors,
             modifier = Modifier.fillMaxWidth().height(KeyboardHeight)
         )
 
@@ -304,6 +350,7 @@ fun PracticeScreen(
             )
         }
     }
+    }
 }
 
 @Composable
@@ -316,7 +363,7 @@ private fun TopStatusBar(
     onBack: () -> Unit,
     onSeek: (Long) -> Unit
 ) {
-    Surface(color = MaterialTheme.colorScheme.surface, tonalElevation = 1.dp) {
+    Surface(color = MaterialTheme.colorScheme.surface, tonalElevation = 1.dp, shadowElevation = 2.dp) {
         Row(
             Modifier.fillMaxWidth().padding(horizontal = Space.sm, vertical = Space.sm),
             verticalAlignment = Alignment.CenterVertically
@@ -369,8 +416,9 @@ private fun ControlBar(
     measureCount: Int
 ) {
     var moreOpen by remember { mutableStateOf(false) }
+    var loopDialogOpen by remember { mutableStateOf(false) }
 
-    Surface(color = MaterialTheme.colorScheme.surface, tonalElevation = 2.dp) {
+    Surface(color = MaterialTheme.colorScheme.surface, tonalElevation = 2.dp, shadowElevation = 2.dp) {
         Row(
             Modifier
                 .fillMaxWidth()
@@ -404,13 +452,12 @@ private fun ControlBar(
                 value = engine.speed,
                 onValueChange = { engine.updateSpeed(it) },
                 valueRange = 0.5f..1.0f,
-                steps = 4,
-                modifier = Modifier.width(112.dp)
+                steps = 9,
+                modifier = Modifier.width(130.dp)
             )
 
             ControlDivider()
 
-            // 跟谁练：分手与音源，跟练中随时会切，常驻
             HandMode.entries.forEach { mode ->
                 FilterChip(
                     selected = handMode == mode,
@@ -419,19 +466,9 @@ private fun ControlBar(
                 )
             }
 
-            ControlDivider()
-
-            AudioSource.entries.forEach { source ->
-                FilterChip(
-                    selected = engine.audioSource == source,
-                    onClick = { engine.switchAudioSource(source) },
-                    label = { Text(source.label) }
-                )
-            }
-
             Spacer(Modifier.weight(1f))
 
-            // 看什么：准备阶段的设置，收起来，不跟演奏控制抢注意力
+            // 音源 + 显示 + 循环等低频设置收入菜单
             Box {
                 OutlinedButton(
                     onClick = { moreOpen = true },
@@ -448,22 +485,41 @@ private fun ControlBar(
                     onDismissRequest = { moreOpen = false },
                     containerColor = MaterialTheme.colorScheme.surface
                 ) {
+                    // 音源切换
+                    Text(
+                        "音源",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = Space.lg, vertical = Space.xs)
+                    )
+                    AudioSource.entries.forEach { source ->
+                        MenuToggle(source.label, engine.audioSource == source) {
+                            engine.switchAudioSource(source)
+                            moreOpen = false
+                        }
+                    }
+                    HorizontalDivider(Modifier.padding(vertical = Space.xs))
+                    // 显示设置
                     MenuToggle("指法", fingeringVisible) { onFingering(!fingeringVisible) }
                     MenuToggle("踏板", pedalVisible) { onPedal(!pedalVisible) }
                     MenuToggle("谱面", panelExpanded) {
                         onTogglePanel()
                         moreOpen = false
                     }
-                    MenuToggle(
-                        if (loopA != null && loopB != null) "AB 循环 ${loopA + 1}-${loopB + 1}" else "设 AB 循环",
-                        loopA != null && loopB != null
-                    ) {
-                        val a = engine.currentMeasureIndex
-                        val b = (a + 4).coerceAtMost((measureCount - 1).coerceAtLeast(a))
-                        if (loopA != null && loopB != null) onLoopChange(null, null)
-                        else if (a < b) onLoopChange(a, b)
-                        moreOpen = false
+                    HorizontalDivider(Modifier.padding(vertical = Space.xs))
+                    if (loopA != null && loopB != null) {
+                        MenuToggle("取消 AB 循环 ${loopA + 1}-${loopB + 1}", true) {
+                            onLoopChange(null, null)
+                            moreOpen = false
+                        }
                     }
+                    DropdownMenuItem(
+                        text = { Text(if (loopA != null) "修改 AB 循环范围…" else "设 AB 循环…") },
+                        onClick = {
+                            moreOpen = false
+                            loopDialogOpen = true
+                        }
+                    )
                     HorizontalDivider(Modifier.padding(vertical = Space.xs))
                     KeyboardRange.entries.forEach { mode ->
                         MenuToggle(mode.label, rangeMode == mode) {
@@ -490,6 +546,16 @@ private fun ControlBar(
             }
         }
     }
+
+    if (loopDialogOpen) {
+        LoopRangeDialog(
+            currentA = loopA,
+            currentB = loopB,
+            measureCount = measureCount,
+            onConfirm = { a, b -> onLoopChange(a, b); loopDialogOpen = false },
+            onDismiss = { loopDialogOpen = false }
+        )
+    }
 }
 
 @Composable
@@ -497,6 +563,52 @@ private fun ControlDivider() {
     VerticalDivider(
         Modifier.height(26.dp).padding(horizontal = Space.xs),
         color = MaterialTheme.colorScheme.outlineVariant
+    )
+}
+
+@Composable
+private fun LoopRangeDialog(
+    currentA: Int?,
+    currentB: Int?,
+    measureCount: Int,
+    onConfirm: (Int, Int) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var startText by remember { mutableStateOf((currentA?.plus(1) ?: 1).toString()) }
+    var endText by remember { mutableStateOf((currentB?.plus(1) ?: measureCount.coerceAtLeast(2)).toString()) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("AB 循环范围") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(Space.sm)) {
+                Text("选择循环的起始和结束小节（1-$measureCount）", style = MaterialTheme.typography.bodyMedium)
+                Row(horizontalArrangement = Arrangement.spacedBy(Space.md)) {
+                    OutlinedTextField(
+                        value = startText,
+                        onValueChange = { startText = it.filter(Char::isDigit).take(4) },
+                        label = { Text("起始") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                    OutlinedTextField(
+                        value = endText,
+                        onValueChange = { endText = it.filter(Char::isDigit).take(4) },
+                        label = { Text("结束") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                val a = (startText.toIntOrNull() ?: 1).coerceIn(1, measureCount) - 1
+                val b = (endText.toIntOrNull() ?: measureCount).coerceIn(1, measureCount) - 1
+                if (a < b) onConfirm(a, b)
+            }) { Text("确定") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } }
     )
 }
 
@@ -535,6 +647,32 @@ private fun FloatingPlayButton(
     }
 }
 
+/** 预备拍视觉倒计时：在落键区中央显示跳动的数字。 */
+@Composable
+private fun CountInOverlay(beat: Int) {
+    val scale by animateFloatAsState(
+        targetValue = 1f,
+        animationSpec = tween(200),
+        label = "countScale"
+    )
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.35f)),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = "$beat",
+            style = MaterialTheme.typography.displaySmall.copy(
+                fontSize = 72.sp,
+                fontWeight = FontWeight.Bold
+            ),
+            color = MaterialTheme.colorScheme.onPrimary,
+            modifier = Modifier.graphicsLayer { scaleX = scale; scaleY = scale }
+        )
+    }
+}
+
 @Composable
 private fun FinishedOverlay(
     durationMs: Long,
@@ -542,7 +680,12 @@ private fun FinishedOverlay(
     onAgain: () -> Unit,
     onBack: () -> Unit
 ) {
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.55f)),
+        contentAlignment = Alignment.Center
+    ) {
         Surface(
             color = MaterialTheme.colorScheme.surface,
             tonalElevation = 6.dp,

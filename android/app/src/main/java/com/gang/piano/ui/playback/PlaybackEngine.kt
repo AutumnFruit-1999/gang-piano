@@ -82,10 +82,19 @@ class PlaybackEngine(
 
     var countInEnabled by mutableStateOf(false)
 
+    /** 正在预备拍中。 */
+    var countingIn by mutableStateOf(false)
+        private set
+
+    /** 当前预备拍倒计时数字（如 4→3→2→1），0 表示不在倒计时。 */
+    var countInBeat by mutableIntStateOf(0)
+        private set
+
     /** 本次进入页面后真正播放过的时长（真实时钟，不随变速缩放）。 */
     var practicedMs by mutableLongStateOf(0L)
         private set
 
+    private var countInJob: Job? = null
     private var tickJob: Job? = null
     private var lastTickNano = 0L
     private var lastBeatIndex = -1
@@ -138,7 +147,7 @@ class PlaybackEngine(
         } else {
             prepareAudio()
             if (player.mediaItemCount > 0) {
-                player.seekTo(playheadMs)
+                player.seekTo((playheadMs + audioOffsetMs).coerceAtLeast(0))
                 if (wasPlaying) runCatching { player.play() }
             }
         }
@@ -147,14 +156,46 @@ class PlaybackEngine(
     // ---------------------------------------------------------------- 播放控制
 
     fun play() {
-        if (playing) return
+        if (playing || countingIn) return
         if (finished || playheadMs >= durationMs) seekTo(0)
         finished = false
+        if (countInEnabled) {
+            startCountIn()
+        } else {
+            startPlaying()
+        }
+    }
+
+    private fun startCountIn() {
+        countingIn = true
+        val beats = timeline.measures.firstOrNull()?.beats ?: 4
+        val beatMs = (60_000.0 / (timeline.bpm * speed)).toLong()
+        countInBeat = beats
+        countInJob = scope.launch {
+            for (i in 0 until beats) {
+                if (!countingIn) break
+                countInBeat = beats - i
+                val isDownbeat = i == 0
+                tone?.startTone(
+                    if (isDownbeat) ToneGenerator.TONE_PROP_BEEP2 else ToneGenerator.TONE_PROP_BEEP,
+                    40
+                )
+                delay(beatMs)
+            }
+            if (countingIn) {
+                countingIn = false
+                countInBeat = 0
+                startPlaying()
+            }
+        }
+    }
+
+    private fun startPlaying() {
         playing = true
         lastTickNano = System.nanoTime()
         if (audioSource != AudioSource.OFF && !audioFailed) {
             runCatching {
-                player.seekTo(playheadMs)
+                player.seekTo((playheadMs + audioOffsetMs).coerceAtLeast(0))
                 player.play()
             }.onFailure {
                 audioFailed = true
@@ -165,6 +206,10 @@ class PlaybackEngine(
     }
 
     fun pause() {
+        countingIn = false
+        countInBeat = 0
+        countInJob?.cancel()
+        countInJob = null
         playing = false
         tickJob?.cancel()
         tickJob = null
@@ -257,8 +302,9 @@ class PlaybackEngine(
 
                 // 音频跟随 playhead，漂移超过 250ms 才拉回，避免频繁 seek 卡顿
                 if (audioSource != AudioSource.OFF && !audioFailed && player.isPlaying) {
-                    val drift = abs(player.currentPosition - audioOffsetMs - playheadMs)
-                    if (drift > 250) runCatching { player.seekTo(playheadMs) }
+                    val expectedPos = (playheadMs + audioOffsetMs).coerceAtLeast(0)
+                    val drift = abs(player.currentPosition - expectedPos)
+                    if (drift > 250) runCatching { player.seekTo(expectedPos) }
                 }
 
                 tickMetronome()
@@ -290,6 +336,7 @@ class PlaybackEngine(
     }
 
     fun release() {
+        countInJob?.cancel()
         tickJob?.cancel()
         runCatching { player.release() }
         runCatching { tone?.release() }

@@ -367,7 +367,112 @@
     document.body.classList.toggle('dark', !!on);
   };
 
+  /** 单页/双页视图：双页时把宽度砍半，同屏显示两页 */
+  var doublePage = false;
+  window.setDoublePage = function (on) {
+    doublePage = !!on;
+    var wrap = document.getElementById('wrap');
+    if (doublePage) {
+      wrap.style.maxWidth = '50%';
+      wrap.style.margin = '0 auto';
+    } else {
+      wrap.style.maxWidth = '';
+      wrap.style.margin = '';
+    }
+    scheduleRender();
+  };
+
+  window.isDoublePage = function () { return doublePage; };
+
   window.getMeasureCount = function () { return measureNodes.length; };
+
+  // ---------------------------------------------------------------- 音符点击试听
+  var audioCtx = null;
+  function getAudioCtx() {
+    if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    return audioCtx;
+  }
+
+  /** 把 MIDI 音高转成频率，用简单正弦波播放 200ms */
+  function playMidiNote(midi) {
+    try {
+      var ctx = getAudioCtx();
+      var freq = 440 * Math.pow(2, (midi - 69) / 12);
+      var osc = ctx.createOscillator();
+      var gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.value = freq;
+      gain.gain.setValueAtTime(0.3, ctx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.2);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(ctx.currentTime);
+      osc.stop(ctx.currentTime + 0.25);
+    } catch (e) { /* 音频播放失败不影响渲染 */ }
+  }
+
+  /**
+   * 点击谱面上的音符头播放对应音高。
+   * OSMD 的 noteheads 在 g.vf-stavenote 下的 path/ellipse 中，
+   * 通过 CSS class 或父级的 data 属性可以找到 MIDI 值；
+   * 兜底方案：在 score 容器上监听 click，检查 OSMD 的 cursor/note 对象。
+   */
+  document.getElementById('score').addEventListener('click', function (evt) {
+    if (!osmd || !osmd.Sheet) return;
+    // 找到点击位置对应的音符：遍历所有 SourceMeasure 和 notes
+    var x = evt.clientX + window.scrollX;
+    var y = evt.clientY + window.scrollY;
+    var svg = document.querySelector('#score svg');
+    if (!svg) return;
+    // 用 elementFromPoint 找被点击的 SVG 元素
+    var target = document.elementFromPoint(evt.clientX, evt.clientY);
+    if (!target || !svg.contains(target)) return;
+    // 在 OSMD 中查找该位置最近的音符
+    var closest = null;
+    var closestDist = Infinity;
+    var notes = svg.querySelectorAll('g.vf-stavenote');
+    for (var i = 0; i < notes.length; i++) {
+      var rect = notes[i].getBoundingClientRect();
+      var cx = (rect.left + rect.right) / 2;
+      var cy = (rect.top + rect.bottom) / 2;
+      var dist = Math.abs(evt.clientX - cx) + Math.abs(evt.clientY - cy);
+      if (dist < closestDist && dist < 40) {
+        closestDist = dist;
+        closest = notes[i];
+      }
+    }
+    // 如果找到了距离足够近的 stavenote，尝试从 OSMD 的数据结构取 MIDI 值
+    if (!closest) return;
+    // OSMD 把 VexFlow note 的 id 存在 g 元素的 id 属性里，
+    // 但取 MIDI 值的可靠方式是通过 OSMD 的 GraphicalNote 遍历
+    try {
+      var voices = osmd.GraphicSheet.MeasureList;
+      for (var m = 0; m < voices.length; m++) {
+        for (var s = 0; s < voices[m].length; s++) {
+          var staves = voices[m][s].staffEntries || [];
+          for (var se = 0; se < staves.length; se++) {
+            var gNotes = staves[se].graphicalVoiceEntries || [];
+            for (var g = 0; g < gNotes.length; g++) {
+              var noteList = gNotes[g].notes || [];
+              for (var n = 0; n < noteList.length; n++) {
+                var gNote = noteList[n];
+                if (gNote.vfnote && gNote.vfnote[0]) {
+                  var vfEl = gNote.vfnote[0].attrs && gNote.vfnote[0].attrs.el;
+                  if (vfEl === closest && gNote.sourceNote && gNote.sourceNote.halfTone !== undefined) {
+                    playMidiNote(gNote.sourceNote.halfTone + 12);
+                    return;
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    } catch (e) { /* 遍历失败不影响功能 */ }
+  });
+
+  // 外部直接调用的试听接口
+  window.playNote = function (midi) { playMidiNote(midi); };
 
   // 旋转、软键盘、分屏都会改宽度；重排后重新放高亮
   var lastKnownWidth = 0;
