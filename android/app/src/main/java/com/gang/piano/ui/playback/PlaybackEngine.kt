@@ -104,7 +104,7 @@ class PlaybackEngine(
     private var tone: ToneGenerator? = null
 
     /** 实时钢琴合成器。 */
-    private val synth = PianoSynth()
+    private val synth = PianoSynth(context)
 
     /** 当前正在发声的合成音符集合（MIDI 音高），用于增量 noteOn/Off。 */
     private val synthSounding = mutableSetOf<Int>()
