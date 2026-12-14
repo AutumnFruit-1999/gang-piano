@@ -114,6 +114,10 @@ async function upload() {
 function confirmJob(id) {
   run(() => api(`/api/import/jobs/${id}/confirm`, { method: 'POST' }))
 }
+function deleteJob(id) {
+  if (!confirm('确定删除这个导入任务吗？')) return
+  run(() => api(`/api/import/jobs/${id}`, { method: 'DELETE' }))
+}
 function publish(id) {
   run(() => api(`/api/scores/${id}/publish`, { method: 'POST' }))
 }
@@ -348,7 +352,10 @@ onMounted(() => {
           {{ j.parsed.title }} · {{ j.parsed.notes }} 个音符 · {{ j.parsed.measures }} 小节 ·
           {{ j.parsed.duration_sec }} 秒
         </p>
-        <button v-if="j.status === 'parsed'" :disabled="busy" @click="confirmJob(j.id)">确认为曲目</button>
+        <div class="row" style="gap: 8px;">
+          <button v-if="j.status === 'parsed'" :disabled="busy" @click="confirmJob(j.id)">确认为曲目</button>
+          <button class="secondary" :disabled="busy" @click="deleteJob(j.id)">删除</button>
+        </div>
       </div>
     </div>
 
