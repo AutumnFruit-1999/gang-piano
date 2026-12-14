@@ -202,25 +202,17 @@ class OnlineLibrarySource(
     // ------------------------------------------------- HTTP
 
     private fun httpGet(url: String): String {
-        Log.d(TAG, "httpGet: $url")
         val conn = URL(url).openConnection() as HttpURLConnection
         conn.connectTimeout = CONNECT_TIMEOUT
         conn.readTimeout = READ_TIMEOUT
         conn.requestMethod = "GET"
         try {
-            Log.d(TAG, "正在连接...")
             val code = conn.responseCode
-            Log.d(TAG, "HTTP $code")
             if (code !in 200..299) {
                 val body = try { conn.errorStream?.bufferedReader()?.readText() } catch (_: Exception) { null }
                 throw IllegalStateException("HTTP $code: $body")
             }
-            val result = conn.inputStream.use { it.bufferedReader().readText() }
-            Log.d(TAG, "httpGet 成功: ${result.length} 字符")
-            return result
-        } catch (e: Exception) {
-            Log.e(TAG, "httpGet 失败: ${e.javaClass.simpleName}: ${e.message}")
-            throw e
+            return conn.inputStream.use { it.bufferedReader().readText() }
         } finally {
             conn.disconnect()
         }
