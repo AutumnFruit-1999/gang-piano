@@ -65,6 +65,21 @@ sealed interface ParseReason {
         /** 有小节但一个可用音符都没有，通常是缺音高信息。 */
         data object NoNote : MusicXml
 
+        /**
+         * `note` 节点既没有 `rest` 也没有 `pitch`，或者 `pitch` 里缺 `step` / `octave`。
+         *
+         * 谱面本身不合法。原实现遇到这种节点直接 `continue`，等于悄悄少读几个音。
+         */
+        data class InvalidNote(
+            val measureIndex: Int,
+        ) : MusicXml
+
+        /** 音高换算成 MIDI 编号后超出 0..127，谱面记了钢琴键盘上不存在的音。 */
+        data class PitchOutOfRange(
+            val midi: Int,
+            val measureIndex: Int,
+        ) : MusicXml
+
         /** 文档根节点为空。 */
         data object EmptyDocument : MusicXml
 
@@ -142,4 +157,21 @@ sealed interface ParseReason {
         val value: String,
         val allowed: String,
     ) : ParseReason
+
+    /** 用户导入文件时在解析之前就被拦下的错误。 */
+    sealed interface Import : ParseReason {
+        /** 文件一个字节都没有。 */
+        data object EmptyFile : Import
+
+        /** 文件超过导入上限。 */
+        data class FileTooLarge(
+            val bytes: Long,
+            val limitBytes: Long,
+        ) : Import
+
+        /** 扩展名不在支持列表里。 */
+        data class UnsupportedExtension(
+            val extension: String,
+        ) : Import
+    }
 }

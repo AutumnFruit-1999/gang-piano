@@ -10,6 +10,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.gang.piano.R
 import com.gang.piano.data.AudioCache
 import com.gang.piano.data.CompositeLibrarySource
 import com.gang.piano.data.EmptyLibrarySource
@@ -30,9 +31,9 @@ import com.gang.piano.data.local.AppDatabase
 import com.gang.piano.data.local.FavoriteEntity
 import com.gang.piano.data.local.toEntity
 import com.gang.piano.data.local.toModel
-import com.gang.piano.domain.MusicXmlException
-import com.gang.piano.domain.MusicXmlParser
+import com.gang.piano.domain.Outcome
 import com.gang.piano.domain.ScoreTimeline
+import com.gang.piano.domain.musicxml.MusicXmlParser
 import com.gang.piano.ui.playback.SoundFontInfo
 import com.gang.piano.ui.playback.SoundFontSynth
 import kotlinx.coroutines.Dispatchers
@@ -42,6 +43,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import timber.log.Timber
 import java.io.File
+import java.io.IOException
 
 /**
  * 全应用共享的曲库状态 + 本地记录。
@@ -144,7 +146,11 @@ class AppViewModel(
     private val practiceStates = mutableStateMapOf<String, PracticeState>()
 
     private val timelines = mutableMapOf<String, ScoreTimeline>()
+
+    /** 谱面解析失败的原因，已经翻译成用户看得懂的话。 */
     private val parseErrors = mutableMapOf<String, String>()
+
+    private val app: Application get() = getApplication()
 
     init {
         loadLocal()
@@ -251,10 +257,9 @@ class AppViewModel(
                         if (online != null && !online.isScoreCached(score.id) && !score.id.startsWith("user-")) {
                             continue
                         }
-                        try {
-                            timelines[score.id] = parser.parseString(source.scoreXml(score))
-                        } catch (e: MusicXmlException) {
-                            parseErrors[score.id] = e.message ?: "谱面解析失败"
+                        when (val parsed = parser.parseString(source.scoreXml(score))) {
+                            is Outcome.Success -> timelines[score.id] = parsed.value
+                            is Outcome.Failure -> parseErrors[score.id] = parsed.error.toUserMessage(app)
                         }
                     }
                 }
@@ -277,14 +282,22 @@ class AppViewModel(
         if (parseErrors.containsKey(score.id)) return false
         scoreDownloading = score.id
         return try {
-            withContext(Dispatchers.IO) {
-                val xml = source.scoreXml(score)
-                val tl = parser.parseString(xml)
-                timelines[score.id] = tl
+            val xml = withContext(Dispatchers.IO) { source.scoreXml(score) }
+            when (val parsed = parser.parseString(xml)) {
+                is Outcome.Success -> {
+                    timelines[score.id] = parsed.value
+                    true
+                }
+
+                is Outcome.Failure -> {
+                    parseErrors[score.id] = parsed.error.toUserMessage(app)
+                    false
+                }
             }
-            true
-        } catch (e: Exception) {
-            parseErrors[score.id] = e.message ?: "下载/解析失败"
+        } catch (e: IOException) {
+            // 谱面还没下载到本地，source 抛的是网络层异常
+            Timber.e(e, "ensureTimeline: 下载失败 ${score.id}")
+            parseErrors[score.id] = app.getString(R.string.error_network)
             false
         } finally {
             scoreDownloading = null
@@ -476,7 +489,11 @@ class AppViewModel(
                 val result = UserScoreImporter.inspect(name, bytes)
                 if (!result.ok || result.score == null) {
                     withContext(Dispatchers.Main) {
-                        userImportState = UserImportState.Failed(result.reason ?: "导入失败")
+                        val reason = result.reason
+                        userImportState =
+                            UserImportState.Failed(
+                                reason?.toUserMessage(ctx) ?: ctx.getString(R.string.import_failed),
+                            )
                     }
                     return@launch
                 }
@@ -487,8 +504,9 @@ class AppViewModel(
                     reload()
                 }
             } catch (e: Exception) {
+                Timber.e(e, "导入失败")
                 withContext(Dispatchers.Main) {
-                    userImportState = UserImportState.Failed(e.message ?: "导入失败")
+                    userImportState = UserImportState.Failed(ctx.getString(R.string.import_failed))
                 }
             }
         }

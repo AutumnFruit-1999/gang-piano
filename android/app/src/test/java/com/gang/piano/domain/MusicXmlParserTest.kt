@@ -1,7 +1,7 @@
 package com.gang.piano.domain
 
+import com.gang.piano.domain.musicxml.MusicXmlParser
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -10,14 +10,14 @@ class MusicXmlParserTest {
 
     @Test
     fun `解析出 16 个小节`() {
-        val timeline = MusicXmlParser().parse(fixtureStream())
+        val timeline = MusicXmlParser().parse(fixtureStream()).getOrFail()
         assertEquals(16, timeline.measures.size)
         assertEquals(100.0, timeline.bpm, 0.01)
     }
 
     @Test
     fun `踏板标记生成时间区间`() {
-        val timeline = MusicXmlParser().parse(fixtureStream())
+        val timeline = MusicXmlParser().parse(fixtureStream()).getOrFail()
         assertTrue(timeline.hasPedal)
         assertTrue(timeline.pedalSegments.isNotEmpty())
         val first = timeline.pedalSegments.first()
@@ -28,7 +28,12 @@ class MusicXmlParserTest {
 
     @Test
     fun `第一个音是右手 E4，0 毫秒起，600 毫秒长`() {
-        val first = MusicXmlParser().parse(fixtureStream()).notes.first()
+        val first =
+            MusicXmlParser()
+                .parse(fixtureStream())
+                .getOrFail()
+                .notes
+                .first()
         assertEquals(64, first.midi)
         assertEquals(0L, first.startMs)
         assertEquals(600L, first.durationMs)
@@ -39,7 +44,12 @@ class MusicXmlParserTest {
 
     @Test
     fun `左手第一个音是 C3，全音符的一半，命中 staff 2`() {
-        val left = MusicXmlParser().parse(fixtureStream()).notes.first { it.hand == Hand.LEFT }
+        val left =
+            MusicXmlParser()
+                .parse(fixtureStream())
+                .getOrFail()
+                .notes
+                .first { it.hand == Hand.LEFT }
         assertEquals(48, left.midi)
         assertEquals(0L, left.startMs)
         assertEquals(1200L, left.durationMs)
@@ -47,7 +57,7 @@ class MusicXmlParserTest {
 
     @Test
     fun `backup 之后左手音仍然落在同一小节起点`() {
-        val notes = MusicXmlParser().parse(fixtureStream()).notes
+        val notes = MusicXmlParser().parse(fixtureStream()).getOrFail().notes
         // 第 4 小节从 3 * 2400 = 7200ms 开始
         val measure4 = notes.filter { it.measureIndex == 3 }
         val bass = measure4.first { it.hand == Hand.LEFT }
@@ -57,7 +67,7 @@ class MusicXmlParserTest {
 
     @Test
     fun `附点四分音符时长是 900 毫秒，后接八分音符`() {
-        val notes = MusicXmlParser().parse(fixtureStream()).notes
+        val notes = MusicXmlParser().parse(fixtureStream()).getOrFail().notes
         val measure4 = notes.filter { it.measureIndex == 3 && it.hand == Hand.RIGHT }
         assertEquals(3, measure4.size)
         assertEquals(7200L, measure4[0].startMs)
@@ -68,20 +78,20 @@ class MusicXmlParserTest {
 
     @Test
     fun `总时长等于 16 小节 4 拍 100bpm`() {
-        val timeline = MusicXmlParser().parse(fixtureStream())
+        val timeline = MusicXmlParser().parse(fixtureStream()).getOrFail()
         assertEquals(38400L, timeline.durationMs)
     }
 
     @Test
     fun `能识别出有指法和踏板`() {
-        val timeline = MusicXmlParser().parse(fixtureStream())
+        val timeline = MusicXmlParser().parse(fixtureStream()).getOrFail()
         assertTrue(timeline.hasFingering)
         assertTrue(timeline.hasPedal)
     }
 
     @Test
     fun `按时间查询小节序号`() {
-        val timeline = MusicXmlParser().parse(fixtureStream())
+        val timeline = MusicXmlParser().parse(fixtureStream()).getOrFail()
         assertEquals(0, timeline.measureIndexAt(0))
         assertEquals(0, timeline.measureIndexAt(2399))
         assertEquals(1, timeline.measureIndexAt(2400))
@@ -121,7 +131,7 @@ class MusicXmlParserTest {
             </score-partwise>
             """.trimIndent()
 
-        val timeline = MusicXmlParser().parseString(xml)
+        val timeline = MusicXmlParser().parseString(xml).getOrFail()
         assertEquals(3, timeline.notes.size)
 
         // 默认 120bpm，四分音符 500ms；休止一拍后第一个音从 500ms 起
@@ -135,12 +145,84 @@ class MusicXmlParserTest {
 
     @Test
     fun `坏谱面给出明确原因而不是崩溃`() {
-        try {
-            MusicXmlParser().parseString("<not-a-score/>")
-            throw AssertionError("应当抛异常")
-        } catch (e: MusicXmlException) {
-            assertNotNull(e.message)
-            assertTrue(e.message!!.isNotEmpty())
-        }
+        val error = MusicXmlParser().parseString("<not-a-score/>").failureOrFail()
+
+        assertEquals(
+            AppError.Parse(ParseReason.MusicXml.UnsupportedRoot("not-a-score")),
+            error,
+        )
+    }
+
+    @Test
+    fun `缺声部与缺小节分别报各自的原因`() {
+        val noPart =
+            MusicXmlParser()
+                .parseString("<score-partwise version=\"3.1\"><part-list/></score-partwise>")
+                .failureOrFail()
+        assertEquals(AppError.Parse(ParseReason.MusicXml.NoPart), noPart)
+
+        val noMeasure =
+            MusicXmlParser()
+                .parseString(
+                    """
+                    <score-partwise version="3.1">
+                      <part id="P1"></part>
+                    </score-partwise>
+                    """.trimIndent(),
+                ).failureOrFail()
+        assertEquals(AppError.Parse(ParseReason.MusicXml.NoMeasure), noMeasure)
+    }
+
+    @Test
+    fun `note 节点既无 rest 也无 pitch 时报错而不是跳过`() {
+        val xml =
+            """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <score-partwise version="3.1">
+              <part id="P1">
+                <measure number="1">
+                  <attributes><divisions>4</divisions></attributes>
+                  <note><duration>4</duration><voice>1</voice></note>
+                </measure>
+              </part>
+            </score-partwise>
+            """.trimIndent()
+
+        assertEquals(
+            AppError.Parse(ParseReason.MusicXml.InvalidNote(0)),
+            MusicXmlParser().parseString(xml).failureOrFail(),
+        )
+    }
+
+    @Test
+    fun `音高超出钢琴音域时报错而不是跳过`() {
+        val xml =
+            """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <score-partwise version="3.1">
+              <part id="P1">
+                <measure number="1">
+                  <attributes><divisions>4</divisions></attributes>
+                  <note>
+                    <pitch><step>C</step><octave>12</octave></pitch>
+                    <duration>4</duration><voice>1</voice>
+                  </note>
+                </measure>
+              </part>
+            </score-partwise>
+            """.trimIndent()
+
+        assertEquals(
+            AppError.Parse(ParseReason.MusicXml.PitchOutOfRange(midi = 156, measureIndex = 0)),
+            MusicXmlParser().parseString(xml).failureOrFail(),
+        )
+    }
+
+    @Test
+    fun `非法 XML 报 MalformedXml`() {
+        val error = MusicXmlParser().parseString("<score-partwise><unclosed>").failureOrFail()
+
+        assertTrue(error is AppError.Parse)
+        assertTrue((error as AppError.Parse).reason is ParseReason.MusicXml.MalformedXml)
     }
 }

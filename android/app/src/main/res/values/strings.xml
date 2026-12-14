@@ -17,6 +17,8 @@
     <string name="parse_no_part">谱面缺少声部，无法生成时间轴</string>
     <string name="parse_no_measure">谱面里没有小节，可能是空文件或已损坏</string>
     <string name="parse_no_note">谱面里没有可用音符，可能缺少音高信息</string>
+    <string name="parse_invalid_note">第 %1$d 小节里有无法识别的音符（既不是休止符也没有音高）</string>
+    <string name="parse_pitch_out_of_range">第 %1$d 小节里有超出钢琴音域的音（MIDI %2$d）</string>
     <string name="parse_empty_document">谱面内容为空</string>
     <string name="parse_malformed_xml">谱面损坏，XML 无法解析</string>
     <string name="parse_parser_init_failed">解析器初始化失败</string>
@@ -38,4 +40,10 @@
 
     <!-- ParseReason：通用 -->
     <string name="parse_out_of_range">%1$s 超出允许范围：%2$s（允许 %3$s）</string>
+
+    <!-- ParseReason：导入校验 -->
+    <string name="import_empty_file">文件是空的</string>
+    <string name="import_file_too_large">文件超过 %1$s，暂不支持</string>
+    <string name="import_unsupported_extension">不支持 %1$s 格式，请选择 .musicxml、.xml、.mid 或 .midi 文件</string>
+    <string name="import_failed">导入失败</string>
 </resources>

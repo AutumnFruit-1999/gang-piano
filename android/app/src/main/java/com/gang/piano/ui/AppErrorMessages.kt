@@ -32,7 +32,29 @@ fun ParseReason.toUserMessage(context: Context): String =
         is ParseReason.Midi -> midiMessage(context)
         is ParseReason.OutOfRange ->
             context.getString(R.string.parse_out_of_range, field, value, allowed)
+
+        is ParseReason.Import -> importMessage(context)
     }
+
+private fun ParseReason.Import.importMessage(context: Context): String =
+    when (this) {
+        ParseReason.Import.EmptyFile -> context.getString(R.string.import_empty_file)
+        is ParseReason.Import.FileTooLarge ->
+            context.getString(R.string.import_file_too_large, formatBytes(limitBytes))
+
+        is ParseReason.Import.UnsupportedExtension ->
+            context.getString(R.string.import_unsupported_extension, extension)
+    }
+
+private fun formatBytes(bytes: Long): String =
+    if (bytes >= BYTES_PER_MB) {
+        "${bytes / BYTES_PER_MB}MB"
+    } else {
+        "${bytes / BYTES_PER_KB}KB"
+    }
+
+private const val BYTES_PER_KB = 1024L
+private const val BYTES_PER_MB = 1024L * 1024L
 
 private fun ParseReason.MusicXml.musicXmlMessage(context: Context): String =
     when (this) {
@@ -42,6 +64,11 @@ private fun ParseReason.MusicXml.musicXmlMessage(context: Context): String =
         ParseReason.MusicXml.NoPart -> context.getString(R.string.parse_no_part)
         ParseReason.MusicXml.NoMeasure -> context.getString(R.string.parse_no_measure)
         ParseReason.MusicXml.NoNote -> context.getString(R.string.parse_no_note)
+        is ParseReason.MusicXml.InvalidNote ->
+            context.getString(R.string.parse_invalid_note, measureIndex + 1)
+
+        is ParseReason.MusicXml.PitchOutOfRange ->
+            context.getString(R.string.parse_pitch_out_of_range, measureIndex + 1, midi)
         ParseReason.MusicXml.EmptyDocument -> context.getString(R.string.parse_empty_document)
         is ParseReason.MusicXml.MalformedXml -> context.getString(R.string.parse_malformed_xml)
         is ParseReason.MusicXml.ParserInitFailed ->
