@@ -41,8 +41,11 @@ jobs:
       - name: ktlint 格式检查
         run: ./gradlew ktlintCheck --console=plain
 
-      - name: detekt 静态分析
-        run: ./gradlew detekt --console=plain
+      # 必须用 detektMain / detektTest：它们带类型解析，UnsafeCallOnNullableType、
+      # LongParameterList、InjectDispatcher 这类规则才会真正跑起来。
+      # 裸 detekt 任务不带 classpath，这些规则会静默失效——看起来绿，其实没查。
+      - name: detekt 静态分析（带类型解析）
+        run: ./gradlew detektMain detektTest --console=plain
 
       - name: 单元测试
         run: ./gradlew testDebugUnitTest --console=plain

@@ -343,7 +343,7 @@ class MusicXmlParser {
             )
     }
 
-    private class Collected(
+    private data class Collected(
         val rawNotes: List<RawNote>,
         val measureStarts: List<Double>,
         val measureEnds: List<Double>,
@@ -354,7 +354,7 @@ class MusicXmlParser {
         val hasPedal: Boolean,
     )
 
-    private class RawNote(
+    private data class RawNote(
         val startQuarter: Double,
         val durationQuarter: Double,
         val midi: Int,

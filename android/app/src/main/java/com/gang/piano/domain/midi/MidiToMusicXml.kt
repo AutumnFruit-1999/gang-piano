@@ -223,6 +223,15 @@ object MidiToMusicXml {
         val tieTo: Boolean,
     )
 
+    /** 写一个 note 节点需要的谱表位置与连音线状态。 */
+    private data class NoteContext(
+        val staff: Int,
+        val voice: Int,
+        val chord: Boolean,
+        val tieStart: Boolean,
+        val tieStop: Boolean,
+    )
+
     /** 时值拆分与音符类型——纯函数，和逐小节的遍历状态无关。 */
     private object NoteTypes {
         /**
@@ -420,11 +429,14 @@ object MidiToMusicXml {
                         xml = xml,
                         item = item,
                         dur = piece,
-                        staff = staff,
-                        voice = voice,
-                        chord = order > 0,
-                        tieStart = pieceIndex < pieces.size - 1 || item.tieTo,
-                        tieStop = pieceIndex > 0 || item.tieFrom,
+                        ctx =
+                            NoteContext(
+                                staff = staff,
+                                voice = voice,
+                                chord = order > 0,
+                                tieStart = pieceIndex < pieces.size - 1 || item.tieTo,
+                                tieStop = pieceIndex > 0 || item.tieFrom,
+                            ),
                     )
                 }
                 position += piece
@@ -436,31 +448,27 @@ object MidiToMusicXml {
             xml: StringBuilder,
             item: Placed,
             dur: Int,
-            staff: Int,
-            voice: Int,
-            chord: Boolean,
-            tieStart: Boolean,
-            tieStop: Boolean,
+            ctx: NoteContext,
         ) {
             val octave = item.midi / 12 - 1
             val pitchClass = item.midi % 12
             xml.appendLine("      <note>")
-            if (chord) xml.appendLine("        <chord/>")
+            if (ctx.chord) xml.appendLine("        <chord/>")
             xml.append("        <pitch><step>").append(STEPS[pitchClass]).append("</step>")
             if (ALTERS[pitchClass] != 0) {
                 xml.append("<alter>").append(ALTERS[pitchClass]).append("</alter>")
             }
             xml.append("<octave>").append(octave).appendLine("</octave></pitch>")
             xml.append("        <duration>").append(dur).appendLine("</duration>")
-            if (tieStop) xml.appendLine("""        <tie type="stop"/>""")
-            if (tieStart) xml.appendLine("""        <tie type="start"/>""")
-            xml.append("        <voice>").append(voice).appendLine("</voice>")
+            if (ctx.tieStop) xml.appendLine("""        <tie type="stop"/>""")
+            if (ctx.tieStart) xml.appendLine("""        <tie type="start"/>""")
+            xml.append("        <voice>").append(ctx.voice).appendLine("</voice>")
             NoteTypes.appendType(xml, dur)
-            xml.append("        <staff>").append(staff).appendLine("</staff>")
-            if (tieStart || tieStop) {
+            xml.append("        <staff>").append(ctx.staff).appendLine("</staff>")
+            if (ctx.tieStart || ctx.tieStop) {
                 xml.append("        <notations>")
-                if (tieStop) xml.append("""<tied type="stop"/>""")
-                if (tieStart) xml.append("""<tied type="start"/>""")
+                if (ctx.tieStop) xml.append("""<tied type="stop"/>""")
+                if (ctx.tieStart) xml.append("""<tied type="start"/>""")
                 xml.appendLine("</notations>")
             }
             xml.appendLine("      </note>")

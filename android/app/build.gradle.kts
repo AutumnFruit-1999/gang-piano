@@ -10,10 +10,15 @@ plugins {
 detekt {
     buildUponDefaultConfig = true
     config.setFrom(files("$rootDir/config/detekt/detekt.yml"))
-    // 存量 321 条违规由 baseline 冻结，后续批次逐个清掉；新增违规会直接让 CI 失败
+    // 存量违规由 baseline 冻结，后续批次逐个清掉；新增违规会直接让 CI 失败
     baseline = file("$rootDir/config/detekt/baseline.xml")
     source.setFrom(files("src/main/java", "src/test/java"))
 }
+
+// 质量网跑 detektMain / detektTest（带类型解析），不要跑裸 detekt：
+// 后者没有 classpath，UnsafeCallOnNullableType、LongParameterList、
+// InjectDispatcher、VarCouldBeVal 等需要类型解析的规则会静默跳过，
+// 报告全绿但其实什么都没查。
 
 android {
     namespace = "com.gang.piano"
