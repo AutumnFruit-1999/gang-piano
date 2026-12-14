@@ -10,6 +10,7 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.gang.piano.data.AudioCache
+import com.gang.piano.ui.playback.SoundFontInfo
 import com.gang.piano.ui.playback.SoundFontSynth
 import com.gang.piano.data.CompositeLibrarySource
 import com.gang.piano.data.EmptyLibrarySource
@@ -65,6 +66,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** SF2 加载状态。 */
     var sf2Status by mutableStateOf("未加载")
+        private set
+
+    /** 服务器上可用的音色列表。 */
+    var availableSoundFonts by mutableStateOf<List<SoundFontInfo>>(emptyList())
+        private set
+
+    /** 是否正在下载音色。 */
+    var sf2Downloading by mutableStateOf(false)
         private set
 
     /** 设置页的单值偏好，Compose 直接读这份快照。 */
@@ -143,9 +152,40 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             val url = settings.updateUrl.trim().ifEmpty { null }
             sf2Status = "加载中..."
-            val ok = soundFontSynth.loadSoundFont(url)
+            val sf2File = settings.sf2Filename.ifEmpty { "piano.sf2" }
+            val ok = soundFontSynth.loadSoundFont(url, sf2File)
             sf2Status = if (ok) "已加载" else "未加载（使用合成音色）"
-            android.util.Log.i("AppViewModel", "SF2 preload: ok=$ok status=$sf2Status")
+            android.util.Log.i("AppViewModel", "SF2 preload: ok=$ok status=$sf2Status file=$sf2File")
+            // 同时获取可用音色列表
+            if (url != null) {
+                availableSoundFonts = soundFontSynth.fetchAvailableSoundFonts(url)
+            }
+        }
+    }
+
+    /** 切换到指定音色。 */
+    fun switchSoundFont(filename: String) {
+        if (sf2Downloading) return
+        sf2Downloading = true
+        viewModelScope.launch {
+            val url = settings.updateUrl.trim()
+            val ok = soundFontSynth.loadSoundFont(url.ifEmpty { null }, filename)
+            sf2Downloading = false
+            sf2Status = if (ok) "已加载" else "切换失败"
+            if (ok) {
+                val next = settings.copy(sf2Filename = filename)
+                settings = next
+                withContext(Dispatchers.IO) { settingsStore.save(next) }
+            }
+        }
+    }
+
+    /** 刷新可用音色列表。 */
+    fun refreshSoundFontList() {
+        val url = settings.updateUrl.trim()
+        if (url.isEmpty()) return
+        viewModelScope.launch {
+            availableSoundFonts = soundFontSynth.fetchAvailableSoundFonts(url)
         }
     }
 

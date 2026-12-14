@@ -64,25 +64,33 @@ class SoundFontSynth(private val context: Context) : SynthEngine {
     @Volatile var loadStatus: String = "未加载"
         private set
 
+    /** 当前使用的音色文件名。 */
+    @Volatile var currentSf2: String = SF2_FILENAME
+        private set
+
     /**
-     * 从 assets 或缓存加载 SF2 文件。
-     * 如果本地没有，尝试从服务器下载。
+     * 加载 SF2 文件。优先从缓存加载，没有则从服务器下载。
      *
-     * @param serverUrl 可选的服务器地址（如 "http://192.168.1.100:9999"）
+     * @param serverUrl 服务器地址（如 "http://192.168.1.100:9999"）
+     * @param filename  SF2 文件名（默认 "piano.sf2"）
      */
-    suspend fun loadSoundFont(serverUrl: String? = null): Boolean = withContext(Dispatchers.IO) {
+    suspend fun loadSoundFont(
+        serverUrl: String? = null,
+        filename: String = SF2_FILENAME
+    ): Boolean = withContext(Dispatchers.IO) {
         loadStatus = "正在加载音色..."
-        Log.i(TAG, "loadSoundFont: serverUrl=$serverUrl")
+        Log.i(TAG, "loadSoundFont: serverUrl=$serverUrl filename=$filename")
 
         val cacheDir = File(context.cacheDir, SF2_CACHE_DIR)
         cacheDir.mkdirs()
-        val cacheFile = File(cacheDir, SF2_FILENAME)
+        val cacheFile = File(cacheDir, filename)
 
         // 1. 先尝试本地缓存
         if (cacheFile.exists() && cacheFile.length() > 0) {
             Log.i(TAG, "Loading SF2 from cache: ${cacheFile.absolutePath} (${cacheFile.length()} bytes)")
             if (nativeLoadFile(cacheFile.absolutePath, sampleRate)) {
                 sf2Loaded = true
+                currentSf2 = filename
                 loadStatus = "音色已加载（缓存）"
                 return@withContext true
             }
@@ -90,72 +98,119 @@ class SoundFontSynth(private val context: Context) : SynthEngine {
             cacheFile.delete()
         }
 
-        // 2. 尝试 assets
-        try {
-            val assetData = context.assets.open(SF2_ASSET_PATH).use { it.readBytes() }
-            Log.i(TAG, "Loading SF2 from assets: ${assetData.size} bytes")
-            if (nativeLoadFile(assetData.inputStream().let { stream ->
-                    cacheFile.outputStream().use { out -> stream.copyTo(out) }
-                    cacheFile.absolutePath
-                }, sampleRate)) {
-                sf2Loaded = true
-                loadStatus = "音色已加载（内置）"
-                return@withContext true
+        // 2. 尝试 assets（仅默认文件名）
+        if (filename == SF2_FILENAME) {
+            try {
+                context.assets.open(SF2_ASSET_PATH).use { input ->
+                    cacheFile.outputStream().use { out -> input.copyTo(out) }
+                }
+                Log.i(TAG, "Copied SF2 from assets: ${cacheFile.length()} bytes")
+                if (nativeLoadFile(cacheFile.absolutePath, sampleRate)) {
+                    sf2Loaded = true
+                    currentSf2 = filename
+                    loadStatus = "音色已加载（内置）"
+                    return@withContext true
+                }
+            } catch (_: Exception) {
+                Log.i(TAG, "No SF2 in assets, will try server download")
             }
-        } catch (_: Exception) {
-            Log.i(TAG, "No SF2 in assets, will try server download")
         }
 
         // 3. 从服务器下载
         if (!serverUrl.isNullOrBlank()) {
-            val downloadUrl = "${serverUrl.trimEnd('/')}/app/soundfont/piano.sf2"
-            Log.i(TAG, "Downloading SF2: $downloadUrl")
-            loadStatus = "正在下载钢琴音色..."
-            try {
-                val conn = URL(downloadUrl).openConnection() as HttpURLConnection
-                conn.connectTimeout = 10_000
-                conn.readTimeout = 60_000
-                conn.requestMethod = "GET"
-
-                if (conn.responseCode == 200) {
-                    val tmpFile = File(cacheDir, "$SF2_FILENAME.tmp")
-                    conn.inputStream.use { input ->
-                        tmpFile.outputStream().use { output ->
-                            val buf = ByteArray(8192)
-                            var totalRead = 0L
-                            while (true) {
-                                val n = input.read(buf)
-                                if (n < 0) break
-                                output.write(buf, 0, n)
-                                totalRead += n
-                                if (totalRead % (512 * 1024) == 0L) {
-                                    loadStatus = "下载中... ${totalRead / 1024}KB"
-                                }
-                            }
-                            Log.i(TAG, "Downloaded SF2: $totalRead bytes")
-                        }
-                    }
-                    conn.disconnect()
-
-                    tmpFile.renameTo(cacheFile)
-                    if (nativeLoadFile(cacheFile.absolutePath, sampleRate)) {
-                        sf2Loaded = true
-                        loadStatus = "音色已加载（已下载）"
-                        return@withContext true
-                    }
-                    cacheFile.delete()
-                } else {
-                    Log.w(TAG, "SF2 download failed: HTTP ${conn.responseCode}")
-                    conn.disconnect()
-                }
-            } catch (e: Exception) {
-                Log.w(TAG, "SF2 download error: ${e.message}")
+            if (downloadSf2(serverUrl, filename, cacheFile)) {
+                return@withContext true
             }
         }
 
         loadStatus = "音色加载失败（使用合成音色）"
         sf2Loaded = false
         false
+    }
+
+    private fun downloadSf2(serverUrl: String, filename: String, cacheFile: File): Boolean {
+        val downloadUrl = "${serverUrl.trimEnd('/')}/app/soundfont/$filename"
+        Log.i(TAG, "Downloading SF2: $downloadUrl")
+        loadStatus = "正在下载钢琴音色..."
+        return try {
+            val conn = URL(downloadUrl).openConnection() as HttpURLConnection
+            conn.connectTimeout = 10_000
+            conn.readTimeout = 60_000
+            conn.requestMethod = "GET"
+
+            if (conn.responseCode == 200) {
+                val tmpFile = File(cacheFile.parentFile, "${cacheFile.name}.tmp")
+                conn.inputStream.use { input ->
+                    tmpFile.outputStream().use { output ->
+                        val buf = ByteArray(8192)
+                        var totalRead = 0L
+                        while (true) {
+                            val n = input.read(buf)
+                            if (n < 0) break
+                            output.write(buf, 0, n)
+                            totalRead += n
+                            if (totalRead % (512 * 1024) == 0L) {
+                                loadStatus = "下载中... ${totalRead / 1024}KB"
+                            }
+                        }
+                        Log.i(TAG, "Downloaded SF2: $totalRead bytes")
+                    }
+                }
+                conn.disconnect()
+                tmpFile.renameTo(cacheFile)
+                if (nativeLoadFile(cacheFile.absolutePath, sampleRate)) {
+                    sf2Loaded = true
+                    currentSf2 = cacheFile.name
+                    loadStatus = "音色已加载（已下载）"
+                    true
+                } else {
+                    cacheFile.delete()
+                    false
+                }
+            } else {
+                Log.w(TAG, "SF2 download failed: HTTP ${conn.responseCode}")
+                conn.disconnect()
+                false
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "SF2 download error: ${e.message}")
+            false
+        }
+    }
+
+    /**
+     * 获取服务器上可用的音色列表。
+     */
+    suspend fun fetchAvailableSoundFonts(serverUrl: String): List<SoundFontInfo> =
+        withContext(Dispatchers.IO) {
+            try {
+                val url = "${serverUrl.trimEnd('/')}/app/soundfonts"
+                val conn = URL(url).openConnection() as HttpURLConnection
+                conn.connectTimeout = 5_000
+                conn.readTimeout = 10_000
+                val body = conn.inputStream.use { it.bufferedReader().readText() }
+                conn.disconnect()
+                val json = org.json.JSONObject(body)
+                val arr = json.getJSONArray("soundfonts")
+                (0 until arr.length()).map { i ->
+                    val obj = arr.getJSONObject(i)
+                    SoundFontInfo(
+                        filename = obj.getString("filename"),
+                        label = obj.optString("label", obj.getString("filename")),
+                        description = obj.optString("description", ""),
+                        size = obj.getLong("size"),
+                    )
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "fetchAvailableSoundFonts failed: ${e.message}")
+                emptyList()
+            }
+        }
+
+    /** 检查某个音色文件是否已缓存。 */
+    fun isCached(filename: String): Boolean {
+        val cacheFile = File(File(context.cacheDir, SF2_CACHE_DIR), filename)
+        return cacheFile.exists() && cacheFile.length() > 0
     }
 
     override fun start() {
@@ -340,3 +395,10 @@ class SoundFontSynth(private val context: Context) : SynthEngine {
         audioManager = null
     }
 }
+
+data class SoundFontInfo(
+    val filename: String,
+    val label: String,
+    val description: String,
+    val size: Long,
+)

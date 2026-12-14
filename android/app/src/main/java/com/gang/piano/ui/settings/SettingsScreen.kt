@@ -249,14 +249,67 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit) {
                     style = MaterialTheme.typography.bodyMedium,
                     color = statusColor
                 )
-                Text(
-                    if (sf2.sf2Loaded)
-                        "✅ 使用 SoundFont 真实钢琴采样，音质更好"
-                    else
-                        "⚠️ 未加载 SF2 音色，合成模式使用加法合成（电子音）。配置服务器后自动下载。",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                if (sf2.sf2Loaded) {
+                    Text(
+                        "✅ 当前音色：${sf2.currentSf2}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                } else {
+                    Text(
+                        "⚠️ 未加载音色，合成模式使用加法合成（电子音）。配置服务器后自动下载。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+
+                // 可用音色列表
+                val fonts = vm.availableSoundFonts
+                if (fonts.isNotEmpty()) {
+                    Spacer(Modifier.height(Space.sm))
+                    Text("可用音色：", style = MaterialTheme.typography.bodyMedium)
+                    for (font in fonts) {
+                        val isCurrent = sf2.currentSf2 == font.filename
+                        val cached = sf2.isCached(font.filename)
+                        val sizeMb = "%.1f".format(font.size / (1024.0 * 1024.0))
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    font.label + if (isCurrent) " ✓" else "",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = if (isCurrent) MaterialTheme.colorScheme.primary
+                                            else MaterialTheme.colorScheme.onSurface,
+                                    fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Normal
+                                )
+                                Text(
+                                    "${sizeMb}MB" + if (font.description.isNotEmpty()) " · ${font.description}" else "",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            if (!isCurrent) {
+                                OutlinedButton(
+                                    onClick = { vm.switchSoundFont(font.filename) },
+                                    enabled = !vm.sf2Downloading
+                                ) {
+                                    Text(if (cached) "切换" else "下载")
+                                }
+                            }
+                        }
+                    }
+                    if (vm.sf2Downloading) {
+                        Spacer(Modifier.height(Space.xs))
+                        LinearProgressIndicator(Modifier.fillMaxWidth().height(2.dp))
+                    }
+                } else if (vm.isOnlineMode) {
+                    OutlinedButton(onClick = { vm.refreshSoundFontList() }) {
+                        Text("刷新音色列表")
+                    }
+                }
             }
 
             Section("关于") {

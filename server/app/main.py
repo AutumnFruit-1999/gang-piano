@@ -1625,6 +1625,27 @@ def library_package(filename: str, request: Request):
 # ------------------------------------------------------------------ SoundFont 音色文件
 # App 启动时下载 SF2 钢琴音色，放在 data/soundfont/ 目录下。
 
+@app.get("/app/soundfonts")
+def app_soundfont_list():
+    """返回服务器上所有可用的 SF2 音色列表。"""
+    items = []
+    for f in sorted(SOUNDFONT_DIR.iterdir()):
+        if f.is_file() and f.suffix.lower() == ".sf2":
+            # 尝试读取同名 .json 描述文件
+            desc_file = f.with_suffix(".json")
+            desc = {}
+            if desc_file.is_file():
+                desc = _decode(desc_file.read_text("utf-8"), {}) or {}
+            items.append({
+                "filename": f.name,
+                "size": f.stat().st_size,
+                "label": desc.get("label", f.stem),
+                "description": desc.get("description", ""),
+                "downloadUrl": f"/app/soundfont/{f.name}",
+            })
+    return {"soundfonts": items}
+
+
 @app.get("/app/soundfont/{filename}")
 def app_soundfont(filename: str, request: Request):
     """提供 SF2 钢琴音色文件下载，支持 Range 请求。"""
