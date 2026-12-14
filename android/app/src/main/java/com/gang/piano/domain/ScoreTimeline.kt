@@ -50,6 +50,11 @@ data class MeasureInfo(
 /**
  * 整首曲子的时间轴。这是 App 里唯一的"真相源"，
  * 谱面高亮、下落音符、键盘高亮都从它算。
+ *
+ * 构造时一次性建好查询索引，之后只读不写：跟练页 60fps 下每帧都要问
+ * 「此刻哪些音在响」「现在是第几小节」，不能每次都扫一遍全表。
+ *
+ * 不变量在 `init` 里强制：三个列表都必须按 `startMs` 升序，索引和二分查找都依赖这点。
  */
 data class ScoreTimeline(
     val notes: List<NoteEvent>,
@@ -60,12 +65,42 @@ data class ScoreTimeline(
     val hasPedal: Boolean,
     val pedalSegments: List<PedalSegment> = emptyList(),
 ) {
-    val lowestMidi: Int = notes.minOfOrNull { it.midi } ?: 21
-    val highestMidi: Int = notes.maxOfOrNull { it.midi } ?: 108
+    init {
+        // 没有音符的"时间轴"没有意义：解析器应当以 ParseReason.NoNote 拒绝，
+        // 而不是让下游拿到一个空壳再各自判断。
+        require(notes.isNotEmpty()) {
+            "ScoreTimeline 不接受空音符列表；没有可用音符的谱面应由解析器拒绝"
+        }
+        require(measures.isNotEmpty()) {
+            "ScoreTimeline 不接受空小节列表；有音符就必然有小节"
+        }
+        require(notes.zipWithNext().all { (a, b) -> a.startMs <= b.startMs }) {
+            "notes 必须按 startMs 升序，notesSoundingAt 的二分查找依赖这一点"
+        }
+        require(measures.zipWithNext().all { (a, b) -> a.startMs <= b.startMs }) {
+            "measures 必须按 startMs 升序，measureIndexAt 的二分查找依赖这一点"
+        }
+        require(pedalSegments.zipWithNext().all { (a, b) -> a.startMs <= b.startMs }) {
+            "pedalSegments 必须按 startMs 升序"
+        }
+    }
+
+    val lowestMidi: Int = notes.minOf { it.midi }
+
+    val highestMidi: Int = notes.maxOf { it.midi }
+
+    private val notesByMeasure: Map<Int, List<NoteEvent>> = notes.groupBy { it.measureIndex }
+
+    /**
+     * 最长的一个音持续多久。
+     *
+     * [notesSoundingAt] 往回扫时，只要起音早于 `ms - longestNoteMs` 就一定已经结束，
+     * 可以立刻停，不必一路扫到列表头。
+     */
+    private val longestNoteMs: Long = notes.maxOf { it.durationMs }
 
     /** 给定时间落在第几小节（0 基）。超出末尾返回最后一小节。 */
     fun measureIndexAt(ms: Long): Int {
-        if (measures.isEmpty()) return 0
         var lo = 0
         var hi = measures.size - 1
         while (lo < hi) {
@@ -75,28 +110,43 @@ data class ScoreTimeline(
         return lo
     }
 
-    fun notesInMeasure(index: Int): List<NoteEvent> = notes.filter { it.measureIndex == index }
+    fun notesInMeasure(index: Int): List<NoteEvent> = notesByMeasure[index].orEmpty()
 
-    /** 左右手在同一时间点的音，跟练页用来做淡出。 */
-    fun notesSoundingAt(ms: Long): List<NoteEvent> = notes.filter { it.isSoundingAt(ms) }
+    /**
+     * 给定时刻正在发声的音，保持谱面顺序。
+     *
+     * 二分定位到最后一个 `startMs <= ms` 的音，再往回扫到不可能还在响的位置为止。
+     * 长曲子上这是每帧调用，线性 filter 会随音符数线性变慢。
+     */
+    fun notesSoundingAt(ms: Long): List<NoteEvent> {
+        // 第一个 startMs > ms 的下标
+        var lo = 0
+        var hi = notes.size
+        while (lo < hi) {
+            val mid = (lo + hi) ushr 1
+            if (notes[mid].startMs <= ms) lo = mid + 1 else hi = mid
+        }
 
-    /** 给定时刻踏板是否踩下。没有踏板标记时始终为 false。 */
+        val out = mutableListOf<NoteEvent>()
+        val earliestPossible = ms - longestNoteMs
+        var i = lo - 1
+        while (i >= 0 && notes[i].startMs > earliestPossible) {
+            if (notes[i].endMs > ms) out.add(notes[i])
+            i--
+        }
+        return out.asReversed()
+    }
+
+    /**
+     * 给定时刻踏板是否踩下。没有踏板标记时始终为 false。
+     *
+     * 踏板区间一首曲子通常只有几十段，且调用方是跟着 UI 刷新走而非逐帧渲染，
+     * 这里保持线性扫描，不值得为它单独建索引。
+     */
     fun isPedalDown(ms: Long): Boolean = pedalSegments.any { it.covers(ms) }
 
     /** 当前时刻所在的踏板区间，动画提示用。 */
     fun pedalSegmentAt(ms: Long): PedalSegment? = pedalSegments.firstOrNull { it.covers(ms) }
-
-    companion object {
-        val EMPTY =
-            ScoreTimeline(
-                notes = emptyList(),
-                measures = emptyList(),
-                bpm = 120.0,
-                durationMs = 0,
-                hasFingering = false,
-                hasPedal = false,
-            )
-    }
 }
 
 /** 解析失败时抛出，message 直接给用户看，必须说清是哪一类问题。 */

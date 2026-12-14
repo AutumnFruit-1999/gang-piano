@@ -1,0 +1,242 @@
+package com.gang.piano.domain
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class ScoreTimelineTest {
+    private fun note(
+        startMs: Long,
+        durationMs: Long,
+        midi: Int = 60,
+        measure: Int = 0,
+    ) = NoteEvent(
+        startMs = startMs,
+        durationMs = durationMs,
+        midi = midi,
+        hand = Hand.RIGHT,
+        fingering = null,
+        measureIndex = measure,
+        voice = 1,
+    )
+
+    private fun measure(
+        index: Int,
+        startMs: Long,
+        durationMs: Long = 1000L,
+    ) = MeasureInfo(index = index, startMs = startMs, durationMs = durationMs, beats = 4)
+
+    private fun timeline(
+        notes: List<NoteEvent>,
+        measures: List<MeasureInfo> = listOf(measure(0, 0)),
+        pedal: List<PedalSegment> = emptyList(),
+    ) = ScoreTimeline(
+        notes = notes,
+        measures = measures,
+        bpm = 120.0,
+        durationMs = notes.maxOfOrNull { it.endMs } ?: 0L,
+        hasFingering = false,
+        hasPedal = pedal.isNotEmpty(),
+        pedalSegments = pedal,
+    )
+
+    // ---------- notesSoundingAt ----------
+
+    /**
+     * 二分 + 提前终止的实现必须和「老老实实扫一遍」结果完全一致。
+     * 逐毫秒扫 0..3000，任何边界错位都会在这里暴露。
+     */
+    @Test
+    fun notesSoundingAtMatchesBruteForceFilter() {
+        val notes =
+            listOf(
+                note(startMs = 0, durationMs = 500, midi = 60),
+                note(startMs = 100, durationMs = 2000, midi = 64),
+                note(startMs = 1000, durationMs = 100, midi = 67),
+                note(startMs = 1500, durationMs = 1500, midi = 72),
+                note(startMs = 2000, durationMs = 50, midi = 76),
+            )
+        val subject = timeline(notes)
+
+        for (ms in 0L..3000L) {
+            val expected = notes.filter { it.isSoundingAt(ms) }
+            assertEquals("ms=$ms 时结果不一致", expected, subject.notesSoundingAt(ms))
+        }
+    }
+
+    /** 提前终止依赖 longestNoteMs：长音还在响时，早得多的短音也必须被找到。 */
+    @Test
+    fun notesSoundingAtFindsShortNoteUnderLongNote() {
+        val notes =
+            listOf(
+                note(startMs = 0, durationMs = 50, midi = 48),
+                note(startMs = 100, durationMs = 5000, midi = 60),
+                note(startMs = 200, durationMs = 20, midi = 72),
+            )
+        val subject = timeline(notes)
+
+        assertEquals(listOf(60, 72), subject.notesSoundingAt(210).map { it.midi })
+    }
+
+    @Test
+    fun notesSoundingAtIsEmptyBeforeFirstNote() {
+        val subject = timeline(listOf(note(startMs = 500, durationMs = 100)))
+        assertEquals(emptyList<NoteEvent>(), subject.notesSoundingAt(0))
+        assertEquals(emptyList<NoteEvent>(), subject.notesSoundingAt(499))
+    }
+
+    @Test
+    fun notesSoundingAtIsEmptyAfterLastNote() {
+        val subject = timeline(listOf(note(startMs = 500, durationMs = 100)))
+        assertEquals(emptyList<NoteEvent>(), subject.notesSoundingAt(600))
+        assertEquals(emptyList<NoteEvent>(), subject.notesSoundingAt(10_000))
+    }
+
+    /** 结束时刻不算在响：区间是左闭右开。 */
+    @Test
+    fun notesSoundingAtExcludesEndBoundary() {
+        val subject = timeline(listOf(note(startMs = 100, durationMs = 200)))
+        assertEquals(1, subject.notesSoundingAt(100).size)
+        assertEquals(1, subject.notesSoundingAt(299).size)
+        assertEquals(0, subject.notesSoundingAt(300).size)
+    }
+
+    // ---------- notesInMeasure ----------
+
+    @Test
+    fun notesInMeasureGroupsByMeasureIndex() {
+        val notes =
+            listOf(
+                note(startMs = 0, durationMs = 100, measure = 0),
+                note(startMs = 500, durationMs = 100, measure = 0),
+                note(startMs = 1000, durationMs = 100, measure = 1),
+            )
+        val subject =
+            timeline(
+                notes = notes,
+                measures = listOf(measure(0, 0), measure(1, 1000)),
+            )
+
+        assertEquals(2, subject.notesInMeasure(0).size)
+        assertEquals(1, subject.notesInMeasure(1).size)
+        assertEquals(emptyList<NoteEvent>(), subject.notesInMeasure(99))
+    }
+
+    // ---------- measureIndexAt ----------
+
+    @Test
+    fun measureIndexAtFindsContainingMeasure() {
+        val subject =
+            timeline(
+                notes = listOf(note(startMs = 0, durationMs = 10)),
+                measures = listOf(measure(0, 0, 1000), measure(1, 1000, 1000), measure(2, 2000, 1000)),
+            )
+
+        assertEquals(0, subject.measureIndexAt(0))
+        assertEquals(0, subject.measureIndexAt(999))
+        assertEquals(1, subject.measureIndexAt(1000))
+        assertEquals(2, subject.measureIndexAt(2000))
+    }
+
+    /** 超出末尾时停在最后一小节，而不是越界或返回 -1。 */
+    @Test
+    fun measureIndexAtClampsToLastMeasure() {
+        val subject =
+            timeline(
+                notes = listOf(note(startMs = 0, durationMs = 10)),
+                measures = listOf(measure(0, 0, 1000), measure(1, 1000, 1000)),
+            )
+
+        assertEquals(1, subject.measureIndexAt(999_999))
+    }
+
+    // ---------- 踏板 ----------
+
+    @Test
+    fun pedalLookupRespectsHalfOpenInterval() {
+        val subject =
+            timeline(
+                notes = listOf(note(startMs = 0, durationMs = 10)),
+                pedal = listOf(PedalSegment(100, 500), PedalSegment(800, 900)),
+            )
+
+        assertTrue(subject.isPedalDown(100))
+        assertTrue(subject.isPedalDown(499))
+        assertTrue(!subject.isPedalDown(500))
+        assertTrue(!subject.isPedalDown(600))
+
+        assertEquals(PedalSegment(100, 500), subject.pedalSegmentAt(200))
+        assertEquals(null, subject.pedalSegmentAt(600))
+    }
+
+    // ---------- 不变量 ----------
+
+    @Test
+    fun rejectsEmptyNotes() {
+        val error =
+            assertThrows(IllegalArgumentException::class.java) {
+                timeline(emptyList())
+            }
+        assertTrue(error.message!!.contains("空音符"))
+    }
+
+    @Test
+    fun rejectsEmptyMeasures() {
+        val error =
+            assertThrows(IllegalArgumentException::class.java) {
+                timeline(listOf(note(startMs = 0, durationMs = 10)), measures = emptyList())
+            }
+        assertTrue(error.message!!.contains("空小节"))
+    }
+
+    @Test
+    fun rejectsUnsortedNotes() {
+        val error =
+            assertThrows(IllegalArgumentException::class.java) {
+                timeline(listOf(note(startMs = 500, durationMs = 10), note(startMs = 100, durationMs = 10)))
+            }
+        assertTrue(error.message!!.contains("startMs 升序"))
+    }
+
+    @Test
+    fun rejectsUnsortedMeasures() {
+        val error =
+            assertThrows(IllegalArgumentException::class.java) {
+                timeline(
+                    notes = listOf(note(startMs = 0, durationMs = 10)),
+                    measures = listOf(measure(1, 1000), measure(0, 0)),
+                )
+            }
+        assertTrue(error.message!!.contains("startMs 升序"))
+    }
+
+    @Test
+    fun rejectsUnsortedPedalSegments() {
+        val error =
+            assertThrows(IllegalArgumentException::class.java) {
+                timeline(
+                    notes = listOf(note(startMs = 0, durationMs = 10)),
+                    pedal = listOf(PedalSegment(800, 900), PedalSegment(100, 500)),
+                )
+            }
+        assertTrue(error.message!!.contains("startMs 升序"))
+    }
+
+    // ---------- 音域 ----------
+
+    @Test
+    fun exposesPitchRange() {
+        val subject =
+            timeline(
+                listOf(
+                    note(startMs = 0, durationMs = 10, midi = 45),
+                    note(startMs = 100, durationMs = 10, midi = 88),
+                    note(startMs = 200, durationMs = 10, midi = 60),
+                ),
+            )
+
+        assertEquals(45, subject.lowestMidi)
+        assertEquals(88, subject.highestMidi)
+    }
+}
