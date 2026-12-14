@@ -21,3 +21,7 @@ server/data/
 # Web 后台前端
 web/node_modules/
 web/dist/
+
+# 内部文档（不提交到远程仓库）
+docs/
+需求文档.md
