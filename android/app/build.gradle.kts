@@ -4,6 +4,7 @@ plugins {
     alias(libs.plugins.ksp)
     alias(libs.plugins.detekt)
     alias(libs.plugins.ktlint)
+    alias(libs.plugins.paparazzi)
 }
 
 detekt {
@@ -58,6 +59,8 @@ android {
 
     testOptions {
         unitTests.isReturnDefaultValues = true
+        // Paparazzi 靠 layoutlib 渲染，需要真实 Android 资源而非空壳
+        unitTests.isIncludeAndroidResources = true
     }
 }
 
