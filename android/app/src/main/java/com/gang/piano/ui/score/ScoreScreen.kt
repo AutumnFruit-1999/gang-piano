@@ -51,11 +51,12 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.gang.piano.data.ScoreMeta
+import com.gang.piano.domain.AudioSource
+import com.gang.piano.domain.HandMode
 import com.gang.piano.ui.AppViewModel
 import com.gang.piano.ui.formatMs
-import com.gang.piano.ui.playback.AudioSource
-import com.gang.piano.ui.playback.HandMode
 import com.gang.piano.ui.playback.PlaybackEngine
+import com.gang.piano.ui.playback.label
 import com.gang.piano.ui.theme.Space
 
 @Composable
@@ -119,7 +120,7 @@ fun ScoreScreen(
     var pedalVisible by remember {
         mutableStateOf(if (saved.hasRecord) saved.pedal else vm.settings.pedalDefault)
     }
-    var handMode by remember { mutableStateOf(HandMode.valueOf(saved.handKey.uppercase())) }
+    var handMode by remember { mutableStateOf(saved.handMode) }
     var doublePage by remember { mutableStateOf(false) }
     var rendering by remember { mutableStateOf(true) }
     var renderError by remember { mutableStateOf<String?>(null) }

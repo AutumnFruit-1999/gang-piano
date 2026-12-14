@@ -14,6 +14,7 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
+import com.gang.piano.domain.AudioSource
 import com.gang.piano.domain.ScoreTimeline
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -22,32 +23,6 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import timber.log.Timber
 import kotlin.math.abs
-
-enum class AudioSource(
-    val key: String,
-    val label: String,
-) {
-    DEMO("demo", "示范"),
-    ACCOMPANIMENT("accompaniment", "伴奏"),
-    SYNTH("synth", "合成"),
-    OFF("off", "节拍器"),
-}
-
-enum class HandMode(
-    val label: String,
-) {
-    BOTH("双手"),
-    LEFT("左手"),
-    RIGHT("右手"),
-}
-
-enum class KeyboardRange(
-    val label: String,
-) {
-    FULL("全 88 键"),
-    AUTO("曲目音域"),
-    CUSTOM("自定义"),
-}
 
 /**
  * 播放引擎。

@@ -63,16 +63,17 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import com.gang.piano.data.PracticeState
 import com.gang.piano.data.ScoreMeta
+import com.gang.piano.domain.AudioSource
 import com.gang.piano.domain.Hand
+import com.gang.piano.domain.HandMode
+import com.gang.piano.domain.KeyboardRange
 import com.gang.piano.domain.PianoLayout
+import com.gang.piano.domain.PracticeState
 import com.gang.piano.ui.AppViewModel
 import com.gang.piano.ui.formatMs
-import com.gang.piano.ui.playback.AudioSource
-import com.gang.piano.ui.playback.HandMode
-import com.gang.piano.ui.playback.KeyboardRange
 import com.gang.piano.ui.playback.PlaybackEngine
+import com.gang.piano.ui.playback.label
 import com.gang.piano.ui.theme.PracticeMetrics
 import com.gang.piano.ui.theme.Space
 import com.gang.piano.ui.theme.handColorsOf
@@ -112,14 +113,8 @@ fun PracticeScreen(
             )
         }
 
-    var handMode by remember { mutableStateOf(HandMode.valueOf(saved.handKey.uppercase())) }
-    var rangeMode by remember {
-        mutableStateOf(
-            runCatching { KeyboardRange.valueOf(saved.keyboardRangeKey.uppercase()) }
-                // 默认整架 88 键：键位和真琴一致，换曲子不用重新建立空间记忆
-                .getOrDefault(KeyboardRange.FULL),
-        )
-    }
+    var handMode by remember { mutableStateOf(saved.handMode) }
+    var rangeMode by remember { mutableStateOf(saved.keyboardRange) }
     var customLow by remember { mutableStateOf(timeline.lowestMidi - 2) }
     var customHigh by remember { mutableStateOf(timeline.highestMidi + 2) }
     var fingeringVisible by remember {
@@ -148,10 +143,10 @@ fun PracticeScreen(
                 playheadMs = engine.playheadMs,
                 practicedMs = practicedBase + engine.practicedMs,
                 speed = engine.speed,
-                handKey = handMode.name.lowercase(),
-                audioSourceKey = engine.audioSource.key,
+                handMode = handMode,
+                audioSource = engine.audioSource,
                 metronome = engine.metronomeEnabled,
-                keyboardRangeKey = rangeMode.name.lowercase(),
+                keyboardRange = rangeMode,
                 fingering = fingeringVisible,
                 pedal = pedalVisible,
                 loopStart = loopA ?: -1,
@@ -193,15 +188,11 @@ fun PracticeScreen(
 
     LaunchedEffect(engine) {
         engine.updateSpeed(saved.speed)
-        val audioKey = if (saved.hasRecord) saved.audioSourceKey else vm.settings.defaultAudio
-        engine.switchAudioSource(
-            when (audioKey) {
-                "accompaniment" -> AudioSource.ACCOMPANIMENT
-                "synth" -> AudioSource.SYNTH
-                "off" -> AudioSource.OFF
-                else -> AudioSource.DEMO
-            },
-        )
+        // 没练过时用全局默认。默认音源在设置里存的是字符串，认不出来就失败，
+        // 不悄悄退回示范音源——那会让用户以为设置没生效。
+        val audioSource =
+            if (saved.hasRecord) saved.audioSource else AudioSource.ofKey(vm.settings.defaultAudio)
+        engine.switchAudioSource(audioSource)
         engine.setMetronome(saved.metronome)
         engine.applyAudioOffset(vm.settings.audioOffsetMs)
         if (saved.hasLoop) engine.setLoop(saved.loopStart, saved.loopEnd)

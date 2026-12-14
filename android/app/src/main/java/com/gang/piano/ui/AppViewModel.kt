@@ -20,7 +20,6 @@ import com.gang.piano.data.LibrarySource
 import com.gang.piano.data.OnlineLibrarySource
 import com.gang.piano.data.PackImporter
 import com.gang.piano.data.PackVerifier
-import com.gang.piano.data.PracticeState
 import com.gang.piano.data.ScoreMeta
 import com.gang.piano.data.SettingsSnapshot
 import com.gang.piano.data.SettingsStore
@@ -31,7 +30,10 @@ import com.gang.piano.data.local.AppDatabase
 import com.gang.piano.data.local.FavoriteEntity
 import com.gang.piano.data.local.toEntity
 import com.gang.piano.data.local.toModel
+import com.gang.piano.domain.AudioSource
+import com.gang.piano.domain.HandMode
 import com.gang.piano.domain.Outcome
+import com.gang.piano.domain.PracticeState
 import com.gang.piano.domain.ScoreTimeline
 import com.gang.piano.domain.musicxml.MusicXmlParser
 import com.gang.piano.ui.playback.SoundFontInfo
@@ -673,8 +675,8 @@ class AppViewModel(
     fun presetOf(scoreId: String): PracticePreset {
         val state = practiceStateOf(scoreId)
         return PracticePreset(
-            audioSourceKey = state.audioSourceKey,
-            handKey = state.handKey,
+            audioSource = state.audioSource,
+            handMode = state.handMode,
             speed = state.speed,
         )
     }
@@ -687,8 +689,8 @@ class AppViewModel(
         persist(
             scoreId,
             practiceStateOf(scoreId).copy(
-                audioSourceKey = preset.audioSourceKey,
-                handKey = preset.handKey,
+                audioSource = preset.audioSource,
+                handMode = preset.handMode,
                 speed = preset.speed,
             ),
         )
@@ -749,7 +751,7 @@ sealed interface ImportState {
 
 /** 曲目详情页选好的练习参数，进跟练页时作为初始值。 */
 data class PracticePreset(
-    val audioSourceKey: String = "demo",
-    val handKey: String = "both",
+    val audioSource: AudioSource = AudioSource.DEMO,
+    val handMode: HandMode = HandMode.BOTH,
     val speed: Float = 0.9f,
 )

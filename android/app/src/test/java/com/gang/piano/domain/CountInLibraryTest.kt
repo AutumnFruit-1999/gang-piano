@@ -1,4 +1,4 @@
-package com.gang.piano.ui.library
+package com.gang.piano.domain
 
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -9,7 +9,7 @@ import org.junit.Test
  * 起因：侧栏「我的收藏」显示 1，点进去 0 首——收藏表里留着一个已经不在曲库的 id。
  * 规则：侧栏数字必须等于点进去能看到的曲目数。
  */
-class LibraryCountsTest {
+class CountInLibraryTest {
     private val library = setOf("beethoven-ode", "twinkle-user", "lowreg-user")
 
     @Test
