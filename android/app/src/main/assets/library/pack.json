@@ -6,52 +6,16 @@
   "versionName": "1.0.0",
   "minAppVersionCode": 1,
   "createdAt": "2026-12-03T00:00:00Z",
-  "totalSize": 1491852,
-  "fileCount": 7,
+  "totalSize": 0,
+  "fileCount": 1,
   "catalogPath": "catalog.json",
   "files": [
     {
       "path": "catalog.json",
-      "sha256": "e6d861f418386f98d9ca0d35e5022002b8bb28df0f9b8ee7b33d6e773e3def2b",
-      "size": 2462,
+      "sha256": "",
+      "size": 0,
       "kind": "catalog.json"
-    },
-    {
-      "path": "midi/ode-to-joy.mid",
-      "sha256": "420528ebebcbe71c4b9d2a7bc91f24c0c5273e22841ef1c9fcb5f75f6799713c",
-      "size": 781,
-      "kind": "midi"
-    },
-    {
-      "path": "covers/ode-to-joy.webp",
-      "sha256": "075a11b4ffe662138d376584859fc1cccde2921627f10052f29ec22556eb4713",
-      "size": 2312,
-      "kind": "covers"
-    },
-    {
-      "path": "scores/ode-to-joy.musicxml",
-      "sha256": "db9cc3a8f83a15e22042400525de71858ee6e31149b974f51e1c1270cc16f10d",
-      "size": 25259,
-      "kind": "scores"
-    },
-    {
-      "path": "audio/ode-to-joy/accompaniment.m4a",
-      "sha256": "8c9ae445e72668c2b7f081c2b6ce29c5215bc071eacd3453dfb9041180f45c64",
-      "size": 695467,
-      "kind": "audio"
-    },
-    {
-      "path": "audio/ode-to-joy/demo.m4a",
-      "sha256": "d6549b3bb53cb1b491afa7201a7ee82cfbb488de88ebf5bfb74943e182f02431",
-      "size": 646408,
-      "kind": "audio"
-    },
-    {
-      "path": "audio/ode-to-joy/metronome.m4a",
-      "sha256": "232febaa029d6853b872ef621dcac102e1bdd723694045d651fb0193e9c34aa0",
-      "size": 119163,
-      "kind": "audio"
     }
   ],
-  "notes": "切片 1 夹具包：单曲《欢乐颂》"
+  "notes": "空曲库 — 在线模式下曲目从服务器获取"
 }
