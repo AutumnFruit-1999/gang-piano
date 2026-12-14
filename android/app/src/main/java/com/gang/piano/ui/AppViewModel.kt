@@ -72,8 +72,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var availableSoundFonts by mutableStateOf<List<SoundFontInfo>>(emptyList())
         private set
 
-    /** 是否正在下载音色。 */
-    var sf2Downloading by mutableStateOf(false)
+    /** 正在下载的音色文件名，null 表示未在下载。 */
+    var sf2DownloadingFile by mutableStateOf<String?>(null)
+        private set
+
+    /** SF2 下载/切换错误信息。 */
+    var sf2Error by mutableStateOf<String?>(null)
         private set
 
     /** 设置页的单值偏好，Compose 直接读这份快照。 */
@@ -165,17 +169,24 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** 切换到指定音色。 */
     fun switchSoundFont(filename: String) {
-        if (sf2Downloading) return
-        sf2Downloading = true
+        if (sf2DownloadingFile != null) return
+        sf2DownloadingFile = filename
+        sf2Error = null
         viewModelScope.launch {
             val url = settings.updateUrl.trim()
+            android.util.Log.i("AppViewModel", "switchSoundFont: $filename url='$url'")
             val ok = soundFontSynth.loadSoundFont(url.ifEmpty { null }, filename)
-            sf2Downloading = false
+            sf2DownloadingFile = null
             sf2Status = if (ok) "已加载" else "切换失败"
             if (ok) {
+                sf2Error = null
                 val next = settings.copy(sf2Filename = filename)
                 settings = next
                 withContext(Dispatchers.IO) { settingsStore.save(next) }
+                android.util.Log.i("AppViewModel", "switchSoundFont: success, file=$filename")
+            } else {
+                sf2Error = "加载失败：${soundFontSynth.loadStatus}"
+                android.util.Log.e("AppViewModel", "switchSoundFont: failed, status=${soundFontSynth.loadStatus}")
             }
         }
     }

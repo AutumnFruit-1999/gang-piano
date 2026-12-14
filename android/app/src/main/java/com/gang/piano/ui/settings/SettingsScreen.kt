@@ -264,8 +264,10 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit) {
 
                 // 服务器上的 SF2 音色列表
                 val fonts = vm.availableSoundFonts
+                val downloading = vm.sf2DownloadingFile
                 for (font in fonts) {
                     val isCurrent = sf2.sf2Loaded && sf2.currentSf2 == font.filename
+                    val isDownloading = downloading == font.filename
                     val cached = sf2.isCached(font.filename)
                     val sizeMb = "%.1f".format(font.size / (1024.0 * 1024.0))
                     Row(
@@ -275,11 +277,11 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit) {
                         RadioButton(
                             selected = isCurrent,
                             onClick = {
-                                if (!isCurrent && !vm.sf2Downloading) {
+                                if (!isCurrent && downloading == null) {
                                     vm.switchSoundFont(font.filename)
                                 }
                             },
-                            enabled = !vm.sf2Downloading
+                            enabled = downloading == null
                         )
                         Column(Modifier.weight(1f).padding(start = Space.xs)) {
                             Text(
@@ -289,33 +291,39 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit) {
                                 color = if (isCurrent) MaterialTheme.colorScheme.primary
                                         else MaterialTheme.colorScheme.onSurface
                             )
-                            Text(
-                                buildString {
-                                    append("${sizeMb}MB")
-                                    if (!cached) append(" · 需下载")
-                                    if (font.description.isNotEmpty()) append(" · ${font.description}")
-                                },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        if (vm.sf2Downloading && !isCurrent) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.padding(end = Space.sm),
-                                strokeWidth = 2.dp
-                            )
+                            if (isDownloading) {
+                                Text(
+                                    sf2.loadStatus,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.tertiary
+                                )
+                                LinearProgressIndicator(
+                                    Modifier.fillMaxWidth().height(2.dp).padding(top = 2.dp)
+                                )
+                            } else {
+                                Text(
+                                    buildString {
+                                        append("${sizeMb}MB")
+                                        if (!cached && !isCurrent) append(" · 需下载")
+                                        if (font.description.isNotEmpty()) append(" · ${font.description}")
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
                         }
                     }
                 }
 
-                if (vm.sf2Downloading) {
+                // 显示错误信息
+                val err = vm.sf2Error
+                if (err != null) {
                     Spacer(Modifier.height(Space.xs))
                     Text(
-                        sf2.loadStatus,
+                        "❌ $err",
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = MaterialTheme.colorScheme.error
                     )
-                    LinearProgressIndicator(Modifier.fillMaxWidth().height(2.dp))
                 }
 
                 if (fonts.isEmpty() && vm.isOnlineMode) {
