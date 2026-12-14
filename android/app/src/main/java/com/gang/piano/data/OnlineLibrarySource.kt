@@ -4,7 +4,6 @@ import android.util.Log
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
-import org.json.JSONObject
 
 /**
  * 在线曲库数据源：从服务器实时获取曲目列表，按需下载谱面和音频。
@@ -31,9 +30,6 @@ class OnlineLibrarySource(
 
     /** 本地已缓存的音频 */
     private val audioCacheDir = File(cacheDir, "audio").also { it.mkdirs() }
-
-    /** 记录每首曲的更新时间，用于判断是否需要重新下载 */
-    private val metaFile = File(cacheDir, "meta.json")
 
     override val label: String get() = "在线曲库"
 

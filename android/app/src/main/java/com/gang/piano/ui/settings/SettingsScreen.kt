@@ -32,7 +32,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.gang.piano.ui.AppViewModel
 import com.gang.piano.ui.ImportState
-import com.gang.piano.ui.theme.HandColorSchemes
 import com.gang.piano.ui.theme.Space
 import kotlin.math.roundToInt
 
@@ -101,8 +100,8 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit) {
                         Text("手动导入曲库包")
                     }
                     if (settings.importedVersion > 0) {
-                        OutlinedButton(onClick = { vm.useBuiltinLibrary() }) {
-                            Text("恢复内置曲库")
+                        OutlinedButton(onClick = { vm.resetToOnlineSource() }) {
+                            Text("恢复在线模式")
                         }
                     }
                 }
@@ -171,7 +170,6 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit) {
                         "red_teal" to "红/青"
                     )
                     for ((key, label) in colorLabels) {
-                        val colors = HandColorSchemes[key]!!
                         FilterChip(
                             selected = settings.handColorScheme == key,
                             onClick = { vm.updateSettings { s -> s.copy(handColorScheme = key) } },
@@ -242,7 +240,7 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit) {
             Section("关于") {
                 Text("钢琴谱收录与跟练 App · 0.1.0（切片 8）", style = MaterialTheme.typography.bodyMedium)
                 Text(
-                    "内置曲谱仅作演示。导入的曲库包与曲谱请自行确认版权，仅限个人使用。",
+                    "曲谱版权归原作者所有，导入的曲库包与曲谱请自行确认版权，仅限个人使用。",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

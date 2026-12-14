@@ -18,7 +18,6 @@ import com.gang.piano.data.PackManifest
 import com.gang.piano.data.LibrarySource
 import com.gang.piano.data.OnlineLibrarySource
 import com.gang.piano.data.PackImporter
-import com.gang.piano.data.PackMerger
 import com.gang.piano.data.PackVerifier
 import com.gang.piano.data.PracticeState
 import com.gang.piano.data.ScoreMeta
@@ -45,7 +44,7 @@ import kotlinx.coroutines.withContext
 /**
  * 全应用共享的曲库状态 + 本地记录。
  *
- * 曲库来自 assets 里的包；收藏、练习记录来自 Room。
+ * 曲目从在线服务器获取，按需下载到本地缓存；收藏、练习记录来自 Room。
  * 内存里保留一份快照给 Compose 直接读，写操作立刻落库——切片期数据量很小，
  * 不需要为它引入 Flow 的响应式链路。
  */
@@ -100,7 +99,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** 手动导入的进度与结果，设置页直接读。 */
     var importState by mutableStateOf<ImportState>(ImportState.Idle)
         private set
-
 
     private val favoriteDao = AppDatabase.get(app).favorites()
     private val practiceDao = AppDatabase.get(app).practiceStates()
@@ -335,8 +333,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** 重置曲库；在线模式下保留服务器设置。 */
-    fun useBuiltinLibrary() {
+    /** 重置导入的曲库包，恢复使用在线数据源。 */
+    fun resetToOnlineSource() {
         val next = settings.copy(importedVersion = 0)
         settingsStore.save(next)
         settings = next
