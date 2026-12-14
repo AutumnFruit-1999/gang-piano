@@ -239,4 +239,56 @@ class ScoreTimelineTest {
         assertEquals(45, subject.lowestMidi)
         assertEquals(88, subject.highestMidi)
     }
+
+    // ---------- 值对象自身的字段 ----------
+
+    @Test
+    fun `音符与小节暴露自己的字段`() {
+        val n = note(startMs = 100, durationMs = 250, midi = 61, measure = 2)
+
+        assertEquals(100L, n.startMs)
+        assertEquals(250L, n.durationMs)
+        assertEquals(61, n.midi)
+        assertEquals(Hand.RIGHT, n.hand)
+        assertEquals(null, n.fingering)
+        assertEquals(2, n.measureIndex)
+        assertEquals(1, n.voice)
+        assertEquals(350L, n.endMs)
+        assertTrue(n.isSoundingAt(100))
+        assertTrue(!n.isSoundingAt(350))
+
+        val m = measure(index = 2, startMs = 100, durationMs = 250)
+
+        assertEquals(2, m.index)
+        assertEquals(100L, m.startMs)
+        assertEquals(250L, m.durationMs)
+        assertEquals(4, m.beats)
+        assertEquals(350L, m.endMs)
+    }
+
+    @Test
+    fun `音名按八度换算`() {
+        assertEquals("A0", NoteEvent.pitchName(21))
+        assertEquals("C4", NoteEvent.pitchName(60))
+        assertEquals("C#4", NoteEvent.pitchName(61))
+        assertEquals("B4", NoteEvent.pitchName(71))
+        assertEquals("C8", NoteEvent.pitchName(108))
+    }
+
+    @Test
+    fun `不传踏板区间时为空`() {
+        val subject =
+            ScoreTimeline(
+                notes = listOf(note(startMs = 0, durationMs = 10)),
+                measures = listOf(measure(0, 0)),
+                bpm = 120.0,
+                durationMs = 10L,
+                hasFingering = false,
+                hasPedal = false,
+            )
+
+        assertEquals(emptyList<PedalSegment>(), subject.pedalSegments)
+        assertTrue(!subject.isPedalDown(0))
+        assertEquals(null, subject.pedalSegmentAt(0))
+    }
 }

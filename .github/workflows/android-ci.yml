@@ -50,6 +50,12 @@ jobs:
       - name: 单元测试
         run: ./gradlew testDebugUnitTest --console=plain
 
+      # domain 层覆盖率报告。只出报告不卡门禁：Kotlin 的 inline 函数（onSuccess /
+      # minOf / maxOf / use）被内联到调用方，JaCoCo 归属不回去，字面 100% 达不到，
+      # 用阈值卡门禁只会逼人写无意义的测试。报告本身仍然要能看见。
+      - name: domain 层覆盖率报告
+        run: ./gradlew :app:domainCoverage --console=plain
+
       - name: 截图回归
         run: ./gradlew verifyPaparazziDebug --console=plain
 

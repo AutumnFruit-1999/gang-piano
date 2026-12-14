@@ -75,4 +75,43 @@ class PracticeOptionsTest {
         assertEquals(false, PracticeState(loopStart = 4, loopEnd = 4).hasLoop)
         assertEquals(false, PracticeState(loopStart = -1, loopEnd = 4).hasLoop)
     }
+
+    @Test
+    fun `只走小节也算练过`() {
+        assertEquals(true, PracticeState(lastMeasure = 2).hasPracticed)
+    }
+
+    @Test
+    fun `练习状态的每个字段都读得到`() {
+        val state =
+            PracticeState(
+                lastMeasure = 3,
+                playheadMs = 1200L,
+                practicedMs = 5000L,
+                speed = 0.75f,
+                handMode = HandMode.LEFT,
+                audioSource = AudioSource.SYNTH,
+                metronome = true,
+                keyboardRange = KeyboardRange.CUSTOM,
+                fingering = false,
+                pedal = true,
+                loopStart = 1,
+                loopEnd = 4,
+                updatedAt = 99L,
+            )
+
+        assertEquals(3, state.lastMeasure)
+        assertEquals(1200L, state.playheadMs)
+        assertEquals(5000L, state.practicedMs)
+        assertEquals(0.75f, state.speed, 0.001f)
+        assertEquals(HandMode.LEFT, state.handMode)
+        assertEquals(AudioSource.SYNTH, state.audioSource)
+        assertEquals(true, state.metronome)
+        assertEquals(KeyboardRange.CUSTOM, state.keyboardRange)
+        assertEquals(false, state.fingering)
+        assertEquals(true, state.pedal)
+        assertEquals(1, state.loopStart)
+        assertEquals(4, state.loopEnd)
+        assertEquals(99L, state.updatedAt)
+    }
 }

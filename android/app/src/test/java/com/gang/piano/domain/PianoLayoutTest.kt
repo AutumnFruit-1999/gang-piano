@@ -87,4 +87,19 @@ class PianoLayoutTest {
         // 42 是 F#2，42..42 里没有白键
         PianoLayout(42, 42, 1600f)
     }
+
+    @Test
+    fun `暴露键盘范围与尺寸`() {
+        val layout = PianoLayout(43, 70, 1600f)
+
+        assertEquals(43, layout.low)
+        assertEquals(70, layout.high)
+        assertEquals(1600f, layout.width, 0.01f)
+        assertEquals(0.62f, layout.blackHeightRatio, 0.001f)
+
+        assertTrue(layout.contains(43))
+        assertTrue(layout.contains(70))
+        assertTrue(!layout.contains(42))
+        assertTrue(!layout.contains(71))
+    }
 }

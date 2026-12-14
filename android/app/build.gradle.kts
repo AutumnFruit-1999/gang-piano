@@ -5,6 +5,7 @@ plugins {
     alias(libs.plugins.detekt)
     alias(libs.plugins.ktlint)
     alias(libs.plugins.paparazzi)
+    jacoco
 }
 
 detekt {
@@ -34,6 +35,10 @@ android {
     }
 
     buildTypes {
+        debug {
+            // 让 testDebugUnitTest 产出 jacoco 执行数据，domainCoverage 任务要用
+            enableUnitTestCoverage = true
+        }
         release {
             isMinifyEnabled = false
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
@@ -102,4 +107,40 @@ dependencies {
     testImplementation(libs.turbine)
     // 本地单测里 android.jar 的 org.json 是空壳，补真实实现才能解析 pack.json
     testImplementation(libs.org.json)
+}
+
+/**
+ * domain 层覆盖率报告。
+ *
+ * 只统计 com/gang/piano/domain 包：domain 是纯 Kotlin、零 Android 依赖，
+ * 目标是 100%。ui / data 层的覆盖率等 B4 之后再说。
+ */
+tasks.register<JacocoReport>("domainCoverage") {
+    group = "verification"
+    description = "domain 包的 JaCoCo 覆盖率报告"
+    dependsOn("testDebugUnitTest")
+
+    reports {
+        xml.required.set(true)
+        html.required.set(true)
+    }
+
+    // Kotlin 产物在 built_in_kotlinc 下，Java 产物在 javac 下，两处都要扫
+    val classDirs =
+        listOf(
+            layout.buildDirectory.dir("intermediates/built_in_kotlinc/debug/compileDebugKotlin/classes"),
+            layout.buildDirectory.dir("intermediates/javac/debug/classes"),
+        )
+    classDirectories.setFrom(
+        classDirs.map { dir ->
+            fileTree(dir) { include("com/gang/piano/domain/**") }
+        },
+    )
+    sourceDirectories.setFrom(files("src/main/java"))
+    executionData.setFrom(
+        fileTree(layout.buildDirectory) {
+            include("outputs/unit_test_code_coverage/**/*.exec")
+            include("jacoco/**/*.exec")
+        },
+    )
 }
