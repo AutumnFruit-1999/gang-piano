@@ -6,7 +6,7 @@ import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioTrack
 import android.os.Build
-import android.util.Log
+import timber.log.Timber
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.PI
 import kotlin.math.exp
@@ -30,7 +30,6 @@ class PianoSynth(
     private val context: Context,
 ) : SynthEngine {
     companion object {
-        private const val TAG = "PianoSynth"
         private const val MAX_VOICES = 16
         private val HARMONICS = floatArrayOf(1.0f, 0.5f, 0.3f, 0.2f, 0.12f)
     }
@@ -119,7 +118,7 @@ class PianoSynth(
     override fun start() {
         if (active) return
         active = true
-        Log.i(TAG, "start() called")
+        Timber.i("start() called")
 
         audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
         val am = audioManager!!
@@ -132,7 +131,7 @@ class PianoSynth(
         val optFrames = am.getProperty(AudioManager.PROPERTY_OUTPUT_FRAMES_PER_BUFFER)
         sampleRate = optRate?.toIntOrNull() ?: 44100
         bufferFrames = optFrames?.toIntOrNull() ?: 1024
-        Log.i(TAG, "Device optimal: sampleRate=$sampleRate bufferFrames=$bufferFrames")
+        Timber.i("Device optimal: sampleRate=$sampleRate bufferFrames=$bufferFrames")
 
         if (sampleRate < 44100) sampleRate = 44100
         if (bufferFrames < 256) bufferFrames = 256
@@ -140,20 +139,19 @@ class PianoSynth(
         // ---- 检查当前媒体音量 ----
         val vol = am.getStreamVolume(AudioManager.STREAM_MUSIC)
         val maxVol = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
-        Log.i(TAG, "Media volume: $vol / $maxVol")
+        Timber.i("Media volume: $vol / $maxVol")
 
         // ---- 尝试立体声（更好兼容性），失败则回退单声道 ----
         val track = createAudioTrack(stereo = true) ?: createAudioTrack(stereo = false)
         if (track == null) {
-            Log.e(TAG, "FATAL: cannot create AudioTrack in either stereo or mono!")
+            Timber.e("FATAL: cannot create AudioTrack in either stereo or mono!")
             active = false
             return
         }
         audioTrack = track
         val isStereo = track.channelCount == 2
 
-        Log.i(
-            TAG,
+        Timber.i(
             "AudioTrack created: state=${track.state} channels=${track.channelCount} " +
                 "sampleRate=${track.sampleRate} sessionId=${track.audioSessionId} " +
                 "encoding=${track.audioFormat} bufferCapacity=${track.bufferCapacityInFrames}",
@@ -161,9 +159,9 @@ class PianoSynth(
 
         try {
             track.play()
-            Log.i(TAG, "AudioTrack.play(): playState=${track.playState}")
+            Timber.i("AudioTrack.play(): playState=${track.playState}")
         } catch (e: Exception) {
-            Log.e(TAG, "AudioTrack.play() failed", e)
+            Timber.e(e, "AudioTrack.play() failed")
             active = false
             releaseAudioFocus()
             return
@@ -176,8 +174,7 @@ class PianoSynth(
         val samplesPerFrame = if (isStereo) 2 else 1
         renderThread =
             Thread({
-                Log.i(
-                    TAG,
+                Timber.i(
                     "Render thread started (sampleRate=$sampleRate, stereo=$isStereo, " +
                         "bufferFrames=$bufferFrames)",
                 )
@@ -208,8 +205,7 @@ class PianoSynth(
                     if (logCounter++ % (sampleRate / bufferFrames) == 0) {
                         val hasSignal = pcmBuf.any { it.toInt() != 0 }
                         val peak = pcmBuf.maxOf { kotlin.math.abs(it.toInt()) }
-                        Log.d(
-                            TAG,
+                        Timber.d(
                             "Render: voices=${voices.size} hasSignal=$hasSignal peak=$peak " +
                                 "totalWritten=$totalWritten playState=${track.playState}",
                         )
@@ -218,16 +214,16 @@ class PianoSynth(
                     try {
                         val written = track.write(pcmBuf, 0, totalSamples)
                         if (written < 0) {
-                            Log.e(TAG, "write error: $written after total=$totalWritten")
+                            Timber.e("write error: $written after total=$totalWritten")
                             break
                         }
                         totalWritten += written
                     } catch (e: Exception) {
-                        Log.e(TAG, "write exception after total=$totalWritten", e)
+                        Timber.e(e, "write exception after total=$totalWritten")
                         break
                     }
                 }
-                Log.i(TAG, "Render thread exiting, totalWritten=$totalWritten")
+                Timber.i("Render thread exiting, totalWritten=$totalWritten")
             }, "PianoSynth-Render")
         renderThread!!.priority = Thread.MAX_PRIORITY
         renderThread!!.start()
@@ -244,12 +240,12 @@ class PianoSynth(
                 AudioFormat.ENCODING_PCM_16BIT,
             )
         if (minBuf <= 0) {
-            Log.w(TAG, "getMinBufferSize($channelLabel) error: $minBuf")
+            Timber.w("getMinBufferSize($channelLabel) error: $minBuf")
             return null
         }
 
         val bufSize = maxOf(minBuf * 4, bufferFrames * (if (stereo) 4 else 2))
-        Log.i(TAG, "Creating $channelLabel AudioTrack: sampleRate=$sampleRate minBuf=$minBuf bufSize=$bufSize")
+        Timber.i("Creating $channelLabel AudioTrack: sampleRate=$sampleRate minBuf=$minBuf bufSize=$bufSize")
 
         return try {
             val track =
@@ -273,15 +269,15 @@ class PianoSynth(
                     .build()
 
             if (track.state != AudioTrack.STATE_INITIALIZED) {
-                Log.w(TAG, "$channelLabel AudioTrack not initialized: state=${track.state}")
+                Timber.w("$channelLabel AudioTrack not initialized: state=${track.state}")
                 track.release()
                 null
             } else {
-                Log.i(TAG, "$channelLabel AudioTrack initialized successfully")
+                Timber.i("$channelLabel AudioTrack initialized successfully")
                 track
             }
         } catch (e: Exception) {
-            Log.w(TAG, "$channelLabel AudioTrack creation failed: ${e.message}")
+            Timber.w("$channelLabel AudioTrack creation failed: ${e.message}")
             null
         }
     }
@@ -316,14 +312,14 @@ class PianoSynth(
         }
 
         val written = track.write(pcm, 0, totalSamples)
-        Log.i(TAG, "Test tone: wrote $written/$totalSamples samples (${toneFrames}frames @ 440Hz)")
+        Timber.i("Test tone: wrote $written/$totalSamples samples (${toneFrames}frames @ 440Hz)")
     }
 
     @Suppress("deprecation")
     private fun requestAudioFocus(am: AudioManager) {
         focusChangeListener =
             AudioManager.OnAudioFocusChangeListener { change ->
-                Log.i(TAG, "Audio focus changed: $change")
+                Timber.i("Audio focus changed: $change")
             }
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -339,8 +335,7 @@ class PianoSynth(
                     ).setOnAudioFocusChangeListener(focusChangeListener!!)
                     .build()
             val result = am.requestAudioFocus(req)
-            Log.i(
-                TAG,
+            Timber.i(
                 "requestAudioFocus (API26+): result=$result " +
                     "(${if (result == AudioManager.AUDIOFOCUS_REQUEST_GRANTED) "GRANTED" else "DENIED"})",
             )
@@ -351,7 +346,7 @@ class PianoSynth(
                     AudioManager.STREAM_MUSIC,
                     AudioManager.AUDIOFOCUS_GAIN,
                 )
-            Log.i(TAG, "requestAudioFocus (legacy): result=$result")
+            Timber.i("requestAudioFocus (legacy): result=$result")
         }
     }
 
@@ -387,7 +382,7 @@ class PianoSynth(
         }
         audioTrack = null
         releaseAudioFocus()
-        Log.i(TAG, "stop() completed")
+        Timber.i("stop() completed")
     }
 
     override fun noteOn(
@@ -395,7 +390,7 @@ class PianoSynth(
         velocity: Int,
     ) {
         if (!active) {
-            Log.w(TAG, "noteOn($midi) ignored: synth not active")
+            Timber.w("noteOn($midi) ignored: synth not active")
             return
         }
         if (voices.size >= MAX_VOICES) {
@@ -405,7 +400,7 @@ class PianoSynth(
         val freq = 440.0 * 2.0.pow((midi - 69.0) / 12.0)
         val vel = (velocity / 127f).coerceIn(0.4f, 1.0f)
         voices[midi] = Voice(midi, vel, freq)
-        Log.d(TAG, "noteOn midi=$midi freq=${freq.roundToInt()}Hz voices=${voices.size}")
+        Timber.d("noteOn midi=$midi freq=${freq.roundToInt()}Hz voices=${voices.size}")
     }
 
     override fun noteOff(midi: Int) {

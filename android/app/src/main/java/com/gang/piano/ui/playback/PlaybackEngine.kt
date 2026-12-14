@@ -3,7 +3,6 @@ package com.gang.piano.ui.playback
 import android.content.Context
 import android.media.AudioManager
 import android.media.ToneGenerator
-import android.util.Log
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -21,6 +20,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import timber.log.Timber
 import kotlin.math.abs
 
 enum class AudioSource(
@@ -63,10 +63,6 @@ class PlaybackEngine(
     private val scope: CoroutineScope,
     private val soundFontSynth: SoundFontSynth? = null,
 ) {
-    private companion object {
-        const val TAG = "PlaybackEngine"
-    }
-
     var playheadMs by mutableLongStateOf(0L)
         private set
 
@@ -243,7 +239,7 @@ class PlaybackEngine(
     private fun startPlaying() {
         playing = true
         lastTickNano = System.nanoTime()
-        Log.i(TAG, "startPlaying audioSource=$audioSource notes=${timeline.notes.size}")
+        Timber.i("startPlaying audioSource=$audioSource notes=${timeline.notes.size}")
         if (audioSource == AudioSource.SYNTH) {
             synth.start()
             synthSounding.clear()
@@ -415,7 +411,7 @@ class PlaybackEngine(
 
         // 每 60 帧（约 1 秒）输出一次调试日志
         if (synthLogCounter++ % 60 == 0) {
-            Log.d(TAG, "tickSynth playheadMs=$playheadMs soundingNotes=${now.size} synthVoices=${synthSounding.size}")
+            Timber.d("tickSynth playheadMs=$playheadMs soundingNotes=${now.size} synthVoices=${synthSounding.size}")
         }
 
         // noteOff：之前在响但现在不响了，或同音高换了不同的音符实例

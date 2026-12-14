@@ -75,6 +75,7 @@ import com.gang.piano.ui.playback.PlaybackEngine
 import com.gang.piano.ui.theme.PracticeMetrics
 import com.gang.piano.ui.theme.Space
 import com.gang.piano.ui.theme.handColorsOf
+import timber.log.Timber
 
 @Composable
 fun PracticeScreen(
@@ -278,9 +279,9 @@ fun PracticeScreen(
                         dark = false,
                         zoom = 0.86f,
                         onReady = { count ->
-                            android.util.Log.i("ScoreSync", "OSMD 渲染完成，可高亮小节数 = $count")
+                            Timber.i("OSMD 渲染完成，可高亮小节数 = $count")
                         },
-                        onError = { android.util.Log.e("ScoreSync", "OSMD 渲染失败：$it") },
+                        onError = { Timber.e("OSMD 渲染失败：$it") },
                         modifier = Modifier.fillMaxSize(),
                     )
                 }

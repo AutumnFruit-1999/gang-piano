@@ -1,6 +1,6 @@
 package com.gang.piano.data
 
-import android.util.Log
+import timber.log.Timber
 import java.io.File
 
 /** 从用户导入的包目录读曲库。目录结构跟 assets 里的 full 包完全一样。 */
@@ -33,7 +33,7 @@ class ImportedLibrarySource(
             failures.add("catalog 中存在重复的曲目 ID")
         }
 
-        Log.i(TAG, "导入曲库加载完成：${catalog.scores.size} 首，校验 ${checked.verified} 个文件，失败 ${failures.size}")
+        Timber.i("导入曲库加载完成：${catalog.scores.size} 首，校验 ${checked.verified} 个文件，失败 ${failures.size}")
         return LibraryLoadResult(
             manifest = manifest,
             catalog = catalog,
@@ -70,9 +70,5 @@ class ImportedLibrarySource(
             throw IllegalArgumentException("非法包内路径：$path")
         }
         return file
-    }
-
-    companion object {
-        private const val TAG = "ImportedLibrarySource"
     }
 }

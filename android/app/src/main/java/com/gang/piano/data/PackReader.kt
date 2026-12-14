@@ -1,7 +1,7 @@
 package com.gang.piano.data
 
 import android.content.res.AssetManager
-import android.util.Log
+import timber.log.Timber
 
 /**
  * 读内置曲库包。切片期只读 assets/library 下的 full 包；
@@ -42,7 +42,7 @@ class PackReader(
             failures.add("catalog 中存在重复的曲目 ID")
         }
 
-        Log.i(TAG, "曲库加载完成：${catalog.scores.size} 首，校验 ${result.verified} 个文件，失败 ${failures.size}")
+        Timber.i("曲库加载完成：${catalog.scores.size} 首，校验 ${result.verified} 个文件，失败 ${failures.size}")
         return LibraryLoadResult(
             manifest = manifest,
             catalog = catalog,
@@ -68,8 +68,4 @@ class PackReader(
     override fun coverUri(score: ScoreMeta): String? = score.coverPath?.let { "file:///android_asset/$root/$it" }
 
     override fun fileBytes(relativePath: String): ByteArray = readBytes("$root/$relativePath")
-
-    companion object {
-        private const val TAG = "PackReader"
-    }
 }

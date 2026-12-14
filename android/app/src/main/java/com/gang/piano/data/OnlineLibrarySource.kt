@@ -1,6 +1,6 @@
 package com.gang.piano.data
 
-import android.util.Log
+import timber.log.Timber
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
@@ -19,7 +19,6 @@ class OnlineLibrarySource(
     private val cacheDir: File,
 ) : LibrarySource {
     companion object {
-        private const val TAG = "OnlineLibrary"
         private const val CONNECT_TIMEOUT = 5000
         private const val READ_TIMEOUT = 15000
     }
@@ -45,11 +44,11 @@ class OnlineLibrarySource(
             try {
                 httpGet("$serverUrl/app/catalog")
             } catch (e: Exception) {
-                Log.w(TAG, "无法获取在线目录: ${e.message}")
+                Timber.w("无法获取在线目录: ${e.message}")
                 // 检查是否有离线缓存
                 val cached = File(cacheDir, "catalog-cache.json")
                 if (cached.isFile) {
-                    Log.i(TAG, "使用离线缓存")
+                    Timber.i("使用离线缓存")
                     lastError = "⚠️ 无法连接服务器（${e.message}），使用离线缓存"
                     cached.readText()
                 } else {
@@ -77,7 +76,7 @@ class OnlineLibrarySource(
                 ?.map { it.nameWithoutExtension }
                 ?.toSet() ?: emptySet()
 
-        Log.i(TAG, "在线曲库：${catalog.scores.size} 首，已缓存 ${cachedIds.size} 首")
+        Timber.i("在线曲库：${catalog.scores.size} 首，已缓存 ${cachedIds.size} 首")
 
         // 创建虚拟 manifest（在线模式不需要包校验）
         val manifest =
@@ -106,16 +105,16 @@ class OnlineLibrarySource(
         // 1. 检查本地缓存
         val cached = File(xmlCacheDir, "${score.id}.musicxml")
         if (cached.isFile) {
-            Log.d(TAG, "scoreXml(${score.id}) → 本地缓存")
+            Timber.d("scoreXml(${score.id}) → 本地缓存")
             return cached.readText()
         }
 
         // 2. 从服务器下载
-        Log.i(TAG, "scoreXml(${score.id}) → 从服务器下载...")
+        Timber.i("scoreXml(${score.id}) → 从服务器下载...")
         val xml = httpGet("$serverUrl/app/scores/${score.id}/xml")
         // 缓存到本地
         cached.writeText(xml)
-        Log.i(TAG, "scoreXml(${score.id}) → 已缓存 (${xml.length} 字符)")
+        Timber.i("scoreXml(${score.id}) → 已缓存 (${xml.length} 字符)")
         return xml
     }
 
@@ -129,11 +128,11 @@ class OnlineLibrarySource(
         if (!path.isNullOrEmpty()) {
             val cached = File(audioCacheDir, "${score.id}-$kind.m4a")
             if (cached.isFile) {
-                Log.d(TAG, "audioUri(${score.id}, $kind) → 本地缓存")
+                Timber.d("audioUri(${score.id}, $kind) → 本地缓存")
                 return cached.toURI().toString()
             }
             val url = "$serverUrl/app/scores/${score.id}/audio/$kind"
-            Log.d(TAG, "audioUri(${score.id}, $kind) → 在线: $url")
+            Timber.d("audioUri(${score.id}, $kind) → 在线: $url")
             return url
         }
 
@@ -141,11 +140,11 @@ class OnlineLibrarySource(
         if (kind == "demo") {
             val synthCached = File(audioCacheDir, "${score.id}-synth.m4a")
             if (synthCached.isFile) {
-                Log.d(TAG, "audioUri(${score.id}, demo) → 合成缓存")
+                Timber.d("audioUri(${score.id}, demo) → 合成缓存")
                 return synthCached.toURI().toString()
             }
             val synthUrl = "$serverUrl/app/scores/${score.id}/synth"
-            Log.d(TAG, "audioUri(${score.id}, demo) → 合成音频: $synthUrl")
+            Timber.d("audioUri(${score.id}, demo) → 合成音频: $synthUrl")
             return synthUrl
         }
 
@@ -178,7 +177,7 @@ class OnlineLibrarySource(
             File(xmlCacheDir, "$scoreId.musicxml").writeText(xml)
             true
         } catch (e: Exception) {
-            Log.e(TAG, "下载谱面失败: $scoreId", e)
+            Timber.e(e, "下载谱面失败: $scoreId")
             false
         }
 
@@ -192,7 +191,7 @@ class OnlineLibrarySource(
             File(audioCacheDir, "$scoreId-$kind.m4a").writeBytes(bytes)
             true
         } catch (e: Exception) {
-            Log.e(TAG, "下载音频失败: $scoreId/$kind", e)
+            Timber.e(e, "下载音频失败: $scoreId/$kind")
             false
         }
 

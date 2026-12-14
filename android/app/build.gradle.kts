@@ -42,6 +42,8 @@ android {
 
     buildFeatures {
         compose = true
+        // PianoApplication 靠 BuildConfig.DEBUG 决定是否种 Timber DebugTree
+        buildConfig = true
     }
 
     externalNativeBuild {

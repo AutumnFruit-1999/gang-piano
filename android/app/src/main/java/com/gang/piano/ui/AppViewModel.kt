@@ -40,6 +40,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import timber.log.Timber
 import java.io.File
 
 /**
@@ -159,7 +160,7 @@ class AppViewModel(
             val sf2File = settings.sf2Filename.ifEmpty { "piano.sf2" }
             val ok = soundFontSynth.loadSoundFont(url, sf2File)
             sf2Status = if (ok) "已加载" else "未加载（使用合成音色）"
-            android.util.Log.i("AppViewModel", "SF2 preload: ok=$ok status=$sf2Status file=$sf2File")
+            Timber.i("SF2 preload: ok=$ok status=$sf2Status file=$sf2File")
             // 同时获取可用音色列表
             if (url != null) {
                 availableSoundFonts = soundFontSynth.fetchAvailableSoundFonts(url)
@@ -176,8 +177,7 @@ class AppViewModel(
             val url = settings.updateUrl.trim()
             val previousFile = soundFontSynth.currentSf2
             val wasLoaded = soundFontSynth.sf2Loaded
-            android.util.Log.i(
-                "AppViewModel",
+            Timber.i(
                 "switchSoundFont: $filename url='$url' previous=$previousFile wasLoaded=$wasLoaded",
             )
 
@@ -190,11 +190,10 @@ class AppViewModel(
                 val next = settings.copy(sf2Filename = filename)
                 settings = next
                 withContext(Dispatchers.IO) { settingsStore.save(next) }
-                android.util.Log.i("AppViewModel", "switchSoundFont: success, file=$filename")
+                Timber.i("switchSoundFont: success, file=$filename")
             } else {
                 val failReason = soundFontSynth.loadStatus
-                android.util.Log.e(
-                    "AppViewModel",
+                Timber.e(
                     "switchSoundFont: failed ($failReason), trying to restore $previousFile",
                 )
                 // 切换失败：尝试回退到之前的音色
@@ -203,11 +202,11 @@ class AppViewModel(
                     if (restored) {
                         sf2Status = "已加载"
                         sf2Error = "切换到 $filename 失败（已恢复原音色）：$failReason"
-                        android.util.Log.i("AppViewModel", "switchSoundFont: restored $previousFile")
+                        Timber.i("switchSoundFont: restored $previousFile")
                     } else {
                         sf2Status = "未加载（使用合成音色）"
                         sf2Error = "切换失败且无法恢复：$failReason"
-                        android.util.Log.e("AppViewModel", "switchSoundFont: restore also failed!")
+                        Timber.e("switchSoundFont: restore also failed!")
                     }
                 } else {
                     sf2Status = "切换失败"
@@ -236,15 +235,15 @@ class AppViewModel(
 
         // 确保使用最新的数据源
         val url = settings.updateUrl.trim()
-        android.util.Log.i("AppViewModel", "reload: url='$url', isOnline=${url.isNotEmpty()}")
+        Timber.i("reload: url='$url', isOnline=${url.isNotEmpty()}")
         baseSource = resolveBaseSource(settings)
         source = CompositeLibrarySource(baseSource, userScoreStore)
 
         viewModelScope.launch {
             try {
-                android.util.Log.i("AppViewModel", "reload: 开始加载...")
+                Timber.i("reload: 开始加载...")
                 val result = withContext(Dispatchers.IO) { source.load() }
-                android.util.Log.i("AppViewModel", "reload: 成功, ${result.catalog.scores.size} 首曲目")
+                Timber.i("reload: 成功, ${result.catalog.scores.size} 首曲目")
                 val online = onlineSource
                 withContext(Dispatchers.IO) {
                     for (score in result.catalog.scores) {
@@ -261,7 +260,7 @@ class AppViewModel(
                 }
                 library = result
             } catch (e: Exception) {
-                android.util.Log.e("AppViewModel", "reload: 失败 - ${e.javaClass.simpleName}: ${e.message}", e)
+                Timber.e(e, "reload: 失败 - ${e.javaClass.simpleName}: ${e.message}")
                 error = e.message ?: "曲库加载失败"
             } finally {
                 loading = false
