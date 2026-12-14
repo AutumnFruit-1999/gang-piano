@@ -55,6 +55,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -227,7 +228,25 @@ fun LibraryScreen(
                     onRefresh = { vm.reload() },
                     modifier = Modifier.weight(1f).fillMaxSize()
                 ) {
-                    if (filtered.isEmpty()) {
+                    // 显示连接错误
+                    val errMsg = vm.error
+                    if (errMsg != null) {
+                        Column(
+                            Modifier.fillMaxSize().padding(Space.xl),
+                            verticalArrangement = Arrangement.Center,
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Text("⚠️ 加载失败", style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.error)
+                            Spacer(Modifier.height(Space.md))
+                            Text(errMsg, style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.error)
+                            Spacer(Modifier.height(Space.lg))
+                            OutlinedButton(onClick = { vm.reload() }) {
+                                Text("重试")
+                            }
+                        }
+                    } else if (filtered.isEmpty()) {
                         Column(Modifier.fillMaxSize()) {
                             Box(Modifier.weight(1f)) {
                                 EmptyState(

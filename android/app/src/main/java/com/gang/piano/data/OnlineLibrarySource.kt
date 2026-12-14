@@ -37,17 +37,32 @@ class OnlineLibrarySource(
 
     override val label: String get() = "在线曲库"
 
+    /** 最近一次加载的错误信息（网络连接失败等），UI 可读取展示。 */
+    var lastError: String? = null
+        private set
+
     override fun load(): LibraryLoadResult {
         val begin = System.currentTimeMillis()
+        lastError = null
 
         // 从服务器获取在线目录
         val catalogJson = try {
             httpGet("$serverUrl/app/catalog")
         } catch (e: Exception) {
-            Log.w(TAG, "无法获取在线目录，使用缓存: ${e.message}")
-            // 离线时使用本地缓存的目录
+            Log.w(TAG, "无法获取在线目录: ${e.message}")
+            // 检查是否有离线缓存
             val cached = File(cacheDir, "catalog-cache.json")
-            if (cached.isFile) cached.readText() else "{\"scores\":[]}"
+            if (cached.isFile) {
+                Log.i(TAG, "使用离线缓存")
+                lastError = "⚠️ 无法连接服务器（${e.message}），使用离线缓存"
+                cached.readText()
+            } else {
+                // 没有缓存 → 抛出异常让 UI 显示错误
+                lastError = "无法连接服务器: ${e.message}"
+                throw IllegalStateException(
+                    "无法连接服务器 ($serverUrl): ${e.message}\n\n请检查：\n1. 服务器是否已启动\n2. 平板和电脑是否在同一网络\n3. 服务器地址是否正确（需要包含 http:// 和端口号）"
+                )
+            }
         }
 
         // 缓存目录到本地（离线回退用）

@@ -198,17 +198,28 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit) {
                     modifier = Modifier.fillMaxWidth()
                 )
                 Spacer(Modifier.height(Space.xs))
-                Text(
-                    if (vm.isOnlineMode)
-                        "✅ 在线模式已启用。返回曲库页下拉刷新获取最新曲目。"
-                    else
-                        "填写服务器地址后，曲目将从服务器在线获取。",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = if (vm.isOnlineMode)
-                        MaterialTheme.colorScheme.primary
-                    else
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                // 显示连接状态
+                val onlineError = vm.onlineSource?.lastError
+                val errText = vm.error
+                if (vm.isOnlineMode && (onlineError != null || errText != null)) {
+                    Text(
+                        "❌ ${onlineError ?: errText}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                } else {
+                    Text(
+                        if (vm.isOnlineMode)
+                            "✅ 在线模式已启用。返回曲库页下拉刷新获取最新曲目。"
+                        else
+                            "填写服务器地址后，曲目将从服务器在线获取。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (vm.isOnlineMode)
+                            MaterialTheme.colorScheme.primary
+                        else
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
 
             Section("关于") {

@@ -82,8 +82,8 @@ fun AppRoot(vm: AppViewModel = viewModel()) {
             body = vm.error ?: "",
             actionLabel = "重试",
             onAction = { vm.reload() },
-            secondaryLabel = "从更新地址修复",
-            onSecondary = { vm.checkUpdate(manual = true) }
+            secondaryLabel = "去设置页修改地址",
+            onSecondary = { route = Route.Settings }
         ) {
             UpdateStatusText(vm.updateState, idleHint = null)
         }
