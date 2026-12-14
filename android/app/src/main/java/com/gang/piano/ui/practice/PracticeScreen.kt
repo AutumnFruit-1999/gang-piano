@@ -66,6 +66,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.gang.piano.data.PracticeState
 import com.gang.piano.data.ScoreMeta
 import com.gang.piano.domain.Hand
+import com.gang.piano.domain.PianoLayout
 import com.gang.piano.ui.AppViewModel
 import com.gang.piano.ui.formatMs
 import com.gang.piano.ui.playback.AudioSource
