@@ -193,6 +193,7 @@ fun PracticeScreen(
         engine.switchAudioSource(
             when (audioKey) {
                 "accompaniment" -> AudioSource.ACCOMPANIMENT
+                "synth" -> AudioSource.SYNTH
                 "off" -> AudioSource.OFF
                 else -> AudioSource.DEMO
             }

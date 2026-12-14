@@ -25,6 +25,7 @@ import kotlin.math.abs
 enum class AudioSource(val key: String, val label: String) {
     DEMO("demo", "示范"),
     ACCOMPANIMENT("accompaniment", "伴奏"),
+    SYNTH("synth", "合成"),
     OFF("off", "节拍器")
 }
 
@@ -100,6 +101,12 @@ class PlaybackEngine(
     private var lastBeatIndex = -1
     private var tone: ToneGenerator? = null
 
+    /** 实时钢琴合成器。 */
+    private val synth = PianoSynth(scope)
+
+    /** 当前正在发声的合成音符集合（MIDI 音高），用于增量 noteOn/Off。 */
+    private val synthSounding = mutableSetOf<Int>()
+
     private val player: ExoPlayer = ExoPlayer.Builder(context).build().apply {
         addListener(object : Player.Listener {
             override fun onPlayerError(error: PlaybackException) {
@@ -123,11 +130,13 @@ class PlaybackEngine(
     // ---------------------------------------------------------------- 音频
 
     private fun prepareAudio() {
-        if (audioSource == AudioSource.OFF) return
+        if (audioSource == AudioSource.OFF || audioSource == AudioSource.SYNTH) return
         val uri = uriForKind(audioSource.key)
         if (uri == null) {
             audioFailed = true
-            audioSource = AudioSource.OFF
+            // 没有音频文件时降级到合成模式而非静音
+            audioSource = AudioSource.SYNTH
+            audioFailed = false
             return
         }
         player.setMediaItem(MediaItem.fromUri(uri))
@@ -139,11 +148,23 @@ class PlaybackEngine(
     fun switchAudioSource(source: AudioSource) {
         if (source == audioSource) return
         val wasPlaying = playing
+        val oldSource = audioSource
         audioSource = source
         audioFailed = false
+
+        // 离开合成模式时停掉合成器
+        if (oldSource == AudioSource.SYNTH) {
+            synth.allNotesOff()
+            synthSounding.clear()
+            synth.stop()
+        }
+
         player.pause()
-        if (source == AudioSource.OFF) {
+        if (source == AudioSource.OFF || source == AudioSource.SYNTH) {
             player.clearMediaItems()
+            if (source == AudioSource.SYNTH) {
+                synth.start()
+            }
         } else {
             prepareAudio()
             if (player.mediaItemCount > 0) {
@@ -193,13 +214,19 @@ class PlaybackEngine(
     private fun startPlaying() {
         playing = true
         lastTickNano = System.nanoTime()
-        if (audioSource != AudioSource.OFF && !audioFailed) {
+        if (audioSource == AudioSource.SYNTH) {
+            synth.start()
+            synthSounding.clear()
+        } else if (audioSource != AudioSource.OFF && !audioFailed) {
             runCatching {
                 player.seekTo((playheadMs + audioOffsetMs).coerceAtLeast(0))
                 player.play()
             }.onFailure {
                 audioFailed = true
-                audioSource = AudioSource.OFF
+                audioSource = AudioSource.SYNTH
+                audioFailed = false
+                synth.start()
+                synthSounding.clear()
             }
         }
         startTicking()
@@ -214,6 +241,10 @@ class PlaybackEngine(
         tickJob?.cancel()
         tickJob = null
         if (player.isPlaying) player.pause()
+        if (audioSource == AudioSource.SYNTH) {
+            synth.allNotesOff()
+            synthSounding.clear()
+        }
     }
 
     fun togglePlay() {
@@ -232,7 +263,10 @@ class PlaybackEngine(
         playheadMs = target
         lastTickNano = System.nanoTime()
         lastBeatIndex = -1
-        if (audioSource != AudioSource.OFF && !audioFailed && player.mediaItemCount > 0) {
+        if (audioSource == AudioSource.SYNTH) {
+            synth.allNotesOff()
+            synthSounding.clear()
+        } else if (audioSource != AudioSource.OFF && !audioFailed && player.mediaItemCount > 0) {
             runCatching { player.seekTo((target + audioOffsetMs).coerceAtLeast(0)) }
         }
     }
@@ -287,7 +321,10 @@ class PlaybackEngine(
                 if (loopEnd != null && loopStart != null && next >= loopEnd) {
                     // AB 循环优先于结束判断
                     next = loopStart + (next - loopEnd)
-                    if (audioSource != AudioSource.OFF && !audioFailed) {
+                    if (audioSource == AudioSource.SYNTH) {
+                        synth.allNotesOff()
+                        synthSounding.clear()
+                    } else if (audioSource != AudioSource.OFF && !audioFailed) {
                         runCatching { player.seekTo((next + audioOffsetMs).coerceAtLeast(0)) }
                     }
                 }
@@ -301,13 +338,14 @@ class PlaybackEngine(
                 playheadMs = next
 
                 // 音频跟随 playhead，漂移超过 250ms 才拉回，避免频繁 seek 卡顿
-                if (audioSource != AudioSource.OFF && !audioFailed && player.isPlaying) {
+                if (audioSource != AudioSource.OFF && audioSource != AudioSource.SYNTH && !audioFailed && player.isPlaying) {
                     val expectedPos = (playheadMs + audioOffsetMs).coerceAtLeast(0)
                     val drift = abs(player.currentPosition - expectedPos)
                     if (drift > 250) runCatching { player.seekTo(expectedPos) }
                 }
 
                 tickMetronome()
+                tickSynth()
 
                 delay(16)
             }
@@ -320,6 +358,32 @@ class PlaybackEngine(
         tickJob?.cancel()
         tickJob = null
         if (player.isPlaying) player.pause()
+        if (audioSource == AudioSource.SYNTH) {
+            synth.allNotesOff()
+            synthSounding.clear()
+        }
+    }
+
+    /** 合成模式：根据 playhead 增量触发 noteOn/noteOff。 */
+    private fun tickSynth() {
+        if (audioSource != AudioSource.SYNTH) return
+        val now = timeline.notesSoundingAt(playheadMs)
+        val nowMidi = now.map { it.midi }.toSet()
+
+        // noteOff：之前在响但现在不响了
+        for (midi in synthSounding.toSet()) {
+            if (midi !in nowMidi) {
+                synth.noteOff(midi)
+                synthSounding.remove(midi)
+            }
+        }
+        // noteOn：现在响但之前没响
+        for (note in now) {
+            if (note.midi !in synthSounding) {
+                synth.noteOn(note.midi, 80)
+                synthSounding.add(note.midi)
+            }
+        }
     }
 
     private fun tickMetronome() {
@@ -341,5 +405,6 @@ class PlaybackEngine(
         runCatching { player.release() }
         runCatching { tone?.release() }
         tone = null
+        synth.stop()
     }
 }
