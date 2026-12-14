@@ -3,6 +3,7 @@ package com.gang.piano.ui.playback
 import android.content.Context
 import android.media.AudioManager
 import android.media.ToneGenerator
+import android.util.Log
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -50,6 +51,7 @@ class PlaybackEngine(
     private val uriForKind: (String) -> String?,
     private val scope: CoroutineScope
 ) {
+    private companion object { const val TAG = "PlaybackEngine" }
     var playheadMs by mutableLongStateOf(0L)
         private set
 
@@ -214,6 +216,7 @@ class PlaybackEngine(
     private fun startPlaying() {
         playing = true
         lastTickNano = System.nanoTime()
+        Log.i(TAG, "startPlaying audioSource=$audioSource notes=${timeline.notes.size}")
         if (audioSource == AudioSource.SYNTH) {
             synth.start()
             synthSounding.clear()
@@ -365,10 +368,16 @@ class PlaybackEngine(
     }
 
     /** 合成模式：根据 playhead 增量触发 noteOn/noteOff。 */
+    private var synthLogCounter = 0
     private fun tickSynth() {
         if (audioSource != AudioSource.SYNTH) return
         val now = timeline.notesSoundingAt(playheadMs)
         val nowMidi = now.map { it.midi }.toSet()
+
+        // 每 60 帧（约 1 秒）输出一次调试日志
+        if (synthLogCounter++ % 60 == 0) {
+            Log.d(TAG, "tickSynth playheadMs=$playheadMs soundingNotes=${now.size} synthVoices=${synthSounding.size}")
+        }
 
         // noteOff：之前在响但现在不响了
         for (midi in synthSounding.toSet()) {
