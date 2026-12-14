@@ -15,8 +15,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -239,77 +241,100 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit) {
 
             Section("钢琴音色") {
                 val sf2 = vm.soundFontSynth
-                val statusColor = when {
-                    sf2.sf2Loaded -> MaterialTheme.colorScheme.primary
-                    sf2.loadStatus.contains("下载") -> MaterialTheme.colorScheme.onSurfaceVariant
-                    else -> MaterialTheme.colorScheme.error
-                }
-                Text(
-                    "状态：${sf2.loadStatus}",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = statusColor
-                )
-                if (sf2.sf2Loaded) {
-                    Text(
-                        "✅ 当前音色：${sf2.currentSf2}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.primary
+
+                // 加法合成（内置，始终可用）
+                val useSynth = !sf2.sf2Loaded
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    RadioButton(
+                        selected = useSynth,
+                        onClick = { /* 加法合成是默认后备 */ }
                     )
-                } else {
+                    Column(Modifier.weight(1f).padding(start = Space.xs)) {
+                        Text("加法合成（内置）", style = MaterialTheme.typography.bodyMedium)
+                        Text(
+                            "数学合成钢琴音色，无需下载，音质较简单",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+
+                // 服务器上的 SF2 音色列表
+                val fonts = vm.availableSoundFonts
+                for (font in fonts) {
+                    val isCurrent = sf2.sf2Loaded && sf2.currentSf2 == font.filename
+                    val cached = sf2.isCached(font.filename)
+                    val sizeMb = "%.1f".format(font.size / (1024.0 * 1024.0))
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        RadioButton(
+                            selected = isCurrent,
+                            onClick = {
+                                if (!isCurrent && !vm.sf2Downloading) {
+                                    vm.switchSoundFont(font.filename)
+                                }
+                            },
+                            enabled = !vm.sf2Downloading
+                        )
+                        Column(Modifier.weight(1f).padding(start = Space.xs)) {
+                            Text(
+                                font.label,
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Normal,
+                                color = if (isCurrent) MaterialTheme.colorScheme.primary
+                                        else MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                buildString {
+                                    append("${sizeMb}MB")
+                                    if (!cached) append(" · 需下载")
+                                    if (font.description.isNotEmpty()) append(" · ${font.description}")
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        if (vm.sf2Downloading && !isCurrent) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.padding(end = Space.sm),
+                                strokeWidth = 2.dp
+                            )
+                        }
+                    }
+                }
+
+                if (vm.sf2Downloading) {
+                    Spacer(Modifier.height(Space.xs))
                     Text(
-                        "⚠️ 未加载音色，合成模式使用加法合成（电子音）。配置服务器后自动下载。",
+                        sf2.loadStatus,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                    LinearProgressIndicator(Modifier.fillMaxWidth().height(2.dp))
                 }
 
-                // 可用音色列表
-                val fonts = vm.availableSoundFonts
-                if (fonts.isNotEmpty()) {
-                    Spacer(Modifier.height(Space.sm))
-                    Text("可用音色：", style = MaterialTheme.typography.bodyMedium)
-                    for (font in fonts) {
-                        val isCurrent = sf2.currentSf2 == font.filename
-                        val cached = sf2.isCached(font.filename)
-                        val sizeMb = "%.1f".format(font.size / (1024.0 * 1024.0))
-                        Row(
-                            Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Column(Modifier.weight(1f)) {
-                                Text(
-                                    font.label + if (isCurrent) " ✓" else "",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = if (isCurrent) MaterialTheme.colorScheme.primary
-                                            else MaterialTheme.colorScheme.onSurface,
-                                    fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Normal
-                                )
-                                Text(
-                                    "${sizeMb}MB" + if (font.description.isNotEmpty()) " · ${font.description}" else "",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            if (!isCurrent) {
-                                OutlinedButton(
-                                    onClick = { vm.switchSoundFont(font.filename) },
-                                    enabled = !vm.sf2Downloading
-                                ) {
-                                    Text(if (cached) "切换" else "下载")
-                                }
-                            }
-                        }
-                    }
-                    if (vm.sf2Downloading) {
-                        Spacer(Modifier.height(Space.xs))
-                        LinearProgressIndicator(Modifier.fillMaxWidth().height(2.dp))
-                    }
-                } else if (vm.isOnlineMode) {
+                if (fonts.isEmpty() && vm.isOnlineMode) {
                     OutlinedButton(onClick = { vm.refreshSoundFontList() }) {
                         Text("刷新音色列表")
                     }
                 }
+                if (fonts.isEmpty() && !vm.isOnlineMode) {
+                    Text(
+                        "配置服务器地址后，可从服务器下载高品质钢琴音色",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Text(
+                    "管理员可在后台上传更多 SF2 音色文件到服务器",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
 
             Section("关于") {
