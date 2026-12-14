@@ -197,6 +197,25 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit) {
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
+                Spacer(Modifier.height(Space.sm))
+                OutlinedButton(
+                    onClick = { vm.testConnection() },
+                    enabled = settings.updateUrl.isNotBlank()
+                ) { Text("测试连接") }
+                // 显示连接测试结果
+                val testResult = vm.connectionTestResult
+                if (testResult != null) {
+                    Spacer(Modifier.height(Space.xs))
+                    Text(
+                        testResult,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = when {
+                            testResult.startsWith("✅") -> MaterialTheme.colorScheme.primary
+                            testResult.startsWith("⏳") -> MaterialTheme.colorScheme.onSurfaceVariant
+                            else -> MaterialTheme.colorScheme.error
+                        }
+                    )
+                }
                 Spacer(Modifier.height(Space.xs))
                 // 显示连接状态
                 val onlineError = vm.onlineSource?.lastError

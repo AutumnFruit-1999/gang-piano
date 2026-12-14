@@ -148,12 +148,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         parseErrors.clear()
 
         // 确保使用最新的数据源
+        val url = settings.updateUrl.trim()
+        android.util.Log.i("AppViewModel", "reload: url='$url', isOnline=${url.isNotEmpty()}")
         baseSource = resolveBaseSource(settings)
         source = CompositeLibrarySource(baseSource, userScoreStore)
 
         viewModelScope.launch {
             try {
+                android.util.Log.i("AppViewModel", "reload: 开始加载...")
                 val result = withContext(Dispatchers.IO) { source.load() }
+                android.util.Log.i("AppViewModel", "reload: 成功, ${result.catalog.scores.size} 首曲目")
                 val online = onlineSource
                 withContext(Dispatchers.IO) {
                     for (score in result.catalog.scores) {
@@ -171,6 +175,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 library = result
                 if (andCheck && !isOnlineMode) checkUpdate()
             } catch (e: Exception) {
+                android.util.Log.e("AppViewModel", "reload: 失败 - ${e.javaClass.simpleName}: ${e.message}", e)
                 error = e.message ?: "曲库加载失败"
                 if (andCheck && !isOnlineMode) checkUpdate()
             } finally {
@@ -662,6 +667,56 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** 手动触发刷新在线曲库。 */
     fun refreshOnlineLibrary() {
         reload()
+    }
+
+    /** 连接测试结果。 */
+    var connectionTestResult by mutableStateOf<String?>(null)
+        private set
+
+    /** 测试服务器连接，在设置页直接显示结果。 */
+    fun testConnection() {
+        val url = settings.updateUrl.trim()
+        if (url.isEmpty()) {
+            connectionTestResult = "❌ 请先填写服务器地址"
+            return
+        }
+        connectionTestResult = "⏳ 正在测试连接..."
+        viewModelScope.launch(Dispatchers.IO) {
+            val testUrl = "$url/app/catalog"
+            try {
+                val begin = System.currentTimeMillis()
+                val conn = java.net.URL(testUrl).openConnection() as java.net.HttpURLConnection
+                conn.connectTimeout = 5000
+                conn.readTimeout = 10000
+                conn.requestMethod = "GET"
+                try {
+                    val code = conn.responseCode
+                    val body = if (code in 200..299) {
+                        conn.inputStream.use { it.bufferedReader().readText() }
+                    } else {
+                        conn.errorStream?.bufferedReader()?.readText() ?: ""
+                    }
+                    val elapsed = System.currentTimeMillis() - begin
+                    if (code in 200..299) {
+                        val json = org.json.JSONObject(body)
+                        val count = json.getJSONArray("scores").length()
+                        withContext(Dispatchers.Main) {
+                            connectionTestResult = "✅ 连接成功！（${elapsed}ms）\n服务器返回 $count 首曲目\nURL: $testUrl\nHTTP $code"
+                        }
+                    } else {
+                        withContext(Dispatchers.Main) {
+                            connectionTestResult = "❌ 服务器返回错误\nHTTP $code\nURL: $testUrl\n响应: ${body.take(200)}"
+                        }
+                    }
+                } finally {
+                    conn.disconnect()
+                }
+            } catch (e: Exception) {
+                withContext(Dispatchers.Main) {
+                    connectionTestResult = "❌ 连接失败\n${e.javaClass.simpleName}: ${e.message}\nURL: $testUrl"
+                }
+            }
+        }
     }
 
     fun scoreById(id: String): ScoreMeta? = library?.catalog?.scores?.firstOrNull { it.id == id }
