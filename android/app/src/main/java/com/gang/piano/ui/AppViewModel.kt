@@ -11,6 +11,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.gang.piano.data.AudioCache
 import com.gang.piano.data.CompositeLibrarySource
+import com.gang.piano.data.EmptyLibrarySource
 import com.gang.piano.data.ImportedLibrarySource
 import com.gang.piano.data.LibraryLoadResult
 import com.gang.piano.data.PackManifest
@@ -20,7 +21,6 @@ import com.gang.piano.data.MergeResult
 import com.gang.piano.data.OnlineLibrarySource
 import com.gang.piano.data.PackImporter
 import com.gang.piano.data.PackMerger
-import com.gang.piano.data.PackReader
 import com.gang.piano.data.PackVerifier
 import com.gang.piano.data.UpdateChecker
 import com.gang.piano.data.UpdateHttpClient
@@ -42,6 +42,8 @@ import com.gang.piano.domain.MusicXmlParser
 import com.gang.piano.domain.ScoreTimeline
 import android.os.StatFs
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -54,7 +56,6 @@ import kotlinx.coroutines.withContext
  */
 class AppViewModel(app: Application) : AndroidViewModel(app) {
 
-    private val builtinReader = PackReader(app.assets)
     private val parser = MusicXmlParser()
     private val settingsStore = SettingsStore(app)
     private val userScoreStore = UserScoreStore(File(app.filesDir, "user-scores-data"))
@@ -68,19 +69,21 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var settings by mutableStateOf(settingsStore.load())
         private set
 
-    /** 在线曲库数据源（服务器 URL 非空时启用）。 */
+    /** 在线曲库数据源。 */
     var onlineSource: OnlineLibrarySource? = null
         private set
 
-    /** 是否正在使用在线模式。 */
+    /** 是否已配置服务器地址。 */
     val isOnlineMode: Boolean get() = onlineSource != null
 
-    /** 当前生效的包来源；导入成功后换成 ImportedLibrarySource。 */
+    /** 是否需要配置服务器地址（未配置时提示用户去设置页）。 */
+    val needsServerConfig: Boolean get() = settings.updateUrl.trim().isEmpty()
+
+    /** 当前生效的曲库来源。纯在线模式，所有曲目从服务器获取。 */
     private var baseSource: LibrarySource = resolveBaseSource(settings)
 
     private fun resolveBaseSource(s: SettingsSnapshot): LibrarySource {
         val ctx = getApplication<Application>()
-        // 1. 优先在线模式：服务器 URL 非空时启用
         val url = s.updateUrl.trim()
         if (url.isNotEmpty()) {
             val online = OnlineLibrarySource(url, File(ctx.filesDir, "online-library"))
@@ -88,19 +91,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             return online
         }
         onlineSource = null
-        // 2. 其次使用已导入的曲库包
-        return s.importedVersion
-            .takeIf { it > 0 }
-            ?.let { version ->
-                val updated = File(ctx.filesDir, "library/$version")
-                val imported = File(ctx.filesDir, "imported/$version")
-                (if (updated.isDirectory) updated else imported).takeIf { it.isDirectory }
-            }
-            ?.let { ImportedLibrarySource(it) as LibrarySource }
-            ?: builtinReader
+        // 未配置服务器时返回空数据源
+        return EmptyLibrarySource
     }
 
-    /** 用户曲谱叠加在当前包来源之上，切换包来源时始终保留这一层。 */
+    /** 用户曲谱叠加在当前包来源之上。 */
     private var source: LibrarySource = CompositeLibrarySource(baseSource, userScoreStore)
 
     /** 用户导入曲谱的状态，列表页直接读。 */
@@ -340,12 +335,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** 切回内置包；已导入的包留在磁盘上，之后还能再切回来。 */
+    /** 重置曲库；在线模式下保留服务器设置。 */
     fun useBuiltinLibrary() {
         val next = settings.copy(importedVersion = 0)
         settingsStore.save(next)
         settings = next
-        baseSource = builtinReader
+        baseSource = resolveBaseSource(next)
         source = CompositeLibrarySource(baseSource, userScoreStore)
         reload()
     }
@@ -631,18 +626,31 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---------------------------------------------------------------- 设置
 
+    private var urlReloadJob: Job? = null
+
     fun updateSettings(block: (SettingsSnapshot) -> SettingsSnapshot) {
         val prev = settings
         val next = block(prev)
         settings = next
         viewModelScope.launch(Dispatchers.IO) { settingsStore.save(next) }
 
-        // 服务器 URL 变化时，重新初始化数据源并刷新曲库
+        // 服务器 URL 变化时，防抖 1 秒后重新加载曲库
         if (prev.updateUrl.trim() != next.updateUrl.trim()) {
-            baseSource = resolveBaseSource(next)
-            source = CompositeLibrarySource(baseSource, userScoreStore)
-            reload()
+            urlReloadJob?.cancel()
+            urlReloadJob = viewModelScope.launch {
+                delay(1000) // 等待用户停止输入
+                baseSource = resolveBaseSource(next)
+                source = CompositeLibrarySource(baseSource, userScoreStore)
+                reload()
+            }
         }
+    }
+
+    /** 手动触发刷新在线曲库（从设置页的"立即检查更新"按钮调用）。 */
+    fun refreshOnlineLibrary() {
+        baseSource = resolveBaseSource(settings)
+        source = CompositeLibrarySource(baseSource, userScoreStore)
+        reload()
     }
 
     fun scoreById(id: String): ScoreMeta? = library?.catalog?.scores?.firstOrNull { it.id == id }
