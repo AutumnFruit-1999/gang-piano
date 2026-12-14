@@ -270,7 +270,9 @@ class AppViewModel(
                 library = result
             } catch (e: Exception) {
                 Timber.e(e, "reload: 失败 - ${e.javaClass.simpleName}: ${e.message}")
-                error = e.message ?: "曲库加载失败"
+                // 不把异常原文当文案（可能是技术细节或中文长串）；提交 4 ViewModel 化后
+                // 这里改为 Outcome.Failure(AppError) → AppErrorMessages.toUserMessage()。
+                error = app.getString(R.string.error_network)
             } finally {
                 loading = false
             }
@@ -365,7 +367,10 @@ class AppViewModel(
 
     // ---------------------------------------------------------------- 曲库导入
 
-    /** 检查剩余磁盘空间是否够用，不够时返回错误描述。 */
+    /**
+     * 检查剩余磁盘空间。返回 null 表示足够；否则返回错误描述，导入必须中止。
+     * StatFs 失败不能当"空间够"——那会继续写盘直到写满，是最危险的一处静默兜底。
+     */
     private fun checkDiskSpace(
         dir: File,
         requiredBytes: Long,
@@ -373,16 +378,21 @@ class AppViewModel(
         try {
             val stat = StatFs(dir.absolutePath)
             val available = stat.availableBytes
-            if (available < requiredBytes + 10 * 1024 * 1024) {
+            if (available < requiredBytes + SPACE_MARGIN_BYTES) {
                 val needMb = requiredBytes / (1024 * 1024)
                 val freeMb = available / (1024 * 1024)
                 "存储空间不足：需要约 ${needMb}MB，当前可用 ${freeMb}MB"
             } else {
                 null
             }
-        } catch (_: Exception) {
-            null
+        } catch (e: Exception) {
+            Timber.e(e, "无法检查磁盘空间，中止导入以免写满磁盘")
+            "无法检查磁盘空间，已中止导入：${e.message ?: e.javaClass.simpleName}"
         }
+
+    private companion object {
+        const val SPACE_MARGIN_BYTES = 10L * 1024 * 1024
+    }
 
     /**
      * SAF 选中的 zip → 校验 → 写临时目录 → 原子换名 → 切来源。

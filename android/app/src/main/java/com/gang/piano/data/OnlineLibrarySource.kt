@@ -55,10 +55,12 @@ class OnlineLibrarySource(
                 }
             }
 
-        // 缓存目录到本地（离线回退用）
+        // 缓存目录到本地（离线回退用）。这一处是唯一允许"继续"的失败：
+        // 缓存写不进去不影响本次加载，但必须留日志，不能静默。
         try {
             File(cacheDir, "catalog-cache.json").writeText(catalogJson)
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            Timber.w(e, "在线目录缓存写入失败，本次仍用实时数据")
         }
 
         val catalog = Catalog.fromJson(catalogJson)
@@ -226,8 +228,9 @@ class OnlineLibrarySource(
                 val body =
                     try {
                         response.body.string()
-                    } catch (_: Exception) {
-                        null
+                    } catch (e: Exception) {
+                        Timber.w(e, "读取错误响应体失败，但保留 HTTP 状态码 $code")
+                        "<响应体读取失败>"
                     }
                 throw IllegalStateException("HTTP $code: $body")
             }

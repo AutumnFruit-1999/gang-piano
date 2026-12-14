@@ -512,9 +512,5 @@ class SoundFontSynth(
     }
 }
 
-data class SoundFontInfo(
-    val filename: String,
-    val label: String,
-    val description: String,
-    val size: Long,
-)
+/** 已移到 domain，typealias 让现有 ui 调用点无需改。 */
+typealias SoundFontInfo = com.gang.piano.domain.SoundFontInfo

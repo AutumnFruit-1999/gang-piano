@@ -28,8 +28,8 @@ class UserScoreStore(
             }
             result
         } catch (e: Exception) {
-            // 提交 3 会改成抛异常（索引损坏是数据丢失，不能静默）；本批只换解析库。
-            emptyList()
+            // 索引损坏等于用户导入的曲谱全丢了，静默返回空列表会让界面假装"没导入过"。
+            throw IllegalStateException("用户曲谱索引损坏：${indexFile.absolutePath}", e)
         }
     }
 
