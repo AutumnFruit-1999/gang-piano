@@ -21,6 +21,8 @@ const bitrate = ref('128k')
 const sizeInfo = ref(null)
 const validations = ref({})
 const previews = ref({})
+const editing = ref(null)
+const editForm = ref({})
 const tracks = ['demo', 'accompaniment', 'metronome']
 const trackLabel = { demo: '示范', accompaniment: '伴奏', metronome: '节拍器' }
 
@@ -117,6 +119,36 @@ function confirmJob(id) {
 function deleteJob(id) {
   if (!confirm('确定删除这个导入任务吗？')) return
   run(() => api(`/api/import/jobs/${id}`, { method: 'DELETE' }))
+}
+function startEdit(s) {
+  editing.value = s.id
+  editForm.value = {
+    title: s.title,
+    composer: s.composer,
+    arranger: s.arranger || '',
+    difficulty: s.difficulty,
+    keySignature: s.keySignature,
+    timeSignature: s.timeSignature,
+    bpm: s.bpm,
+    tags: (s.tags || []).join(', '),
+    copyright: s.copyright || ''
+  }
+}
+function cancelEdit() { editing.value = null }
+function saveEdit(id) {
+  const f = editForm.value
+  const tags = f.tags.split(/[,，]/).map(t => t.trim()).filter(Boolean)
+  run(async () => {
+    await api(`/api/scores/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify({
+        title: f.title, composer: f.composer, arranger: f.arranger || null,
+        difficulty: f.difficulty, keySignature: f.keySignature,
+        timeSignature: f.timeSignature, bpm: Number(f.bpm), tags, copyright: f.copyright
+      })
+    })
+    editing.value = null
+  })
 }
 function publish(id) {
   run(() => api(`/api/scores/${id}/publish`, { method: 'POST' }))
@@ -283,12 +315,47 @@ onMounted(() => {
           </div>
           <span class="muted">{{ s.status }}</span>
         </div>
-        <p class="muted">
+
+        <!-- 编辑表单 -->
+        <div v-if="editing === s.id" style="margin:12px 0;padding:12px;background:#f8f9fa;border-radius:8px">
+          <div style="display:grid;grid-template-columns:80px 1fr;gap:8px;align-items:center">
+            <label>标题</label>
+            <input v-model="editForm.title" />
+            <label>作曲</label>
+            <input v-model="editForm.composer" />
+            <label>编曲</label>
+            <input v-model="editForm.arranger" placeholder="可选" />
+            <label>难度</label>
+            <select v-model="editForm.difficulty">
+              <option value="beginner">入门</option>
+              <option value="intermediate">中级</option>
+              <option value="advanced">高级</option>
+            </select>
+            <label>调性</label>
+            <input v-model="editForm.keySignature" />
+            <label>拍号</label>
+            <input v-model="editForm.timeSignature" />
+            <label>BPM</label>
+            <input v-model="editForm.bpm" type="number" />
+            <label>标签</label>
+            <input v-model="editForm.tags" placeholder="用逗号分隔，如：古典, 入门, 双手" />
+            <label>版权</label>
+            <input v-model="editForm.copyright" />
+          </div>
+          <div class="row" style="margin-top:10px">
+            <button :disabled="busy" @click="saveEdit(s.id)">保存</button>
+            <button class="secondary" @click="cancelEdit">取消</button>
+          </div>
+        </div>
+
+        <p v-else class="muted">
           {{ s.bpm }} BPM · {{ s.durationSec }} 秒 · 音符 {{ s.pitchLow }}–{{ s.pitchHigh }} ·
           指法 {{ s.hasFingering ? '有' : '无' }} / 踏板 {{ s.hasPedal ? '有' : '无' }}
+          <span v-if="s.tags?.length"> · 标签：{{ s.tags.join(', ') }}</span>
         </p>
         <div class="row">
           <button :disabled="busy" @click="publish(s.id)">发布</button>
+          <button class="secondary" :disabled="busy" @click="startEdit(s)">编辑</button>
           <button class="secondary" :disabled="busy" @click="archive(s.id)">归档</button>
           <button class="secondary" :disabled="busy" @click="validate(s.id)">校验</button>
           <button class="secondary" :disabled="busy" @click="preview(s.id)">预览</button>
