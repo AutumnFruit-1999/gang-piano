@@ -8,6 +8,7 @@ import dagger.Provides
 import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
+import kotlinx.serialization.json.Json
 import okhttp3.OkHttpClient
 import javax.inject.Singleton
 
@@ -18,6 +19,18 @@ object AppModule {
     @Provides
     @Singleton
     fun okHttpClient(): OkHttpClient = SharedOkHttp.client
+
+    /**
+     * 统一 Json 实例。ignoreUnknownKeys 让服务器新增字段不破坏旧客户端；
+     * explicitNulls=false 让 JSON 的 null 走字段默认值，兼容 org.json 时代的缺省语义。
+     */
+    @Provides
+    @Singleton
+    fun json(): Json =
+        Json {
+            ignoreUnknownKeys = true
+            explicitNulls = false
+        }
 
     /**
      * 服务器地址来自设置页的 updateUrl。B2 阶段仍读 SharedPreferences；

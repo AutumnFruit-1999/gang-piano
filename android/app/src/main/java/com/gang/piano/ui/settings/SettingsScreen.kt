@@ -31,6 +31,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.gang.piano.domain.AudioSource
+import com.gang.piano.domain.HandColorScheme
 import com.gang.piano.ui.AppViewModel
 import com.gang.piano.ui.ImportState
 import com.gang.piano.ui.theme.Space
@@ -137,8 +139,8 @@ fun SettingsScreen(
                     val options = listOf("demo" to "示范音频", "accompaniment" to "伴奏", "off" to "仅节拍器")
                     for ((key, label) in options) {
                         FilterChip(
-                            selected = settings.defaultAudio == key,
-                            onClick = { vm.updateSettings { it.copy(defaultAudio = key) } },
+                            selected = settings.defaultAudio.key == key,
+                            onClick = { vm.updateSettings { it.copy(defaultAudio = AudioSource.ofKey(key)) } },
                             label = { Text(label) },
                         )
                     }
@@ -182,8 +184,10 @@ fun SettingsScreen(
                         )
                     for ((key, label) in colorLabels) {
                         FilterChip(
-                            selected = settings.handColorScheme == key,
-                            onClick = { vm.updateSettings { s -> s.copy(handColorScheme = key) } },
+                            selected = settings.handColorScheme.key == key,
+                            onClick = {
+                                vm.updateSettings { s -> s.copy(handColorScheme = HandColorScheme.ofKey(key)) }
+                            },
                             label = { Text(label) },
                         )
                     }

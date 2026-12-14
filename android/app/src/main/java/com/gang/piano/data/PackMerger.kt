@@ -1,8 +1,5 @@
 package com.gang.piano.data
 
-import org.json.JSONArray
-import org.json.JSONObject
-
 data class MergePlan(
     /** 要写入的文件；包含按完整库重新生成的 pack.json */
     val filesToWrite: Map<String, ByteArray>,
@@ -75,38 +72,29 @@ object PackMerger {
         for (f in patchManifest.files) merged[f.path] = f
 
         val rewritten =
-            JSONObject().apply {
-                put("schemaVersion", 1)
-                put("libraryId", currentManifest.libraryId)
-                put("type", "full")
-                put("versionCode", patchManifest.versionCode)
-                put("versionName", patchManifest.versionName)
-                put("minAppVersionCode", patchManifest.minAppVersionCode)
-                put("createdAt", patchManifest.createdAt.ifEmpty { currentManifest.createdAt })
-                put("totalSize", merged.values.sumOf { it.size })
-                put("fileCount", merged.size)
-                put("catalogPath", "catalog.json")
-                put("notes", patchManifest.notes)
-                val arr = JSONArray()
-                for (f in merged.values) {
-                    arr.put(
-                        JSONObject().apply {
-                            put("path", f.path)
-                            put("sha256", f.sha256)
-                            put("size", f.size)
-                            put("kind", f.kind)
-                        },
-                    )
-                }
-                put("files", arr)
-            }
+            PackManifest(
+                schemaVersion = 1,
+                libraryId = currentManifest.libraryId,
+                type = "full",
+                versionCode = patchManifest.versionCode,
+                versionName = patchManifest.versionName,
+                minAppVersionCode = patchManifest.minAppVersionCode,
+                createdAt = patchManifest.createdAt.ifEmpty { currentManifest.createdAt },
+                totalSize = merged.values.sumOf { it.size },
+                fileCount = merged.size,
+                catalogPath = "catalog.json",
+                notes = patchManifest.notes,
+                files = merged.values.toList(),
+            )
 
         val writes = patchEntries.toMutableMap()
-        writes["pack.json"] = rewritten.toString().toByteArray(Charsets.UTF_8)
+        writes["pack.json"] = PackJson.encodeToString(rewritten).toByteArray(Charsets.UTF_8)
+        // reasons 为空时 newCatalog 必非空（见上方解析分支），requireNotNull 把不变量显式化。
+        val mergedCatalog = requireNotNull(newCatalog) { "合并前 catalog 必须已通过校验" }
         return MergeResult(
             ok = true,
             reasons = emptyList(),
-            plan = MergePlan(writes, deletedPaths.toList(), patchManifest.versionCode, newCatalog!!.scores.size),
+            plan = MergePlan(writes, deletedPaths.toList(), patchManifest.versionCode, mergedCatalog.scores.size),
         )
     }
 }

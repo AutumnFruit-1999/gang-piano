@@ -123,7 +123,7 @@ fun PracticeScreen(
     var pedalVisible by remember {
         mutableStateOf(if (saved.hasRecord) saved.pedal else vm.settings.pedalDefault)
     }
-    val handColors = remember(vm.settings.handColorScheme) { handColorsOf(vm.settings.handColorScheme) }
+    val handColors = remember(vm.settings.handColorScheme) { handColorsOf(vm.settings.handColorScheme.key) }
     // 谱面默认收起：跟练时视线主要在落键区，需要核对时再展开
     var panelExpanded by remember { mutableStateOf(false) }
     var fullscreen by remember { mutableStateOf(false) }
@@ -188,10 +188,9 @@ fun PracticeScreen(
 
     LaunchedEffect(engine) {
         engine.updateSpeed(saved.speed)
-        // 没练过时用全局默认。默认音源在设置里存的是字符串，认不出来就失败，
-        // 不悄悄退回示范音源——那会让用户以为设置没生效。
+        // 没练过时用全局默认；设置层已枚举化，这里直接用，不再 ofKey。
         val audioSource =
-            if (saved.hasRecord) saved.audioSource else AudioSource.ofKey(vm.settings.defaultAudio)
+            if (saved.hasRecord) saved.audioSource else vm.settings.defaultAudio
         engine.switchAudioSource(audioSource)
         engine.setMetronome(saved.metronome)
         engine.applyAudioOffset(vm.settings.audioOffsetMs)
