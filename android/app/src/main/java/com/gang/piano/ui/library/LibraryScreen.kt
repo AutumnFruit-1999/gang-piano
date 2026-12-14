@@ -219,6 +219,7 @@ fun LibraryScreen(
                         userCount = userCount,
                         updateState = vm.updateState,
                         onCheckUpdate = { vm.checkUpdate(manual = true) },
+                        isOnlineMode = vm.isOnlineMode,
                         modifier = Modifier.width(248.dp)
                     )
                 }
@@ -263,8 +264,8 @@ fun LibraryScreen(
                                     }
                                 )
                             }
-                            // 窄屏没有侧栏，空库时也要能在这里拉更新
-                            if (!wide) {
+                            // 窄屏没有侧栏，空库时也要能在这里拉更新（在线模式不显示）
+                            if (!wide && !vm.isOnlineMode) {
                                 UpdateEntry(
                                     library = library,
                                     updateState = vm.updateState,
@@ -306,7 +307,7 @@ fun LibraryScreen(
                                     }
                                 )
                             }
-                            if (!wide) {
+                            if (!wide && !vm.isOnlineMode) {
                                 // 窄屏把状态条放在列表末尾，跟着内容一起滚
                                 item(span = { GridItemSpan(maxLineSpan) }) {
                                     UpdateEntry(
@@ -451,6 +452,7 @@ private fun Sidebar(
     userCount: Int,
     updateState: UpdateState,
     onCheckUpdate: () -> Unit,
+    isOnlineMode: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     Column(
@@ -545,11 +547,13 @@ private fun Sidebar(
         }
 
         Spacer(Modifier.height(Space.xl))
-        UpdateEntry(
-            library = library,
-            updateState = updateState,
-            onCheckUpdate = onCheckUpdate
-        )
+        if (!isOnlineMode) {
+            UpdateEntry(
+                library = library,
+                updateState = updateState,
+                onCheckUpdate = onCheckUpdate
+            )
+        }
     }
 }
 
