@@ -37,6 +37,15 @@ android {
         compose = true
     }
 
+    externalNativeBuild {
+        cmake {
+            path = file("src/main/cpp/CMakeLists.txt")
+            version = "3.22.1"
+        }
+    }
+
+    ndkVersion = "27.2.12479018"
+
     packaging {
         resources.excludes += "/META-INF/{AL2.0,LGPL2.1}"
     }

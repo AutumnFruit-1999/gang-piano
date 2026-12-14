@@ -10,6 +10,8 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.gang.piano.data.AudioCache
+import com.gang.piano.ui.playback.SoundFontInfo
+import com.gang.piano.ui.playback.SoundFontSynth
 import com.gang.piano.data.CompositeLibrarySource
 import com.gang.piano.data.EmptyLibrarySource
 import com.gang.piano.data.ImportedLibrarySource
@@ -57,6 +59,25 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** 音轨缓存变化计数，Compose 读它来刷新「已下载」状态。 */
     var audioCacheTick by mutableStateOf(0)
+        private set
+
+    /** SF2 钢琴音色合成器（全局共享加载状态）。 */
+    val soundFontSynth = SoundFontSynth(app)
+
+    /** SF2 加载状态。 */
+    var sf2Status by mutableStateOf("未加载")
+        private set
+
+    /** 服务器上可用的音色列表。 */
+    var availableSoundFonts by mutableStateOf<List<SoundFontInfo>>(emptyList())
+        private set
+
+    /** 正在下载的音色文件名，null 表示未在下载。 */
+    var sf2DownloadingFile by mutableStateOf<String?>(null)
+        private set
+
+    /** SF2 下载/切换错误信息。 */
+    var sf2Error by mutableStateOf<String?>(null)
         private set
 
     /** 设置页的单值偏好，Compose 直接读这份快照。 */
@@ -127,6 +148,76 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     init {
         loadLocal()
         reload()
+        preloadSoundFont()
+    }
+
+    /** 后台预加载 SF2 钢琴音色。 */
+    private fun preloadSoundFont() {
+        viewModelScope.launch {
+            val url = settings.updateUrl.trim().ifEmpty { null }
+            sf2Status = "加载中..."
+            val sf2File = settings.sf2Filename.ifEmpty { "piano.sf2" }
+            val ok = soundFontSynth.loadSoundFont(url, sf2File)
+            sf2Status = if (ok) "已加载" else "未加载（使用合成音色）"
+            android.util.Log.i("AppViewModel", "SF2 preload: ok=$ok status=$sf2Status file=$sf2File")
+            // 同时获取可用音色列表
+            if (url != null) {
+                availableSoundFonts = soundFontSynth.fetchAvailableSoundFonts(url)
+            }
+        }
+    }
+
+    /** 切换到指定音色。失败时自动回退到之前的音色。 */
+    fun switchSoundFont(filename: String) {
+        if (sf2DownloadingFile != null) return
+        sf2DownloadingFile = filename
+        sf2Error = null
+        viewModelScope.launch {
+            val url = settings.updateUrl.trim()
+            val previousFile = soundFontSynth.currentSf2
+            val wasLoaded = soundFontSynth.sf2Loaded
+            android.util.Log.i("AppViewModel", "switchSoundFont: $filename url='$url' previous=$previousFile wasLoaded=$wasLoaded")
+
+            val ok = soundFontSynth.loadSoundFont(url.ifEmpty { null }, filename)
+            sf2DownloadingFile = null
+
+            if (ok) {
+                sf2Status = "已加载"
+                sf2Error = null
+                val next = settings.copy(sf2Filename = filename)
+                settings = next
+                withContext(Dispatchers.IO) { settingsStore.save(next) }
+                android.util.Log.i("AppViewModel", "switchSoundFont: success, file=$filename")
+            } else {
+                val failReason = soundFontSynth.loadStatus
+                android.util.Log.e("AppViewModel", "switchSoundFont: failed ($failReason), trying to restore $previousFile")
+                // 切换失败：尝试回退到之前的音色
+                if (wasLoaded && previousFile != filename) {
+                    val restored = soundFontSynth.loadSoundFont(url.ifEmpty { null }, previousFile)
+                    if (restored) {
+                        sf2Status = "已加载"
+                        sf2Error = "切换到 ${filename} 失败（已恢复原音色）：$failReason"
+                        android.util.Log.i("AppViewModel", "switchSoundFont: restored $previousFile")
+                    } else {
+                        sf2Status = "未加载（使用合成音色）"
+                        sf2Error = "切换失败且无法恢复：$failReason"
+                        android.util.Log.e("AppViewModel", "switchSoundFont: restore also failed!")
+                    }
+                } else {
+                    sf2Status = "切换失败"
+                    sf2Error = "加载失败：$failReason"
+                }
+            }
+        }
+    }
+
+    /** 刷新可用音色列表。 */
+    fun refreshSoundFontList() {
+        val url = settings.updateUrl.trim()
+        if (url.isEmpty()) return
+        viewModelScope.launch {
+            availableSoundFonts = soundFontSynth.fetchAvailableSoundFonts(url)
+        }
     }
 
     // ---------------------------------------------------------------- 曲库
@@ -403,14 +494,18 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         settings = next
         viewModelScope.launch(Dispatchers.IO) { settingsStore.save(next) }
 
-        // 服务器 URL 变化时，防抖 1 秒后重新加载曲库
+        // 服务器 URL 变化时，防抖 1 秒后重新加载曲库 + SF2
         if (prev.updateUrl.trim() != next.updateUrl.trim()) {
             urlReloadJob?.cancel()
             urlReloadJob = viewModelScope.launch {
-                delay(1000) // 等待用户停止输入
+                delay(1000)
                 baseSource = resolveBaseSource(next)
                 source = CompositeLibrarySource(baseSource, userScoreStore)
                 reload()
+                // URL 变了且 SF2 还没加载，尝试从新 URL 下载
+                if (!soundFontSynth.sf2Loaded) {
+                    preloadSoundFont()
+                }
             }
         }
     }

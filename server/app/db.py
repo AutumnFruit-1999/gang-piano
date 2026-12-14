@@ -34,6 +34,7 @@ FILES_DIR = DATA_DIR / "files"
 UPLOADS_DIR = DATA_DIR / "uploads"
 LIBRARY_DIR = DATA_DIR / "library"
 PACKAGES_DIR = LIBRARY_DIR / "packages"
+SOUNDFONT_DIR = DATA_DIR / "soundfont"
 
 
 def now_iso():
@@ -201,7 +202,7 @@ class Setting(Base):
 
 
 def init_db():
-    for directory in (DATA_DIR, FILES_DIR, UPLOADS_DIR, PACKAGES_DIR):
+    for directory in (DATA_DIR, FILES_DIR, UPLOADS_DIR, PACKAGES_DIR, SOUNDFONT_DIR):
         directory.mkdir(parents=True, exist_ok=True)
 
     Base.metadata.create_all(engine)

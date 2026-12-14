@@ -15,8 +15,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -235,6 +237,112 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit) {
                             MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
+            }
+
+            Section("钢琴音色") {
+                val sf2 = vm.soundFontSynth
+
+                // 加法合成（内置，始终可用）
+                val useSynth = !sf2.sf2Loaded
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    RadioButton(
+                        selected = useSynth,
+                        onClick = { /* 加法合成是默认后备 */ }
+                    )
+                    Column(Modifier.weight(1f).padding(start = Space.xs)) {
+                        Text("加法合成（内置）", style = MaterialTheme.typography.bodyMedium)
+                        Text(
+                            "数学合成钢琴音色，无需下载，音质较简单",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+
+                // 服务器上的 SF2 音色列表
+                val fonts = vm.availableSoundFonts
+                val downloading = vm.sf2DownloadingFile
+                for (font in fonts) {
+                    val isCurrent = sf2.sf2Loaded && sf2.currentSf2 == font.filename
+                    val isDownloading = downloading == font.filename
+                    val cached = sf2.isCached(font.filename)
+                    val sizeMb = "%.1f".format(font.size / (1024.0 * 1024.0))
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        RadioButton(
+                            selected = isCurrent,
+                            onClick = {
+                                if (!isCurrent && downloading == null) {
+                                    vm.switchSoundFont(font.filename)
+                                }
+                            },
+                            enabled = downloading == null
+                        )
+                        Column(Modifier.weight(1f).padding(start = Space.xs)) {
+                            Text(
+                                font.label,
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Normal,
+                                color = if (isCurrent) MaterialTheme.colorScheme.primary
+                                        else MaterialTheme.colorScheme.onSurface
+                            )
+                            if (isDownloading) {
+                                Text(
+                                    sf2.loadStatus,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.tertiary
+                                )
+                                LinearProgressIndicator(
+                                    Modifier.fillMaxWidth().height(2.dp).padding(top = 2.dp)
+                                )
+                            } else {
+                                Text(
+                                    buildString {
+                                        append("${sizeMb}MB")
+                                        if (!cached && !isCurrent) append(" · 需下载")
+                                        if (font.description.isNotEmpty()) append(" · ${font.description}")
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // 显示错误信息
+                val err = vm.sf2Error
+                if (err != null) {
+                    Spacer(Modifier.height(Space.xs))
+                    Text(
+                        "❌ $err",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
+
+                if (fonts.isEmpty() && vm.isOnlineMode) {
+                    OutlinedButton(onClick = { vm.refreshSoundFontList() }) {
+                        Text("刷新音色列表")
+                    }
+                }
+                if (fonts.isEmpty() && !vm.isOnlineMode) {
+                    Text(
+                        "配置服务器地址后，可从服务器下载高品质钢琴音色",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Text(
+                    "管理员可在后台上传更多 SF2 音色文件到服务器",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
 
             Section("关于") {

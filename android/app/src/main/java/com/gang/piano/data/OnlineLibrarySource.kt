@@ -116,20 +116,33 @@ class OnlineLibrarySource(
     }
 
     override fun audioUri(score: ScoreMeta, kind: String): String? {
-        val path = score.audioPath(kind) ?: return null
-        if (path.isEmpty()) return null
+        val path = score.audioPath(kind)
 
-        // 1. 检查本地缓存
-        val cached = File(audioCacheDir, "${score.id}-$kind.m4a")
-        if (cached.isFile) {
-            Log.d(TAG, "audioUri(${score.id}, $kind) → 本地缓存")
-            return cached.toURI().toString()
+        // 1. 有上传的音频 → 优先使用
+        if (!path.isNullOrEmpty()) {
+            val cached = File(audioCacheDir, "${score.id}-$kind.m4a")
+            if (cached.isFile) {
+                Log.d(TAG, "audioUri(${score.id}, $kind) → 本地缓存")
+                return cached.toURI().toString()
+            }
+            val url = "$serverUrl/app/scores/${score.id}/audio/$kind"
+            Log.d(TAG, "audioUri(${score.id}, $kind) → 在线: $url")
+            return url
         }
 
-        // 2. 返回在线 URL（让 ExoPlayer 直接流式播放）
-        val url = "$serverUrl/app/scores/${score.id}/audio/$kind"
-        Log.d(TAG, "audioUri(${score.id}, $kind) → 在线: $url")
-        return url
+        // 2. 没有上传音频，demo 模式下使用服务器合成音频
+        if (kind == "demo") {
+            val synthCached = File(audioCacheDir, "${score.id}-synth.m4a")
+            if (synthCached.isFile) {
+                Log.d(TAG, "audioUri(${score.id}, demo) → 合成缓存")
+                return synthCached.toURI().toString()
+            }
+            val synthUrl = "$serverUrl/app/scores/${score.id}/synth"
+            Log.d(TAG, "audioUri(${score.id}, demo) → 合成音频: $synthUrl")
+            return synthUrl
+        }
+
+        return null
     }
 
     override fun coverUri(score: ScoreMeta): String? = null

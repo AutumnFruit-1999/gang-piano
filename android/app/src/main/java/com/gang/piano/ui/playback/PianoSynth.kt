@@ -26,7 +26,7 @@ import kotlin.math.sin
  * - 启动时播放测试音验证音频通路
  * - 自动检测设备最佳采样率
  */
-class PianoSynth(private val context: Context) {
+class PianoSynth(private val context: Context) : SynthEngine {
 
     companion object {
         private const val TAG = "PianoSynth"
@@ -104,7 +104,7 @@ class PianoSynth(private val context: Context) {
         }
     }
 
-    fun start() {
+    override fun start() {
         if (active) return
         active = true
         Log.i(TAG, "start() called")
@@ -329,7 +329,7 @@ class PianoSynth(private val context: Context) {
         audioManager = null
     }
 
-    fun stop() {
+    override fun stop() {
         active = false
         renderThread?.join(500)
         renderThread = null
@@ -343,7 +343,7 @@ class PianoSynth(private val context: Context) {
         Log.i(TAG, "stop() completed")
     }
 
-    fun noteOn(midi: Int, velocity: Int = 90) {
+    override fun noteOn(midi: Int, velocity: Int) {
         if (!active) {
             Log.w(TAG, "noteOn($midi) ignored: synth not active")
             return
@@ -358,7 +358,7 @@ class PianoSynth(private val context: Context) {
         Log.d(TAG, "noteOn midi=$midi freq=${freq.roundToInt()}Hz voices=${voices.size}")
     }
 
-    fun noteOff(midi: Int) {
+    override fun noteOff(midi: Int) {
         voices[midi]?.let {
             if (!it.released) {
                 it.released = true
@@ -367,7 +367,7 @@ class PianoSynth(private val context: Context) {
         }
     }
 
-    fun allNotesOff() {
+    override fun allNotesOff() {
         for ((_, voice) in voices) {
             if (!voice.released) {
                 voice.released = true

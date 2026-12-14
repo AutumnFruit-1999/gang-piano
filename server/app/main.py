@@ -32,6 +32,7 @@ from app.db import (
     LIBRARY_ID,
     PACKAGES_DIR,
     PORT,
+    SOUNDFONT_DIR,
     UPLOADS_DIR,
     engine,
     AdminUser,
@@ -1618,6 +1619,209 @@ def library_package(filename: str, request: Request):
         raise HTTPException(status_code=404, detail="曲库包不存在")
     return _range_response(
         path.read_bytes(), request, "application/zip", download_name=name
+    )
+
+
+# ------------------------------------------------------------------ SoundFont 音色文件
+# App 启动时下载 SF2 钢琴音色，放在 data/soundfont/ 目录下。
+
+@app.get("/app/soundfonts")
+def app_soundfont_list():
+    """返回服务器上所有可用的 SF2 音色列表。"""
+    items = []
+    for f in sorted(SOUNDFONT_DIR.iterdir()):
+        if f.is_file() and f.suffix.lower() == ".sf2":
+            # 尝试读取同名 .json 描述文件
+            desc_file = f.with_suffix(".json")
+            desc = {}
+            if desc_file.is_file():
+                desc = _decode(desc_file.read_text("utf-8"), {}) or {}
+            items.append({
+                "filename": f.name,
+                "size": f.stat().st_size,
+                "label": desc.get("label", f.stem),
+                "description": desc.get("description", ""),
+                "downloadUrl": f"/app/soundfont/{f.name}",
+            })
+    return {"soundfonts": items}
+
+
+@app.get("/app/soundfont/{filename}")
+def app_soundfont(filename: str, request: Request):
+    """提供 SF2 钢琴音色文件下载，支持 Range 请求。"""
+    client = request.client.host if request.client else "unknown"
+    print(f"[SF2] 下载请求: {filename} from {client}", flush=True)
+    name = Path(filename).name
+    if name != filename or ".." in filename:
+        print(f"[SF2] 拒绝: 非法文件名 {filename}", flush=True)
+        raise HTTPException(status_code=400, detail="非法文件名")
+    path = SOUNDFONT_DIR / name
+    if not path.is_file():
+        print(f"[SF2] 文件不存在: {path}", flush=True)
+        raise HTTPException(status_code=404, detail="音色文件不存在，请将 .sf2 文件放入 server/data/soundfont/ 目录")
+    size_mb = path.stat().st_size / (1024 * 1024)
+    print(f"[SF2] 开始传输: {name} ({size_mb:.1f}MB) → {client}", flush=True)
+    return FileResponse(path, media_type="application/octet-stream", filename=name)
+
+
+@api.post("/soundfont/upload")
+async def upload_soundfont(
+    file: UploadFile = File(...),
+    _user: str = Depends(require_login),
+):
+    """管理员上传 SF2 音色文件。"""
+    data = await file.read()
+    if len(data) < 100:
+        raise HTTPException(status_code=400, detail="文件太小，不是有效的 SF2")
+    # SF2 文件以 RIFF 头开始
+    if data[:4] != b"RIFF":
+        raise HTTPException(status_code=400, detail="不是有效的 SoundFont 文件（缺少 RIFF 头）")
+
+    name = _safe_name(file.filename)
+    if not name.lower().endswith(".sf2"):
+        name += ".sf2"
+    target = SOUNDFONT_DIR / name
+    target.write_bytes(data)
+
+    # 同时保存为 piano.sf2（App 默认下载的文件名）
+    piano = SOUNDFONT_DIR / "piano.sf2"
+    if target.name != "piano.sf2":
+        shutil.copy2(target, piano)
+
+    return {
+        "ok": True,
+        "filename": name,
+        "size": len(data),
+        "path": f"/app/soundfont/{name}",
+        "defaultPath": "/app/soundfont/piano.sf2",
+    }
+
+
+# ------------------------------------------------------------------ 合成音频
+# 把 MusicXML 曲谱用 SF2 渲染成 M4A 音频，供 App 下载播放。
+
+SYNTH_CACHE = FILES_DIR / "synth"
+
+
+def _default_sf2() -> Path:
+    """选择默认 SF2 音色。跳过无法被 fluidsynth 加载的文件。"""
+    import struct
+    for name in ("fluidr3-gm.sf2", "piano.sf2", "salamander-grand.sf2"):
+        p = SOUNDFONT_DIR / name
+        if not p.is_file():
+            continue
+        # 校验 RIFF 头大小是否与实际文件大小匹配（排除 SF3 伪装文件）
+        with open(p, "rb") as f:
+            header = f.read(12)
+        if len(header) < 12:
+            continue
+        magic, riff_size, form = struct.unpack("<4sI4s", header)
+        if magic != b"RIFF" or form != b"sfbk":
+            continue
+        actual_size = p.stat().st_size
+        if abs(actual_size - (riff_size + 8)) > 1024:
+            # RIFF 大小与实际不符，可能是 SF3 格式
+            continue
+        return p
+    raise HTTPException(status_code=500, detail="没有可用的 SF2 音色文件")
+
+
+@api.post("/scores/{score_id}/synthesize")
+def synthesize_score(
+    score_id: str,
+    payload: dict | None = Body(default=None),
+    _user: str = Depends(require_login),
+):
+    """管理后台：为指定曲目合成 SF2 音频。可选指定 sf2 文件名。"""
+    from app.synthesizer import SynthError, synthesize
+
+    sf2_name = (payload or {}).get("sf2", None)
+    if sf2_name:
+        sf2_path = SOUNDFONT_DIR / sf2_name
+        if not sf2_path.is_file():
+            raise HTTPException(status_code=400, detail=f"SF2 文件不存在：{sf2_name}")
+    else:
+        sf2_path = _default_sf2()
+
+    with SessionLocal() as session:
+        score = session.get(Score, score_id)
+        if score is None:
+            raise HTTPException(status_code=404, detail="曲目不存在")
+        row = session.query(ScoreFile).filter_by(
+            score_id=score_id, path=score.score_path
+        ).first()
+        if row is None:
+            raise HTTPException(status_code=400, detail="曲目还没有谱面文件")
+        source = FILES_DIR / row.path
+        if not source.is_file():
+            raise HTTPException(status_code=500, detail="谱面文件丢失")
+        xml_text = source.read_text("utf-8")
+
+    SYNTH_CACHE.mkdir(parents=True, exist_ok=True)
+    output = SYNTH_CACHE / f"{score_id}.m4a"
+    try:
+        synthesize(xml_text, sf2_path, output)
+    except SynthError as exc:
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
+
+    size = output.stat().st_size
+
+    # 注册为曲目的 demo 音轨
+    with SessionLocal() as session:
+        score = session.get(Score, score_id)
+        if score:
+            synth_relative = f"synth/{score_id}.m4a"
+            _save_file(session, score_id, synth_relative, output.read_bytes(), "audio")
+            audio = _decode(score.audio_json, _default_audio(score.bpm))
+            audio["demo"] = synth_relative
+            score.audio_json = json.dumps(audio, ensure_ascii=False)
+            score.updated_at = now_iso()
+            session.commit()
+
+    return {
+        "ok": True,
+        "scoreId": score_id,
+        "size": size,
+        "sf2": sf2_path.name,
+        "path": f"/app/scores/{score_id}/synth",
+    }
+
+
+@app.get("/app/scores/{score_id}/synth")
+def app_score_synth(score_id: str, request: Request):
+    """App 端下载合成音频（无需登录）。如果还没合成过，实时生成。"""
+    from app.synthesizer import SynthError, synthesize
+
+    SYNTH_CACHE.mkdir(parents=True, exist_ok=True)
+    output = SYNTH_CACHE / f"{score_id}.m4a"
+
+    if not output.is_file():
+        # 实时合成
+        with SessionLocal() as session:
+            score = session.get(Score, score_id)
+            if score is None or score.status != "published":
+                raise HTTPException(status_code=404, detail="曲目不存在或未发布")
+            row = session.query(ScoreFile).filter_by(
+                score_id=score_id, path=score.score_path
+            ).first()
+            if row is None:
+                raise HTTPException(status_code=404, detail="谱面文件不存在")
+            source = FILES_DIR / row.path
+            if not source.is_file():
+                raise HTTPException(status_code=500, detail="谱面文件丢失")
+            xml_text = source.read_text("utf-8")
+
+        sf2_path = _default_sf2()
+        try:
+            print(f"[Synth] 实时合成: {score_id} with {sf2_path.name}", flush=True)
+            synthesize(xml_text, sf2_path, output)
+            print(f"[Synth] 完成: {output.stat().st_size / 1024:.0f}KB", flush=True)
+        except SynthError as exc:
+            raise HTTPException(status_code=500, detail=str(exc)) from exc
+
+    return _range_response(
+        output.read_bytes(), request, "audio/mp4",
+        download_name=f"{score_id}-synth.m4a"
     )
 
 
