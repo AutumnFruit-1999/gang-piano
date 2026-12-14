@@ -500,7 +500,7 @@ class AppViewModel(
                 val score = result.score
                 userScoreStore.add(score.meta, score.xml)
                 withContext(Dispatchers.Main) {
-                    userImportState = UserImportState.Success(score.meta.title)
+                    userImportState = UserImportState.Success(score.meta.title, result.droppedNotes)
                     reload()
                 }
             } catch (e: Exception) {
@@ -722,6 +722,8 @@ sealed interface UserImportState {
 
     data class Success(
         val title: String,
+        /** MIDI 转谱时舍弃的重叠音符数，0 表示谱面完整。 */
+        val droppedNotes: Int = 0,
     ) : UserImportState
 
     data class Failed(

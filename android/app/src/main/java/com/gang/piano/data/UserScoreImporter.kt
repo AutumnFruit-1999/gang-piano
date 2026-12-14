@@ -1,12 +1,11 @@
 package com.gang.piano.data
 
 import com.gang.piano.domain.AppError
-import com.gang.piano.domain.MidiException
-import com.gang.piano.domain.MidiToMusicXml
 import com.gang.piano.domain.Outcome
 import com.gang.piano.domain.ParseReason
 import com.gang.piano.domain.ScoreTimeline
 import com.gang.piano.domain.midi.MidiParser
+import com.gang.piano.domain.midi.MidiToMusicXml
 import com.gang.piano.domain.musicxml.MusicXmlParser
 import org.w3c.dom.Element
 import org.xml.sax.InputSource
@@ -23,6 +22,13 @@ data class ImportedScore(
 data class UserScoreImportResult(
     val score: ImportedScore?,
     val reason: AppError?,
+    /**
+     * MIDI 转谱时因为同谱表内重叠而没能进谱面的音符数。
+     *
+     * 导入照样算成功，但这个数必须让用户看见——静默少几个音，
+     * 用户只会觉得谱子本身不对。
+     */
+    val droppedNotes: Int = 0,
 ) {
     val ok: Boolean get() = score != null
 }
@@ -52,7 +58,7 @@ object UserScoreImporter {
             return failed(ParseReason.Import.UnsupportedExtension(lower.substringAfterLast('.', lower)))
         }
 
-        return finish(fileName, String(bytes, Charsets.UTF_8), midiConverted = false)
+        return finish(fileName, String(bytes, Charsets.UTF_8), midiConverted = false, droppedNotes = 0)
     }
 
     /** MIDI 先转成 MusicXML（单声部双谱表），后面走和 MusicXML 完全一样的流程。 */
@@ -71,19 +77,19 @@ object UserScoreImporter {
         val title =
             song.trackName?.takeIf { it.isNotBlank() }
                 ?: fileName.substringBeforeLast('.')
-        val xml =
-            try {
-                MidiToMusicXml.convert(song, title)
-            } catch (e: MidiException) {
-                return failed(ParseReason.OutOfRange("MIDI 转换", e.message.orEmpty(), "可表示的音高与时值"))
+        val converted =
+            when (val result = MidiToMusicXml.convert(song, title)) {
+                is Outcome.Success -> result.value
+                is Outcome.Failure -> return UserScoreImportResult(null, result.error)
             }
-        return finish(fileName, xml, midiConverted = true)
+        return finish(fileName, converted.xml, midiConverted = true, droppedNotes = converted.droppedNotes)
     }
 
     private fun finish(
         fileName: String,
         xml: String,
         midiConverted: Boolean,
+        droppedNotes: Int,
     ): UserScoreImportResult {
         val timeline =
             when (val parsed = parser.parseString(xml)) {
@@ -121,7 +127,7 @@ object UserScoreImporter {
                 hasPedal = timeline.hasPedal,
                 copyright = "用户导入，版权自负",
             )
-        return UserScoreImportResult(ImportedScore(meta, xml, timeline), null)
+        return UserScoreImportResult(ImportedScore(meta, xml, timeline), null, droppedNotes)
     }
 
     private fun failed(reason: ParseReason): UserScoreImportResult = UserScoreImportResult(null, AppError.Parse(reason))

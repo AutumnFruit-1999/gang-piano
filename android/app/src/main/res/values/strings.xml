@@ -46,4 +46,5 @@
     <string name="import_file_too_large">文件超过 %1$s，暂不支持</string>
     <string name="import_unsupported_extension">不支持 %1$s 格式，请选择 .musicxml、.xml、.mid 或 .midi 文件</string>
     <string name="import_failed">导入失败</string>
+    <string name="import_dropped_notes">有 %1$d 个音符与同谱表的前一个音重叠，单声部记谱放不下，已舍弃</string>
 </resources>

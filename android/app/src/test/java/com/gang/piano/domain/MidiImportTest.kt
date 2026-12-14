@@ -1,6 +1,7 @@
 package com.gang.piano.domain
 
 import com.gang.piano.domain.midi.MidiParser
+import com.gang.piano.domain.midi.MidiToMusicXml
 import com.gang.piano.domain.musicxml.MusicXmlParser
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -133,7 +134,7 @@ class MidiImportTest {
     @Test
     fun `转换后能被解析器读回且时间对齐`() {
         val song = MidiParser.parse(fourNotes()).getOrFail()
-        val xml = MidiToMusicXml.convert(song, "练习曲")
+        val xml = MidiToMusicXml.convert(song, "练习曲").getOrFail().xml
         val timeline = MusicXmlParser().parseString(xml).getOrFail()
 
         assertEquals(4, timeline.notes.size)
@@ -160,7 +161,7 @@ class MidiImportTest {
                 }.build()
         val timeline =
             MusicXmlParser()
-                .parseString(MidiToMusicXml.convert(MidiParser.parse(bytes).getOrFail(), "双手"))
+                .parseString(MidiToMusicXml.convert(MidiParser.parse(bytes).getOrFail(), "双手").getOrFail().xml)
                 .getOrFail()
         val right = timeline.notes.first { it.midi == 72 }
         val left = timeline.notes.first { it.midi == 48 }
@@ -183,7 +184,7 @@ class MidiImportTest {
                 }.build()
         val timeline =
             MusicXmlParser()
-                .parseString(MidiToMusicXml.convert(MidiParser.parse(bytes).getOrFail(), "碎拍"))
+                .parseString(MidiToMusicXml.convert(MidiParser.parse(bytes).getOrFail(), "碎拍").getOrFail().xml)
                 .getOrFail()
         assertEquals(2, timeline.notes.size)
         assertEquals(0L, timeline.notes[0].startMs)
@@ -191,6 +192,75 @@ class MidiImportTest {
         assertEquals(500L, timeline.notes[1].startMs)
         assertEquals(125L, timeline.notes[1].durationMs)
         assertEquals(625L, timeline.durationMs)
+    }
+
+    @Test
+    fun `同谱表重叠的音符计入丢弃数`() {
+        // 60 从 0 响到 960 tick，62 在 240 进来：同一谱表里放不下，
+        // 必须计数上报，而不是静默少一个音。
+        val bytes =
+            MidiBuilder()
+                .track {
+                    tempo(0, 120)
+                    noteOn(0, 0, 60)
+                    noteOn(240, 0, 62)
+                    noteOff(240, 0, 62)
+                    noteOff(480, 0, 60)
+                    endOfTrack(0)
+                }.build()
+
+        val converted = MidiToMusicXml.convert(MidiParser.parse(bytes).getOrFail(), "重叠").getOrFail()
+
+        assertEquals(1, converted.droppedNotes)
+        assertEquals(
+            1,
+            MusicXmlParser()
+                .parseString(converted.xml)
+                .getOrFail()
+                .notes.size,
+        )
+    }
+
+    @Test
+    fun `没有重叠时丢弃数为零`() {
+        val converted = MidiToMusicXml.convert(MidiParser.parse(fourNotes()).getOrFail(), "练习曲").getOrFail()
+
+        assertEquals(0, converted.droppedNotes)
+    }
+
+    @Test
+    fun `音高超出可表示范围时拒绝转换`() {
+        val bytes =
+            MidiBuilder()
+                .track {
+                    tempo(0, 120)
+                    noteOn(0, 0, 6)
+                    noteOff(480, 0, 6)
+                    endOfTrack(0)
+                }.build()
+
+        // 越界一律拒绝，不钳制到最近的合法音高——被改过的谱面比导不进来更糟。
+        assertEquals(
+            AppError.Parse(ParseReason.OutOfRange("音高", "6", "12 到 120")),
+            MidiToMusicXml.convert(MidiParser.parse(bytes).getOrFail(), "越界").failureOrFail(),
+        )
+    }
+
+    @Test
+    fun `速度超出可表示范围时拒绝转换`() {
+        val bytes =
+            MidiBuilder()
+                .track {
+                    tempo(0, 400)
+                    noteOn(0, 0, 60)
+                    noteOff(480, 0, 60)
+                    endOfTrack(0)
+                }.build()
+
+        assertEquals(
+            AppError.Parse(ParseReason.OutOfRange("速度", "400", "20 到 300")),
+            MidiToMusicXml.convert(MidiParser.parse(bytes).getOrFail(), "太快").failureOrFail(),
+        )
     }
 
     @Test
