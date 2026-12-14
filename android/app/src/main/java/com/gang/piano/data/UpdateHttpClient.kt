@@ -1,8 +1,8 @@
 package com.gang.piano.data
 
+import com.gang.piano.data.remote.SharedOkHttp
+import okhttp3.Request
 import java.io.ByteArrayOutputStream
-import java.net.HttpURLConnection
-import java.net.URL
 
 /** 一个 HTTP Range 分段，闭区间。 */
 data class RangeChunk(
@@ -71,14 +71,16 @@ object UpdateHttpClient {
         chunkSize: Long = 256L * 1024L,
         onProgress: ((Int) -> Unit)? = null,
     ): ByteArray {
-        val probe = URL(url).openConnection() as HttpURLConnection
-        probe.requestMethod = "GET"
-        probe.setRequestProperty("Range", "bytes=0-0")
-        probe.connectTimeout = 5000
-        probe.readTimeout = 15_000
-        try {
-            if (probe.responseCode != 206) return get(url, onProgress)
-            val contentRange = probe.getHeaderField("Content-Range") ?: return get(url, onProgress)
+        val probe =
+            Request
+                .Builder()
+                .url(url)
+                .header("Range", "bytes=0-0")
+                .get()
+                .build()
+        SharedOkHttp.client.newCall(probe).execute().use { response ->
+            if (response.code != SharedOkHttp.HTTP_PARTIAL_CONTENT) return get(url, onProgress)
+            val contentRange = response.header("Content-Range") ?: return get(url, onProgress)
             val total =
                 contentRange.substringAfter('/').toLongOrNull()
                     ?: return get(url, onProgress)
@@ -93,8 +95,6 @@ object UpdateHttpClient {
                 onProgress?.invoke(((done * 100) / total).toInt().coerceIn(0, 100))
             }
             return output.toByteArray()
-        } finally {
-            probe.disconnect()
         }
     }
 
@@ -103,17 +103,18 @@ object UpdateHttpClient {
         start: Long,
         end: Long,
     ): ByteArray {
-        val conn = URL(url).openConnection() as HttpURLConnection
-        conn.requestMethod = "GET"
-        conn.setRequestProperty("Range", "bytes=$start-$end")
-        conn.connectTimeout = 5000
-        conn.readTimeout = 15_000
-        try {
-            val code = conn.responseCode
-            if (code !in 200..299) throw IllegalStateException("分段下载失败：$code")
-            return conn.inputStream.use { it.readBytes() }
-        } finally {
-            conn.disconnect()
+        val request =
+            Request
+                .Builder()
+                .url(url)
+                .header("Range", "bytes=$start-$end")
+                .get()
+                .build()
+        SharedOkHttp.client.newCall(request).execute().use { response ->
+            if (response.code !in SharedOkHttp.HTTP_OK..SharedOkHttp.HTTP_LAST_SUCCESS) {
+                error("分段下载失败：${response.code}")
+            }
+            return response.body.bytes()
         }
     }
 
@@ -121,19 +122,22 @@ object UpdateHttpClient {
         url: String,
         onProgress: ((Int) -> Unit)? = null,
     ): ByteArray {
-        val conn = URL(url).openConnection() as HttpURLConnection
-        conn.connectTimeout = 5000
-        conn.readTimeout = 15_000
-        conn.requestMethod = "GET"
-        try {
-            val code = conn.responseCode
-            if (code !in 200..299) throw IllegalStateException("服务器返回 $code")
-            val total = conn.contentLength
+        val request =
+            Request
+                .Builder()
+                .url(url)
+                .get()
+                .build()
+        SharedOkHttp.client.newCall(request).execute().use { response ->
+            if (response.code !in SharedOkHttp.HTTP_OK..SharedOkHttp.HTTP_LAST_SUCCESS) {
+                error("服务器返回 ${response.code}")
+            }
+            val total = response.body.contentLength()
             val bos = ByteArrayOutputStream()
             val buf = ByteArray(16 * 1024)
             var read: Int
             var count = 0
-            val input = conn.inputStream
+            val input = response.body.byteStream()
             while (true) {
                 read = input.read(buf)
                 if (read < 0) break
@@ -144,8 +148,6 @@ object UpdateHttpClient {
                 }
             }
             return bos.toByteArray()
-        } finally {
-            conn.disconnect()
         }
     }
 }

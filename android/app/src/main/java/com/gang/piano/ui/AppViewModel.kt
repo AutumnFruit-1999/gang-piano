@@ -30,6 +30,7 @@ import com.gang.piano.data.local.AppDatabase
 import com.gang.piano.data.local.FavoriteEntity
 import com.gang.piano.data.local.toEntity
 import com.gang.piano.data.local.toModel
+import com.gang.piano.data.remote.SharedOkHttp
 import com.gang.piano.domain.AudioSource
 import com.gang.piano.domain.HandMode
 import com.gang.piano.domain.Outcome
@@ -43,6 +44,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import okhttp3.Request
 import timber.log.Timber
 import java.io.File
 import java.io.IOException
@@ -577,20 +579,17 @@ class AppViewModel(
             val testUrl = "$url/app/catalog"
             try {
                 val begin = System.currentTimeMillis()
-                val conn = java.net.URL(testUrl).openConnection() as java.net.HttpURLConnection
-                conn.connectTimeout = 5000
-                conn.readTimeout = 10000
-                conn.requestMethod = "GET"
-                try {
-                    val code = conn.responseCode
-                    val body =
-                        if (code in 200..299) {
-                            conn.inputStream.use { it.bufferedReader().readText() }
-                        } else {
-                            conn.errorStream?.bufferedReader()?.readText() ?: ""
-                        }
+                val request =
+                    Request
+                        .Builder()
+                        .url(testUrl)
+                        .get()
+                        .build()
+                SharedOkHttp.client.newCall(request).execute().use { response ->
+                    val code = response.code
+                    val body = response.body.string()
                     val elapsed = System.currentTimeMillis() - begin
-                    if (code in 200..299) {
+                    if (code in SharedOkHttp.HTTP_OK..SharedOkHttp.HTTP_LAST_SUCCESS) {
                         val json = org.json.JSONObject(body)
                         val count = json.getJSONArray("scores").length()
                         withContext(Dispatchers.Main) {
@@ -601,8 +600,6 @@ class AppViewModel(
                             connectionTestResult = "❌ 服务器返回错误\nHTTP $code\nURL: $testUrl\n响应: ${body.take(200)}"
                         }
                     }
-                } finally {
-                    conn.disconnect()
                 }
             } catch (e: Exception) {
                 withContext(Dispatchers.Main) {

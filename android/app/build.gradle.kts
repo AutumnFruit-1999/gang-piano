@@ -5,6 +5,7 @@ plugins {
     alias(libs.plugins.detekt)
     alias(libs.plugins.ktlint)
     alias(libs.plugins.paparazzi)
+    id("com.google.dagger.hilt.android")
     jacoco
 }
 
@@ -95,6 +96,8 @@ dependencies {
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.androidx.datastore.preferences)
     implementation(libs.timber)
+    implementation(libs.hilt.android)
+    ksp(libs.hilt.compiler)
 
     // Coil 2 仍在用；B5 迁移到 Coil 3（libs.coil3.compose），届时删除这一行
     implementation("io.coil-kt:coil-compose:2.7.0")

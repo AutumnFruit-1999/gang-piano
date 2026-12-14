@@ -1,9 +1,9 @@
 package com.gang.piano.data
 
+import com.gang.piano.data.remote.SharedOkHttp
+import okhttp3.Request
 import timber.log.Timber
 import java.io.File
-import java.net.HttpURLConnection
-import java.net.URL
 
 /**
  * 在线曲库数据源：从服务器实时获取曲目列表，按需下载谱面和音频。
@@ -18,11 +18,6 @@ class OnlineLibrarySource(
     private val serverUrl: String,
     private val cacheDir: File,
 ) : LibrarySource {
-    companion object {
-        private const val CONNECT_TIMEOUT = 5000
-        private const val READ_TIMEOUT = 15000
-    }
-
     /** 本地已缓存的谱面 */
     private val xmlCacheDir = File(cacheDir, "scores").also { it.mkdirs() }
 
@@ -219,40 +214,40 @@ class OnlineLibrarySource(
     // ------------------------------------------------- HTTP
 
     private fun httpGet(url: String): String {
-        val conn = URL(url).openConnection() as HttpURLConnection
-        conn.connectTimeout = CONNECT_TIMEOUT
-        conn.readTimeout = READ_TIMEOUT
-        conn.requestMethod = "GET"
-        try {
-            val code = conn.responseCode
-            if (code !in 200..299) {
+        val request =
+            Request
+                .Builder()
+                .url(url)
+                .get()
+                .build()
+        SharedOkHttp.client.newCall(request).execute().use { response ->
+            val code = response.code
+            if (code !in SharedOkHttp.HTTP_OK..SharedOkHttp.HTTP_LAST_SUCCESS) {
                 val body =
                     try {
-                        conn.errorStream?.bufferedReader()?.readText()
+                        response.body.string()
                     } catch (_: Exception) {
                         null
                     }
                 throw IllegalStateException("HTTP $code: $body")
             }
-            return conn.inputStream.use { it.bufferedReader().readText() }
-        } finally {
-            conn.disconnect()
+            return response.body.string()
         }
     }
 
     private fun httpGetBytes(url: String): ByteArray {
-        val conn = URL(url).openConnection() as HttpURLConnection
-        conn.connectTimeout = CONNECT_TIMEOUT
-        conn.readTimeout = READ_TIMEOUT
-        conn.requestMethod = "GET"
-        try {
-            val code = conn.responseCode
-            if (code !in 200..299) {
+        val request =
+            Request
+                .Builder()
+                .url(url)
+                .get()
+                .build()
+        SharedOkHttp.client.newCall(request).execute().use { response ->
+            val code = response.code
+            if (code !in SharedOkHttp.HTTP_OK..SharedOkHttp.HTTP_LAST_SUCCESS) {
                 throw IllegalStateException("HTTP $code")
             }
-            return conn.inputStream.use { it.readBytes() }
-        } finally {
-            conn.disconnect()
+            return response.body.bytes()
         }
     }
 }
