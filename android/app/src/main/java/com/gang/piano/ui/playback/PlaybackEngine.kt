@@ -334,6 +334,8 @@ class PlaybackEngine(
 
                 if (next >= durationMs) {
                     playheadMs = durationMs
+                    // 延长 1.5 秒，让最后一个音符自然衰减完毕再结束
+                    delay(1500)
                     finishPlayback()
                     break
                 }
