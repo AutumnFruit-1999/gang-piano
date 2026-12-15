@@ -6,7 +6,7 @@
 """
 
 import os
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 from sqlalchemy import (
@@ -34,10 +34,11 @@ FILES_DIR = DATA_DIR / "files"
 UPLOADS_DIR = DATA_DIR / "uploads"
 LIBRARY_DIR = DATA_DIR / "library"
 PACKAGES_DIR = LIBRARY_DIR / "packages"
+SOUNDFONT_DIR = DATA_DIR / "soundfont"
 
 
 def now_iso():
-    return datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+    return datetime.now(UTC).replace(microsecond=0).isoformat().replace("+00:00", "Z")
 
 
 engine = create_engine(
@@ -201,7 +202,7 @@ class Setting(Base):
 
 
 def init_db():
-    for directory in (DATA_DIR, FILES_DIR, UPLOADS_DIR, PACKAGES_DIR):
+    for directory in (DATA_DIR, FILES_DIR, UPLOADS_DIR, PACKAGES_DIR, SOUNDFONT_DIR):
         directory.mkdir(parents=True, exist_ok=True)
 
     Base.metadata.create_all(engine)
@@ -209,12 +210,13 @@ def init_db():
     with SessionLocal() as session:
         username, password = DEFAULT_ADMIN
         if session.query(AdminUser).filter_by(username=username).first() is None:
-            import hashlib
+            import bcrypt
 
+            hashed = bcrypt.hashpw(password.encode("utf-8"), bcrypt.gensalt()).decode("utf-8")
             session.add(
                 AdminUser(
                     username=username,
-                    password_hash=hashlib.sha256(password.encode("utf-8")).hexdigest(),
+                    password_hash=hashed,
                 )
             )
         defaults = {

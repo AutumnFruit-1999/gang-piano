@@ -15,8 +15,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -32,9 +34,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.gang.piano.ui.AppViewModel
 import com.gang.piano.ui.ImportState
-import com.gang.piano.ui.UpdateState
-import com.gang.piano.ui.UpdateStatusText
-import com.gang.piano.ui.theme.HandColorSchemes
 import com.gang.piano.ui.theme.Space
 import kotlin.math.roundToInt
 
@@ -103,8 +102,8 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit) {
                         Text("手动导入曲库包")
                     }
                     if (settings.importedVersion > 0) {
-                        OutlinedButton(onClick = { vm.useBuiltinLibrary() }) {
-                            Text("恢复内置曲库")
+                        OutlinedButton(onClick = { vm.resetToOnlineSource() }) {
+                            Text("恢复在线模式")
                         }
                     }
                 }
@@ -173,7 +172,6 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit) {
                         "red_teal" to "红/青"
                     )
                     for ((key, label) in colorLabels) {
-                        val colors = HandColorSchemes[key]!!
                         FilterChip(
                             selected = settings.handColorScheme == key,
                             onClick = { vm.updateSettings { s -> s.copy(handColorScheme = key) } },
@@ -188,29 +186,169 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit) {
                 )
             }
 
-            Section("更新") {
+            Section("服务器") {
                 OutlinedTextField(
                     value = settings.updateUrl,
                     onValueChange = { vm.updateSettings { s -> s.copy(updateUrl = it) } },
-                    label = { Text("曲库更新地址") },
-                    placeholder = { Text("http://192.168.1.10:8000") },
+                    label = { Text("服务器地址") },
+                    placeholder = { Text("http://192.168.1.10:9999") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
                 Spacer(Modifier.height(Space.sm))
-                val busy = vm.updateState is UpdateState.Checking || vm.updateState is UpdateState.Downloading
                 OutlinedButton(
-                    onClick = { vm.checkUpdate(manual = true) },
-                    enabled = settings.updateUrl.isNotBlank() && !busy
-                ) { Text(if (busy) "正在更新…" else "立即检查更新") }
+                    onClick = { vm.testConnection() },
+                    enabled = settings.updateUrl.isNotBlank()
+                ) { Text("测试连接") }
+                // 显示连接测试结果
+                val testResult = vm.connectionTestResult
+                if (testResult != null) {
+                    Spacer(Modifier.height(Space.xs))
+                    Text(
+                        testResult,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = when {
+                            testResult.startsWith("✅") -> MaterialTheme.colorScheme.primary
+                            testResult.startsWith("⏳") -> MaterialTheme.colorScheme.onSurfaceVariant
+                            else -> MaterialTheme.colorScheme.error
+                        }
+                    )
+                }
+                Spacer(Modifier.height(Space.xs))
+                // 显示连接状态
+                val onlineError = vm.onlineSource?.lastError
+                val errText = vm.error
+                if (vm.isOnlineMode && (onlineError != null || errText != null)) {
+                    Text(
+                        "❌ ${onlineError ?: errText}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                } else {
+                    Text(
+                        if (vm.isOnlineMode)
+                            "✅ 在线模式已启用。返回曲库页下拉刷新获取最新曲目。"
+                        else
+                            "填写服务器地址后，曲目将从服务器在线获取。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (vm.isOnlineMode)
+                            MaterialTheme.colorScheme.primary
+                        else
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
 
-                UpdateStatusText(vm.updateState)
+            Section("钢琴音色") {
+                val sf2 = vm.soundFontSynth
+
+                // 加法合成（内置，始终可用）
+                val useSynth = !sf2.sf2Loaded
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    RadioButton(
+                        selected = useSynth,
+                        onClick = { /* 加法合成是默认后备 */ }
+                    )
+                    Column(Modifier.weight(1f).padding(start = Space.xs)) {
+                        Text("加法合成（内置）", style = MaterialTheme.typography.bodyMedium)
+                        Text(
+                            "数学合成钢琴音色，无需下载，音质较简单",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+
+                // 服务器上的 SF2 音色列表
+                val fonts = vm.availableSoundFonts
+                val downloading = vm.sf2DownloadingFile
+                for (font in fonts) {
+                    val isCurrent = sf2.sf2Loaded && sf2.currentSf2 == font.filename
+                    val isDownloading = downloading == font.filename
+                    val cached = sf2.isCached(font.filename)
+                    val sizeMb = "%.1f".format(font.size / (1024.0 * 1024.0))
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        RadioButton(
+                            selected = isCurrent,
+                            onClick = {
+                                if (!isCurrent && downloading == null) {
+                                    vm.switchSoundFont(font.filename)
+                                }
+                            },
+                            enabled = downloading == null
+                        )
+                        Column(Modifier.weight(1f).padding(start = Space.xs)) {
+                            Text(
+                                font.label,
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Normal,
+                                color = if (isCurrent) MaterialTheme.colorScheme.primary
+                                        else MaterialTheme.colorScheme.onSurface
+                            )
+                            if (isDownloading) {
+                                Text(
+                                    sf2.loadStatus,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.tertiary
+                                )
+                                LinearProgressIndicator(
+                                    Modifier.fillMaxWidth().height(2.dp).padding(top = 2.dp)
+                                )
+                            } else {
+                                Text(
+                                    buildString {
+                                        append("${sizeMb}MB")
+                                        if (!cached && !isCurrent) append(" · 需下载")
+                                        if (font.description.isNotEmpty()) append(" · ${font.description}")
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // 显示错误信息
+                val err = vm.sf2Error
+                if (err != null) {
+                    Spacer(Modifier.height(Space.xs))
+                    Text(
+                        "❌ $err",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
+
+                if (fonts.isEmpty() && vm.isOnlineMode) {
+                    OutlinedButton(onClick = { vm.refreshSoundFontList() }) {
+                        Text("刷新音色列表")
+                    }
+                }
+                if (fonts.isEmpty() && !vm.isOnlineMode) {
+                    Text(
+                        "配置服务器地址后，可从服务器下载高品质钢琴音色",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Text(
+                    "管理员可在后台上传更多 SF2 音色文件到服务器",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
 
             Section("关于") {
                 Text("钢琴谱收录与跟练 App · 0.1.0（切片 8）", style = MaterialTheme.typography.bodyMedium)
                 Text(
-                    "内置曲谱仅作演示。导入的曲库包与曲谱请自行确认版权，仅限个人使用。",
+                    "曲谱版权归原作者所有，导入的曲库包与曲谱请自行确认版权，仅限个人使用。",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

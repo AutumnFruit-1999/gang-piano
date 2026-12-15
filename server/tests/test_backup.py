@@ -24,7 +24,7 @@ def login():
 
 def ensure_data():
     headers = login()
-    if client.get("/api/scores", headers=headers).json():
+    if client.get("/api/scores", headers=headers).json()["items"]:
         return headers
     upload = client.post(
         "/api/import/upload",
@@ -55,7 +55,7 @@ def test_导出备份包含数据库与文件():
 
 def test_导入备份恢复曲目():
     headers = ensure_data()
-    before = client.get("/api/scores", headers=headers).json()
+    before = client.get("/api/scores", headers=headers).json()["items"]
 
     exported = client.get("/api/backup/export", headers=headers)
     assert exported.status_code == 200
@@ -64,7 +64,7 @@ def test_导入备份恢复曲目():
     victim = before[0]
     deleted = client.delete(f"/api/scores/{victim['id']}", headers=headers)
     assert deleted.status_code == 200
-    assert len(client.get("/api/scores", headers=headers).json()) == len(before) - 1
+    assert len(client.get("/api/scores", headers=headers).json()["items"]) == len(before) - 1
 
     restored = client.post(
         "/api/backup/import",
@@ -76,7 +76,7 @@ def test_导入备份恢复曲目():
     assert result["ok"] is True
     assert result["scoreCount"] >= 1
 
-    after = client.get("/api/scores", headers=headers).json()
+    after = client.get("/api/scores", headers=headers).json()["items"]
     assert len(after) == len(before)
     assert any(score["id"] == victim["id"] for score in after)
 

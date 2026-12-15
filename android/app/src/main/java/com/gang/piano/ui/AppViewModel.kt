@@ -10,22 +10,19 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.gang.piano.data.AudioCache
+import com.gang.piano.ui.playback.SoundFontInfo
+import com.gang.piano.ui.playback.SoundFontSynth
 import com.gang.piano.data.CompositeLibrarySource
+import com.gang.piano.data.EmptyLibrarySource
 import com.gang.piano.data.ImportedLibrarySource
 import com.gang.piano.data.LibraryLoadResult
 import com.gang.piano.data.PackManifest
 import com.gang.piano.data.LibrarySource
-import com.gang.piano.data.MergePlan
-import com.gang.piano.data.MergeResult
+import com.gang.piano.data.OnlineLibrarySource
 import com.gang.piano.data.PackImporter
-import com.gang.piano.data.PackMerger
-import com.gang.piano.data.PackReader
 import com.gang.piano.data.PackVerifier
-import com.gang.piano.data.UpdateChecker
-import com.gang.piano.data.UpdateHttpClient
 import com.gang.piano.data.PracticeState
 import com.gang.piano.data.ScoreMeta
-import com.gang.piano.data.ScorePackageMerger
 import com.gang.piano.data.SettingsSnapshot
 import com.gang.piano.data.SettingsStore
 import com.gang.piano.data.UserScoreImporter
@@ -41,19 +38,20 @@ import com.gang.piano.domain.MusicXmlParser
 import com.gang.piano.domain.ScoreTimeline
 import android.os.StatFs
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
  * 全应用共享的曲库状态 + 本地记录。
  *
- * 曲库来自 assets 里的包；收藏、练习记录来自 Room。
+ * 曲目从在线服务器获取，按需下载到本地缓存；收藏、练习记录来自 Room。
  * 内存里保留一份快照给 Compose 直接读，写操作立刻落库——切片期数据量很小，
  * 不需要为它引入 Flow 的响应式链路。
  */
 class AppViewModel(app: Application) : AndroidViewModel(app) {
 
-    private val builtinReader = PackReader(app.assets)
     private val parser = MusicXmlParser()
     private val settingsStore = SettingsStore(app)
     private val userScoreStore = UserScoreStore(File(app.filesDir, "user-scores-data"))
@@ -63,23 +61,56 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var audioCacheTick by mutableStateOf(0)
         private set
 
+    /** SF2 钢琴音色合成器（全局共享加载状态）。 */
+    val soundFontSynth = SoundFontSynth(app)
+
+    /** SF2 加载状态。 */
+    var sf2Status by mutableStateOf("未加载")
+        private set
+
+    /** 服务器上可用的音色列表。 */
+    var availableSoundFonts by mutableStateOf<List<SoundFontInfo>>(emptyList())
+        private set
+
+    /** 正在下载的音色文件名，null 表示未在下载。 */
+    var sf2DownloadingFile by mutableStateOf<String?>(null)
+        private set
+
+    /** SF2 下载/切换错误信息。 */
+    var sf2Error by mutableStateOf<String?>(null)
+        private set
+
     /** 设置页的单值偏好，Compose 直接读这份快照。 */
     var settings by mutableStateOf(settingsStore.load())
         private set
 
-    /** 当前生效的包来源；导入成功后换成 ImportedLibrarySource。 */
-    private var baseSource: LibrarySource = settings.importedVersion
-        .takeIf { it > 0 }
-        ?.let { version ->
-            // 手动导入放 imported/，增量更新放 library/，两处都要能找回来
-            val updated = File(app.filesDir, "library/$version")
-            val imported = File(app.filesDir, "imported/$version")
-            (if (updated.isDirectory) updated else imported).takeIf { it.isDirectory }
-        }
-        ?.let { ImportedLibrarySource(it) as LibrarySource }
-        ?: builtinReader
+    /** 在线曲库数据源。 */
+    var onlineSource: OnlineLibrarySource? = null
+        private set
 
-    /** 用户曲谱叠加在当前包来源之上，切换包来源时始终保留这一层。 */
+    /** 是否已配置服务器地址。 */
+    val isOnlineMode: Boolean get() = onlineSource != null
+
+    /** 是否需要配置服务器地址（未配置时提示用户去设置页）。 */
+    val needsServerConfig: Boolean get() = settings.updateUrl.trim().isEmpty()
+
+    /** 当前生效的曲库来源。纯在线模式，所有曲目从服务器获取。 */
+    private var baseSource: LibrarySource = resolveBaseSource(settings)
+
+    private fun resolveBaseSource(s: SettingsSnapshot): LibrarySource {
+        val ctx = getApplication<Application>()
+        val url = s.updateUrl.trim()
+        if (url.isNotEmpty()) {
+            val online = OnlineLibrarySource(url, File(ctx.filesDir, "online-library"))
+            onlineSource = online
+            return online
+        }
+        onlineSource = null
+        // 未配置服务器时返回空数据源
+        return EmptyLibrarySource
+    }
+
+    /** 用户曲谱叠加在当前包来源之上。 */
     private var source: LibrarySource = CompositeLibrarySource(baseSource, userScoreStore)
 
     /** 用户导入曲谱的状态，列表页直接读。 */
@@ -88,10 +119,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** 手动导入的进度与结果，设置页直接读。 */
     var importState by mutableStateOf<ImportState>(ImportState.Idle)
-        private set
-
-    /** 局域网更新状态。失败按"无更新"记录，不阻塞曲库使用。 */
-    var updateState by mutableStateOf<UpdateState>(UpdateState.Idle)
         private set
 
     private val favoriteDao = AppDatabase.get(app).favorites()
@@ -120,22 +147,105 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     init {
         loadLocal()
-        reload(andCheck = true)
+        reload()
+        preloadSoundFont()
+    }
+
+    /** 后台预加载 SF2 钢琴音色。 */
+    private fun preloadSoundFont() {
+        viewModelScope.launch {
+            val url = settings.updateUrl.trim().ifEmpty { null }
+            sf2Status = "加载中..."
+            val sf2File = settings.sf2Filename.ifEmpty { "piano.sf2" }
+            val ok = soundFontSynth.loadSoundFont(url, sf2File)
+            sf2Status = if (ok) "已加载" else "未加载（使用合成音色）"
+            android.util.Log.i("AppViewModel", "SF2 preload: ok=$ok status=$sf2Status file=$sf2File")
+            // 同时获取可用音色列表
+            if (url != null) {
+                availableSoundFonts = soundFontSynth.fetchAvailableSoundFonts(url)
+            }
+        }
+    }
+
+    /** 切换到指定音色。失败时自动回退到之前的音色。 */
+    fun switchSoundFont(filename: String) {
+        if (sf2DownloadingFile != null) return
+        sf2DownloadingFile = filename
+        sf2Error = null
+        viewModelScope.launch {
+            val url = settings.updateUrl.trim()
+            val previousFile = soundFontSynth.currentSf2
+            val wasLoaded = soundFontSynth.sf2Loaded
+            android.util.Log.i("AppViewModel", "switchSoundFont: $filename url='$url' previous=$previousFile wasLoaded=$wasLoaded")
+
+            val ok = soundFontSynth.loadSoundFont(url.ifEmpty { null }, filename)
+            sf2DownloadingFile = null
+
+            if (ok) {
+                sf2Status = "已加载"
+                sf2Error = null
+                val next = settings.copy(sf2Filename = filename)
+                settings = next
+                withContext(Dispatchers.IO) { settingsStore.save(next) }
+                android.util.Log.i("AppViewModel", "switchSoundFont: success, file=$filename")
+            } else {
+                val failReason = soundFontSynth.loadStatus
+                android.util.Log.e("AppViewModel", "switchSoundFont: failed ($failReason), trying to restore $previousFile")
+                // 切换失败：尝试回退到之前的音色
+                if (wasLoaded && previousFile != filename) {
+                    val restored = soundFontSynth.loadSoundFont(url.ifEmpty { null }, previousFile)
+                    if (restored) {
+                        sf2Status = "已加载"
+                        sf2Error = "切换到 ${filename} 失败（已恢复原音色）：$failReason"
+                        android.util.Log.i("AppViewModel", "switchSoundFont: restored $previousFile")
+                    } else {
+                        sf2Status = "未加载（使用合成音色）"
+                        sf2Error = "切换失败且无法恢复：$failReason"
+                        android.util.Log.e("AppViewModel", "switchSoundFont: restore also failed!")
+                    }
+                } else {
+                    sf2Status = "切换失败"
+                    sf2Error = "加载失败：$failReason"
+                }
+            }
+        }
+    }
+
+    /** 刷新可用音色列表。 */
+    fun refreshSoundFontList() {
+        val url = settings.updateUrl.trim()
+        if (url.isEmpty()) return
+        viewModelScope.launch {
+            availableSoundFonts = soundFontSynth.fetchAvailableSoundFonts(url)
+        }
     }
 
     // ---------------------------------------------------------------- 曲库
 
-    fun reload(andCheck: Boolean = false) {
+    fun reload() {
         loading = true
         error = null
         timelines.clear()
         parseErrors.clear()
+
+        // 确保使用最新的数据源
+        val url = settings.updateUrl.trim()
+        android.util.Log.i("AppViewModel", "reload: url='$url', isOnline=${url.isNotEmpty()}")
+        baseSource = resolveBaseSource(settings)
+        source = CompositeLibrarySource(baseSource, userScoreStore)
+
         viewModelScope.launch {
             try {
+                android.util.Log.i("AppViewModel", "reload: 开始加载...")
                 val result = withContext(Dispatchers.IO) { source.load() }
-                // 打包时就把谱面解析掉，进页面前不用等
+                android.util.Log.i("AppViewModel", "reload: 成功, ${result.catalog.scores.size} 首曲目")
+                val online = onlineSource
                 withContext(Dispatchers.IO) {
                     for (score in result.catalog.scores) {
+                        // 在线模式：只解析已缓存的谱面，未缓存的留到用户打开时下载
+                        if (online != null && !online.isScoreCached(score.id) && !score.id.startsWith("user-")) {
+                            continue
+                        }
                         try {
                             timelines[score.id] = parser.parseString(source.scoreXml(score))
                         } catch (e: MusicXmlException) {
@@ -144,15 +254,42 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     }
                 }
                 library = result
-                if (andCheck) checkUpdate()
             } catch (e: Exception) {
+                android.util.Log.e("AppViewModel", "reload: 失败 - ${e.javaClass.simpleName}: ${e.message}", e)
                 error = e.message ?: "曲库加载失败"
-                // 本地库坏了也要让用户能靠更新修回来
-                if (andCheck) checkUpdate()
             } finally {
                 loading = false
             }
         }
+    }
+
+    /** 按需加载单曲谱面（在线模式用）。返回 true 表示解析成功。 */
+    var scoreDownloading by mutableStateOf<String?>(null)
+        private set
+
+    suspend fun ensureTimeline(score: ScoreMeta): Boolean {
+        if (timelines.containsKey(score.id)) return true
+        if (parseErrors.containsKey(score.id)) return false
+        scoreDownloading = score.id
+        return try {
+            withContext(Dispatchers.IO) {
+                val xml = source.scoreXml(score)
+                val tl = parser.parseString(xml)
+                timelines[score.id] = tl
+            }
+            true
+        } catch (e: Exception) {
+            parseErrors[score.id] = e.message ?: "下载/解析失败"
+            false
+        } finally {
+            scoreDownloading = null
+        }
+    }
+
+    /** 检查曲目谱面是否已缓存（在线模式用）。 */
+    fun isScoreCached(scoreId: String): Boolean {
+        if (!isOnlineMode) return true
+        return onlineSource?.isScoreCached(scoreId) ?: true
     }
 
     fun timelineOf(id: String): ScoreTimeline? = timelines[id]
@@ -287,12 +424,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** 切回内置包；已导入的包留在磁盘上，之后还能再切回来。 */
-    fun useBuiltinLibrary() {
+    /** 重置导入的曲库包，恢复使用在线数据源。 */
+    fun resetToOnlineSource() {
         val next = settings.copy(importedVersion = 0)
         settingsStore.save(next)
         settings = next
-        baseSource = builtinReader
+        baseSource = resolveBaseSource(next)
         source = CompositeLibrarySource(baseSource, userScoreStore)
         reload()
     }
@@ -347,241 +484,85 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    // ---------------------------------------------------------------- 增量更新
+    // ---------------------------------------------------------------- 设置
 
-    /**
-     * 查 manifest → 下包 → 校验 → 复制当前库到可写目录 → 合并 → 原子换名。
-     * 任何失败都只记到 updateState，不让用户卡在错误页。
-     *
-     * [manual] 表示用户点了「检查更新」：没填地址也要给反馈，不能静默返回。
-     */
-    fun checkUpdate(manual: Boolean = false) {
-        val url = settings.updateUrl.trim()
-        if (url.isEmpty()) {
-            if (manual) {
-                updateState = UpdateState.NoUpdate("还没填曲库更新地址，先在设置里填一下")
-            }
-            return
-        }
-        val now = updateState
-        if (now is UpdateState.Checking || now is UpdateState.Downloading) return
+    private var urlReloadJob: Job? = null
 
-        viewModelScope.launch(Dispatchers.IO) {
-            val ctx = getApplication<Application>()
-            var tmp: File? = null
-            try {
-                withContext(Dispatchers.Main) { updateState = UpdateState.Checking }
-                val manifestText = UpdateHttpClient.getText(UpdateHttpClient.manifestUrl(url))
-                val lib = library
-                // 本地曲库读不出来时也要能更新：用设置里记录的版本兜底，靠全量包整库修复
-                val version = lib?.manifest?.versionCode ?: settings.importedVersion
-                val libraryId = lib?.manifest?.libraryId ?: ""
-                val check = UpdateChecker.check(manifestText, version, libraryId)
-                if (!check.hasUpdate || check.info == null) {
-                    withContext(Dispatchers.Main) {
-                        updateState = UpdateState.NoUpdate(
-                            check.reason ?: "已是最新版本（v$version）"
-                        )
-                    }
-                    return@launch
-                }
-                val info = check.info
+    fun updateSettings(block: (SettingsSnapshot) -> SettingsSnapshot) {
+        val prev = settings
+        val next = block(prev)
+        settings = next
+        viewModelScope.launch(Dispatchers.IO) { settingsStore.save(next) }
 
-                val singleTargets = info.changedScores.mapNotNull { id ->
-                    info.scorePackages[id]?.let { id to it }
-                }
-                // 本地库不可用时没有可合并的基底，只能整库替换
-                val useSingleScore = lib != null && UpdateChecker.preferSingleScore(info)
-
-                val entries: Map<String, ByteArray>
-                if (useSingleScore) {
-                    // 按曲目逐个下载，最后合成一个累积 patch 再统一合并。
-                    val combined = linkedMapOf<String, ByteArray>()
-                    val packTexts = mutableListOf<String>()
-                    for ((index, target) in singleTargets.withIndex()) {
-                        val pkg = target.second
-                        val bytes = UpdateHttpClient.getBytesResumable(
-                            UpdateHttpClient.scorePackageUrl(url, pkg.packageName)
-                        ) { progress ->
-                            val overall = ((index * 100f + progress) / singleTargets.size)
-                                .toInt().coerceIn(0, 100)
-                            viewModelScope.launch(Dispatchers.Main) {
-                                updateState = UpdateState.Downloading(overall)
-                            }
-                        }
-                        val download = UpdateChecker.verifyBytes(bytes, pkg.sha256, pkg.size)
-                        if (!download.ok) {
-                            withContext(Dispatchers.Main) {
-                                updateState = UpdateState.NoUpdate(download.reason)
-                            }
-                            return@launch
-                        }
-                        val single = ZipReader.readAll(bytes)
-                        val packJson = single["pack.json"]?.toString(Charsets.UTF_8)
-                        if (packJson == null) {
-                            withContext(Dispatchers.Main) {
-                                updateState = UpdateState.NoUpdate("单曲包缺少 pack.json")
-                            }
-                            return@launch
-                        }
-                        packTexts.add(packJson)
-                        for ((path, data) in single) {
-                            if (path != "pack.json") combined[path] = data
-                        }
-                    }
-                    combined["pack.json"] = ScorePackageMerger.merge(
-                        packTexts,
-                        info.libraryId,
-                        info.latestVersionCode,
-                        info.latestVersionName,
-                        version,
-                        info.notes
-                    ).toByteArray(Charsets.UTF_8)
-                    entries = combined
-                } else {
-                    val bytes = UpdateHttpClient.getBytesResumable(
-                        UpdateHttpClient.packageUrl(url, info.packageName)
-                    ) { progress ->
-                        viewModelScope.launch(Dispatchers.Main) {
-                            updateState = UpdateState.Downloading(progress)
-                        }
-                    }
-                    val download = UpdateChecker.verifyDownload(bytes, info)
-                    if (!download.ok) {
-                        withContext(Dispatchers.Main) {
-                            updateState = UpdateState.NoUpdate(download.reason)
-                        }
-                        return@launch
-                    }
-                    entries = ZipReader.readAll(bytes)
-                }
-                val pack = PackImporter.check(entries, currentVersion = version)
-                if (!pack.ok || pack.manifest == null) {
-                    withContext(Dispatchers.Main) {
-                        updateState = UpdateState.NoUpdate(pack.reasons.joinToString("；"))
-                    }
-                    return@launch
-                }
-                if (pack.manifest.type != "patch" && pack.manifest.type != "full") {
-                    withContext(Dispatchers.Main) { updateState = UpdateState.NoUpdate("更新包类型不支持") }
-                    return@launch
-                }
-                val merged = if (pack.manifest.type == "full") {
-                    // 全量包直接整库替换，用来修复历史不一致或强制重新同步
-                    val stale = lib?.manifest?.files?.map { it.path }?.filter { it !in entries }.orEmpty()
-                    MergeResult(
-                        ok = true,
-                        reasons = emptyList(),
-                        plan = MergePlan(
-                            filesToWrite = entries,
-                            pathsToDelete = stale,
-                            versionCode = pack.manifest.versionCode,
-                            scoreCount = pack.catalog?.scores?.size ?: 0
-                        )
-                    )
-                } else {
-                    if (lib == null) {
-                        withContext(Dispatchers.Main) {
-                            updateState = UpdateState.NoUpdate("本地曲库不可用，需要后台发一个全量包才能修复")
-                        }
-                        return@launch
-                    }
-                    PackMerger.plan(lib.manifest, lib.catalog, pack.manifest, entries, version)
-                }
-                if (!merged.ok || merged.plan == null) {
-                    withContext(Dispatchers.Main) {
-                        updateState = UpdateState.NoUpdate(merged.reasons.joinToString("；"))
-                    }
-                    return@launch
-                }
-                val plan = merged.plan
-
-                // 写入前检查磁盘空间（需求 9）
-                val root = File(ctx.filesDir, "library")
-                root.mkdirs()
-                val totalBytes = plan.filesToWrite.values.sumOf { it.size.toLong() }
-                val spaceError = checkDiskSpace(root, totalBytes * 2)
-                if (spaceError != null) {
-                    withContext(Dispatchers.Main) { updateState = UpdateState.NoUpdate(spaceError) }
-                    return@launch
-                }
-
-                // 内置库在 assets 里不可写，先把当前完整库复制到本地临时目录再合并
-                tmp = File(root, ".tmp-${System.currentTimeMillis()}")
-                for (f in lib?.manifest?.files.orEmpty()) {
-                    val out = File(tmp, f.path)
-                    out.parentFile?.mkdirs()
-                    out.writeBytes(source.fileBytes(f.path))
-                }
-                for (path in plan.pathsToDelete) File(tmp, path).delete()
-                for ((path, data) in plan.filesToWrite) {
-                    val out = File(tmp, path)
-                    out.parentFile?.mkdirs()
-                    out.writeBytes(data)
-                }
-
-                val newManifest = PackManifest.fromJson(String(plan.filesToWrite["pack.json"]!!))
-                val manifestPaths = newManifest.files.map { it.path }.toSet()
-                val missing = pack.catalog?.scores
-                    ?.map { it.scorePath }
-                    ?.filter { it !in manifestPaths }
-                    .orEmpty()
-                if (missing.isNotEmpty()) {
-                    withContext(Dispatchers.Main) {
-                        updateState = UpdateState.NoUpdate(
-                            "更新包的 catalog 引用了缺失文件：${missing.take(3).joinToString("、")}"
-                        )
-                    }
-                    return@launch
-                }
-                val verified = PackVerifier.verifyFiles(newManifest) { path ->
-                    File(tmp, path).takeIf { it.isFile }?.readBytes()
-                }
-                if (!verified.ok) {
-                    withContext(Dispatchers.Main) {
-                        updateState = UpdateState.NoUpdate(verified.failures.joinToString("；"))
-                    }
-                    return@launch
-                }
-
-                root.mkdirs()
-                val dest = File(root, plan.versionCode.toString())
-                val backup = File(root, ".backup-${System.currentTimeMillis()}")
-                if (dest.exists() && !dest.renameTo(backup)) {
-                    throw IllegalStateException("旧版曲库无法备份，更新已中止")
-                }
-                if (!tmp.renameTo(dest)) {
-                    if (backup.exists()) backup.renameTo(dest)
-                    throw IllegalStateException("新曲库无法就位，已恢复原状")
-                }
-                backup.deleteRecursively()
-
-                val next = settings.copy(importedVersion = plan.versionCode)
-                settingsStore.save(next)
-                withContext(Dispatchers.Main) {
-                    settings = next
-                    baseSource = ImportedLibrarySource(dest)
-                    source = CompositeLibrarySource(baseSource, userScoreStore)
-                    updateState = UpdateState.Updated(
-                        plan.versionCode, info.latestVersionName, plan.scoreCount, info.notes
-                    )
-                    reload()
-                }
-            } catch (e: Exception) {
-                tmp?.deleteRecursively()
-                withContext(Dispatchers.Main) {
-                    updateState = UpdateState.NoUpdate("检查更新失败：${e.message ?: "网络不可达"}（不影响离线使用）")
+        // 服务器 URL 变化时，防抖 1 秒后重新加载曲库 + SF2
+        if (prev.updateUrl.trim() != next.updateUrl.trim()) {
+            urlReloadJob?.cancel()
+            urlReloadJob = viewModelScope.launch {
+                delay(1000)
+                baseSource = resolveBaseSource(next)
+                source = CompositeLibrarySource(baseSource, userScoreStore)
+                reload()
+                // URL 变了且 SF2 还没加载，尝试从新 URL 下载
+                if (!soundFontSynth.sf2Loaded) {
+                    preloadSoundFont()
                 }
             }
         }
     }
 
-    // ---------------------------------------------------------------- 设置
+    /** 手动触发刷新在线曲库。 */
+    fun refreshOnlineLibrary() {
+        reload()
+    }
 
-    fun updateSettings(block: (SettingsSnapshot) -> SettingsSnapshot) {
-        val next = block(settings)
-        settings = next
-        viewModelScope.launch(Dispatchers.IO) { settingsStore.save(next) }
+    /** 连接测试结果。 */
+    var connectionTestResult by mutableStateOf<String?>(null)
+        private set
+
+    /** 测试服务器连接，在设置页直接显示结果。 */
+    fun testConnection() {
+        val url = settings.updateUrl.trim()
+        if (url.isEmpty()) {
+            connectionTestResult = "❌ 请先填写服务器地址"
+            return
+        }
+        connectionTestResult = "⏳ 正在测试连接..."
+        viewModelScope.launch(Dispatchers.IO) {
+            val testUrl = "$url/app/catalog"
+            try {
+                val begin = System.currentTimeMillis()
+                val conn = java.net.URL(testUrl).openConnection() as java.net.HttpURLConnection
+                conn.connectTimeout = 5000
+                conn.readTimeout = 10000
+                conn.requestMethod = "GET"
+                try {
+                    val code = conn.responseCode
+                    val body = if (code in 200..299) {
+                        conn.inputStream.use { it.bufferedReader().readText() }
+                    } else {
+                        conn.errorStream?.bufferedReader()?.readText() ?: ""
+                    }
+                    val elapsed = System.currentTimeMillis() - begin
+                    if (code in 200..299) {
+                        val json = org.json.JSONObject(body)
+                        val count = json.getJSONArray("scores").length()
+                        withContext(Dispatchers.Main) {
+                            connectionTestResult = "✅ 连接成功！（${elapsed}ms）\n服务器返回 $count 首曲目\nURL: $testUrl\nHTTP $code"
+                        }
+                    } else {
+                        withContext(Dispatchers.Main) {
+                            connectionTestResult = "❌ 服务器返回错误\nHTTP $code\nURL: $testUrl\n响应: ${body.take(200)}"
+                        }
+                    }
+                } finally {
+                    conn.disconnect()
+                }
+            } catch (e: Exception) {
+                withContext(Dispatchers.Main) {
+                    connectionTestResult = "❌ 连接失败\n${e.javaClass.simpleName}: ${e.message}\nURL: $testUrl"
+                }
+            }
+        }
     }
 
     fun scoreById(id: String): ScoreMeta? = library?.catalog?.scores?.firstOrNull { it.id == id }
@@ -680,20 +661,6 @@ sealed interface UserImportState {
     data object Running : UserImportState
     data class Success(val title: String) : UserImportState
     data class Failed(val reason: String) : UserImportState
-}
-
-/** 局域网更新状态。失败按"无更新"记录，不阻塞曲库使用。 */
-sealed interface UpdateState {
-    data object Idle : UpdateState
-    data object Checking : UpdateState
-    data class Downloading(val progress: Int) : UpdateState
-    data class Updated(
-        val version: Int,
-        val versionName: String,
-        val scoreCount: Int,
-        val note: String
-    ) : UpdateState
-    data class NoUpdate(val reason: String? = null) : UpdateState
 }
 
 /** 手动导入的状态，设置页据此显示进度或错误原因。 */

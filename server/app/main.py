@@ -6,6 +6,7 @@
 import hashlib
 import io
 import json
+import os
 import re
 import secrets
 import shutil
@@ -24,7 +25,6 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from app.audio import AudioError, normalize_bitrate, probe_audio, transcode_to_m4a
-
 from app.db import (
     DB_PATH,
     FILES_DIR,
@@ -32,8 +32,8 @@ from app.db import (
     LIBRARY_ID,
     PACKAGES_DIR,
     PORT,
+    SOUNDFONT_DIR,
     UPLOADS_DIR,
-    engine,
     AdminUser,
     ImportJob,
     Release,
@@ -44,15 +44,38 @@ from app.db import (
     SessionLocal,
     Setting,
     ValidationResult,
+    engine,
     init_db,
     now_iso,
 )
 from app.packer import build_full_pack, build_manifest, build_patch_pack, sha256_of
 from app.parser import ScoreParseError, inspect_midi, inspect_xml
 from app.preview import build_timeline
+from app.schemas import (
+    CreateScoreRequest,
+    LoginRequest,
+    LoginResponse,
+    PatchAudioRequest,
+    PatchScoreRequest,
+    PatchSettingsRequest,
+    ResolveValidationRequest,
+)
 from app.validator import validate_score
 
-TOKENS = {}
+SESSION_TTL_SECONDS = int(os.environ.get("SESSION_TTL", "86400"))  # 默认 24 小时
+
+# token → (username, created_at_timestamp)
+TOKENS: dict[str, tuple[str, float]] = {}
+
+
+def _clean_expired_sessions():
+    """清理过期会话"""
+    import time
+
+    now = time.time()
+    expired = [t for t, (_, ts) in TOKENS.items() if now - ts > SESSION_TTL_SECONDS]
+    for t in expired:
+        del TOKENS[t]
 security = HTTPBearer(auto_error=False)
 
 
@@ -86,21 +109,47 @@ async def lifespan(_app):
 
 
 app = FastAPI(title="钢琴曲库后台", lifespan=lifespan)
+
+CORS_ORIGINS = os.environ.get(
+    "CORS_ORIGINS",
+    "http://localhost:5173,http://127.0.0.1:5173",
+).split(",")
+
+COOKIE_NAME = "piano_session"
+COOKIE_SECURE = os.environ.get("COOKIE_SECURE", "false").lower() == "true"
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_origins=CORS_ORIGINS,
+    allow_credentials=True,
+    allow_methods=["GET", "POST", "PATCH", "DELETE"],
+    allow_headers=["Authorization", "Content-Type", "X-Requested-With"],
 )
 api = APIRouter(prefix="/api")
 
 
+def _extract_token(request: Request, credentials: HTTPAuthorizationCredentials | None) -> str | None:
+    """优先 Bearer header，再 HttpOnly Cookie — 兼容 Android（Bearer）和 Web（Cookie）"""
+    if credentials and credentials.credentials:
+        return credentials.credentials
+    return request.cookies.get(COOKIE_NAME)
+
+
 def require_login(
+    request: Request,
     credentials: HTTPAuthorizationCredentials | None = Depends(security),
 ):
-    if credentials is None or credentials.credentials not in TOKENS:
+    import time
+
+    _clean_expired_sessions()
+    token = _extract_token(request, credentials)
+    if token is None or token not in TOKENS:
         raise HTTPException(status_code=401, detail="请先登录")
-    return TOKENS[credentials.credentials]
+    username, created_at = TOKENS[token]
+    if time.time() - created_at > SESSION_TTL_SECONDS:
+        del TOKENS[token]
+        raise HTTPException(status_code=401, detail="会话已过期，请重新登录")
+    return username
 
 
 def _decode(text, fallback):
@@ -166,6 +215,22 @@ def job_dict(job):
     }
 
 
+def _release_diff_summary(release) -> str:
+    """从 manifest_json 生成差异摘要：新增/修改/删除了多少曲目文件。"""
+    snapshot = _decode(release.manifest_json, {})
+    added = snapshot.get("added", [])
+    modified = snapshot.get("modified", [])
+    deleted = snapshot.get("deleted", [])
+    parts = []
+    if added:
+        parts.append(f"+{len(added)} 新增")
+    if modified:
+        parts.append(f"~{len(modified)} 修改")
+    if deleted:
+        parts.append(f"-{len(deleted)} 删除")
+    return "，".join(parts) if parts else ("全量包" if release.type == "full" else "无变更")
+
+
 def release_dict(release):
     with SessionLocal() as session:
         row = session.query(Setting).filter_by(key="active_release_id").first()
@@ -179,6 +244,7 @@ def release_dict(release):
         "baseVersionCode": release.base_version_code,
         "package": Path(release.package_path).name,
         "notes": release.notes,
+        "diffSummary": _release_diff_summary(release),
         "createdAt": release.created_at,
     }
 
@@ -260,28 +326,80 @@ def _save_file(session, score_id, relative_path, data, kind):
 
 # ------------------------------------------------------------------ 认证
 
-@api.post("/auth/login")
-def login(payload: dict = Body(...)):
-    username = str(payload.get("username", ""))
-    password = str(payload.get("password", ""))
+LOGIN_ATTEMPTS: dict[str, list[float]] = {}  # ip → [timestamps]
+LOGIN_MAX_ATTEMPTS = int(os.environ.get("LOGIN_MAX_ATTEMPTS", "5"))
+LOGIN_WINDOW_SECONDS = int(os.environ.get("LOGIN_WINDOW_SECONDS", "300"))
+
+
+def _check_rate_limit(request: Request):
+    import time
+
+    ip = request.client.host if request.client else "unknown"
+    now = time.time()
+    attempts = LOGIN_ATTEMPTS.setdefault(ip, [])
+    # 清理窗口外的记录
+    LOGIN_ATTEMPTS[ip] = [t for t in attempts if now - t < LOGIN_WINDOW_SECONDS]
+    if len(LOGIN_ATTEMPTS[ip]) >= LOGIN_MAX_ATTEMPTS:
+        raise HTTPException(status_code=429, detail="登录尝试过于频繁，请稍后再试")
+    LOGIN_ATTEMPTS[ip].append(now)
+
+
+@api.post("/auth/login", response_model=LoginResponse)
+def login(payload: LoginRequest, request: Request, response: Response):
+    _check_rate_limit(request)
+    import bcrypt as _bcrypt
+
     with SessionLocal() as session:
-        user = session.query(AdminUser).filter_by(username=username).first()
-    digest = hashlib.sha256(password.encode("utf-8")).hexdigest()
-    if user is None or not secrets.compare_digest(user.password_hash, digest):
-        raise HTTPException(status_code=401, detail="用户名或密码错误")
+        user = session.query(AdminUser).filter_by(username=payload.username).first()
+        if user is None:
+            raise HTTPException(status_code=401, detail="用户名或密码错误")
+
+        pw_bytes = payload.password.encode("utf-8")
+        stored = user.password_hash
+
+        if stored.startswith("$2"):
+            # bcrypt hash — 新格式
+            if not _bcrypt.checkpw(pw_bytes, stored.encode("utf-8")):
+                raise HTTPException(status_code=401, detail="用户名或密码错误")
+        else:
+            # 旧 SHA-256 hash — 平滑迁移
+            digest = hashlib.sha256(pw_bytes).hexdigest()
+            if not secrets.compare_digest(stored, digest):
+                raise HTTPException(status_code=401, detail="用户名或密码错误")
+            # 验证通过，升级为 bcrypt
+            user.password_hash = _bcrypt.hashpw(pw_bytes, _bcrypt.gensalt()).decode("utf-8")
+            session.commit()
+
+    import time
 
     token = secrets.token_urlsafe(32)
-    TOKENS[token] = username
-    return {"token": token, "username": username}
+    TOKENS[token] = (payload.username, time.time())
+
+    # 设置 HttpOnly Cookie — Web 端使用 Cookie 认证
+    response.set_cookie(
+        key=COOKIE_NAME,
+        value=token,
+        httponly=True,
+        samesite="strict",
+        secure=COOKIE_SECURE,
+        max_age=SESSION_TTL_SECONDS,
+        path="/",
+    )
+    # 同时返回 JSON token — Android 端使用 Bearer 认证
+    return LoginResponse(token=token, username=payload.username)
 
 
 @api.post("/auth/logout")
 def logout(
+    request: Request,
+    response: Response,
     credentials: HTTPAuthorizationCredentials | None = Depends(security),
     _user: str = Depends(require_login),
 ):
-    if credentials is not None:
-        TOKENS.pop(credentials.credentials, None)
+    token = _extract_token(request, credentials)
+    if token:
+        TOKENS.pop(token, None)
+    response.delete_cookie(COOKIE_NAME, path="/")
     return {"ok": True}
 
 
@@ -439,7 +557,7 @@ def confirm_job(job_id: str, _user: str = Depends(require_login)):
                 raise HTTPException(
                     status_code=400,
                     detail=f"MIDI 转 MusicXML 失败：{exc}",
-                )
+                ) from exc
             score_bytes = xml_text.encode("utf-8")
         else:
             score_bytes = raw_bytes
@@ -490,22 +608,40 @@ def delete_job(job_id: str, _user: str = Depends(require_login)):
 # ------------------------------------------------------------------ 曲目
 
 @api.get("/scores")
-def list_scores(_user: str = Depends(require_login)):
+def list_scores(
+    page: int = 1,
+    page_size: int = 50,
+    search: str | None = None,
+    difficulty: str | None = None,
+    status: str | None = None,
+    _user: str = Depends(require_login),
+):
     with SessionLocal() as session:
-        scores = session.query(Score).order_by(Score.sort_weight, Score.id).all()
-        return [score_dict(score) for score in scores]
+        query = session.query(Score)
+        if search:
+            pattern = f"%{search}%"
+            query = query.filter(Score.title.ilike(pattern) | Score.composer.ilike(pattern))
+        if difficulty:
+            query = query.filter(Score.difficulty == difficulty)
+        if status:
+            query = query.filter(Score.status == status)
+        total = query.count()
+        scores = query.order_by(Score.sort_weight, Score.id).offset((page - 1) * page_size).limit(page_size).all()
+        return {
+            "items": [score_dict(score) for score in scores],
+            "total": total,
+            "page": page,
+            "pageSize": page_size,
+        }
 
 
 @api.post("/scores")
-def create_score(payload: dict = Body(...), _user: str = Depends(require_login)):
-    title = str(payload.get("title", "")).strip()
-    if not title:
-        raise HTTPException(status_code=400, detail="标题不能为空")
+def create_score(payload: CreateScoreRequest, _user: str = Depends(require_login)):
     score_id = f"score-{uuid.uuid4().hex[:10]}"
     score = Score(
         id=score_id,
-        title=title,
-        score_path=str(payload.get("scorePath") or f"scores/{score_id}.musicxml"),
+        title=payload.title.strip(),
+        score_path=payload.score_path or f"scores/{score_id}.musicxml",
         status="draft",
     )
     with SessionLocal() as session:
@@ -541,22 +677,42 @@ EDITABLE = {
     "sortWeight": "sort_weight",
 }
 
+EDITABLE_BY_FIELD = {
+    "title": "title",
+    "composer": "composer",
+    "arranger": "arranger",
+    "difficulty": "difficulty",
+    "key_signature": "key_signature",
+    "time_signature": "time_signature",
+    "bpm": "bpm",
+    "duration_sec": "duration_sec",
+    "pitch_low": "pitch_low",
+    "pitch_high": "pitch_high",
+    "cover_path": "cover_path",
+    "midi_path": "midi_path",
+    "copyright": "copyright",
+    "sort_weight": "sort_weight",
+}
+
 
 @api.patch("/scores/{score_id}")
 def patch_score(
     score_id: str,
-    payload: dict = Body(...),
+    payload: PatchScoreRequest,
     _user: str = Depends(require_login),
 ):
     with SessionLocal() as session:
         score = session.get(Score, score_id)
         if score is None:
             raise HTTPException(status_code=404, detail="曲目不存在")
-        for key, column in EDITABLE.items():
-            if key in payload:
-                setattr(score, column, payload[key])
-        if "tags" in payload:
-            score.tags_json = json.dumps(payload["tags"] or [], ensure_ascii=False)
+        updates = payload.model_dump(exclude_unset=True, by_alias=False)
+        tags = updates.pop("tags", None)
+        for field_name, value in updates.items():
+            column = EDITABLE_BY_FIELD.get(field_name)
+            if column:
+                setattr(score, column, value)
+        if tags is not None:
+            score.tags_json = json.dumps(tags, ensure_ascii=False)
         score.updated_at = now_iso()
         session.commit()
         session.refresh(score)
@@ -729,7 +885,7 @@ async def upload_audio(
 @api.patch("/scores/{score_id}/audio")
 def patch_audio(
     score_id: str,
-    payload: dict = Body(...),
+    payload: PatchAudioRequest,
     _user: str = Depends(require_login),
 ):
     """对齐参数：音频延迟 offsetMs、默认音源 defaultTrack、BPM。"""
@@ -738,21 +894,13 @@ def patch_audio(
         if score is None:
             raise HTTPException(status_code=404, detail="曲目不存在")
         audio = _decode(score.audio_json, _default_audio(score.bpm))
-        if "offsetMs" in payload:
-            try:
-                audio["offsetMs"] = int(payload["offsetMs"])
-            except (TypeError, ValueError) as exc:
-                raise HTTPException(status_code=400, detail="offsetMs 必须是整数") from exc
-        if "defaultTrack" in payload:
-            if payload["defaultTrack"] not in TRACKS:
-                raise HTTPException(status_code=400, detail="默认音源必须是 demo/accompaniment/metronome")
-            audio["defaultTrack"] = payload["defaultTrack"]
-        if "bpm" in payload:
-            try:
-                score.bpm = int(payload["bpm"])
-                audio["bpm"] = score.bpm
-            except (TypeError, ValueError) as exc:
-                raise HTTPException(status_code=400, detail="BPM 必须是整数") from exc
+        if payload.offset_ms is not None:
+            audio["offsetMs"] = payload.offset_ms
+        if payload.default_track is not None:
+            audio["defaultTrack"] = payload.default_track
+        if payload.bpm is not None:
+            score.bpm = payload.bpm
+            audio["bpm"] = score.bpm
         score.audio_json = json.dumps(audio, ensure_ascii=False)
         score.updated_at = now_iso()
         session.commit()
@@ -814,11 +962,17 @@ def stream_audio(
     request: Request,
     token: str | None = None,
 ):
-    """试听：支持 Range，浏览器 <audio> 只能通过 ?token= 传令牌。"""
-    authorized = token in TOKENS
+    """试听：支持 Range。认证优先级：Cookie > Bearer header > query token（兼容旧版）。"""
+    # Cookie 认证（Web 端 <audio src> 自动带 Cookie）
+    cookie_token = request.cookies.get(COOKIE_NAME)
+    authorized = cookie_token is not None and cookie_token in TOKENS
     if not authorized:
+        # Bearer header 认证（Android / API 客户端）
         header = request.headers.get("authorization", "")
         authorized = header.startswith("Bearer ") and header[7:] in TOKENS
+    if not authorized and token:
+        # query token 兼容（即将弃用）
+        authorized = token in TOKENS
     if not authorized:
         raise HTTPException(status_code=401, detail="请先登录")
 
@@ -838,11 +992,10 @@ def stream_audio(
     if not target.is_file():
         raise HTTPException(status_code=404, detail="音频文件已丢失")
 
-    data = target.read_bytes()
-    size = len(data)
+    size = target.stat().st_size
     headers = {"Accept-Ranges": "bytes"}
-    header = request.headers.get("range", "")
-    match = re.match(r"bytes=(\d+)-(\d*)", header)
+    range_header = request.headers.get("range", "")
+    match = re.match(r"bytes=(\d+)-(\d*)", range_header)
     if match:
         start = int(match.group(1))
         end = int(match.group(2)) if match.group(2) else size - 1
@@ -852,18 +1005,22 @@ def stream_audio(
                 headers={"Content-Range": f"bytes */{size}"},
             )
         end = min(end, size - 1)
+        length = end - start + 1
+        with open(target, "rb") as f:
+            f.seek(start)
+            chunk = f.read(length)
         return Response(
-            content=data[start:end + 1],
+            content=chunk,
             status_code=206,
             media_type="audio/mp4",
             headers={
                 **headers,
                 "Content-Range": f"bytes {start}-{end}/{size}",
-                "Content-Length": str(end - start + 1),
+                "Content-Length": str(length),
             },
         )
-    return Response(
-        content=data,
+    return FileResponse(
+        path=target,
         media_type="audio/mp4",
         headers={**headers, "Content-Length": str(size)},
     )
@@ -1000,14 +1157,14 @@ def list_validation(score_id: str, _user: str = Depends(require_login)):
 @api.patch("/validation/{result_id}")
 def resolve_validation(
     result_id: int,
-    payload: dict = Body(...),
+    payload: ResolveValidationRequest,
     _user: str = Depends(require_login),
 ):
     with SessionLocal() as session:
         row = session.get(ValidationResult, result_id)
         if row is None:
             raise HTTPException(status_code=404, detail="校验结果不存在")
-        row.resolved = bool(payload.get("resolved", True))
+        row.resolved = payload.resolved
         session.commit()
         session.refresh(row)
         return _validation_dict(row)
@@ -1467,9 +1624,10 @@ def get_settings(_user: str = Depends(require_login)):
 
 
 @api.patch("/settings")
-def patch_settings(payload: dict = Body(...), _user: str = Depends(require_login)):
+def patch_settings(payload: PatchSettingsRequest, _user: str = Depends(require_login)):
+    extras = payload.model_extra or {}
     with SessionLocal() as session:
-        for key, value in payload.items():
+        for key, value in extras.items():
             row = session.query(Setting).filter_by(key=str(key)).first()
             if row is None:
                 session.add(Setting(key=str(key), value=str(value)))
@@ -1494,6 +1652,95 @@ def library_health():
         "versionCode": release.version_code if release else 0,
         "versionName": release.version_name if release else "",
     }
+
+
+# ------------------------------------------------------------------ App 在线 API
+# 这些接口供 App 直接访问（无需管理员登录），实现"在线曲库"功能。
+# App 启动时拉取 catalog → 展示列表 → 用户点击时按需下载谱面/音频。
+
+@app.get("/app/catalog")
+def app_catalog():
+    """返回所有已发布曲目的元数据（不含文件内容），供 App 在线浏览。"""
+    with SessionLocal() as session:
+        scores = (
+            session.query(Score)
+            .filter(Score.status == "published")
+            .order_by(Score.sort_weight, Score.id)
+            .all()
+        )
+        items = []
+        for s in scores:
+            audio_raw = _decode(s.audio_json, {})
+            tags = _decode(s.tags_json, [])
+            items.append({
+                "id": s.id,
+                "title": s.title,
+                "composer": s.composer or "",
+                "arranger": s.arranger or "",
+                "difficulty": s.difficulty or "beginner",
+                "keySignature": s.key_signature or "",
+                "timeSignature": s.time_signature or "",
+                "bpm": s.bpm or 120,
+                "durationSec": s.duration_sec or 0,
+                "pitchRange": {
+                    "low": s.pitch_low or 21,
+                    "high": s.pitch_high or 108,
+                },
+                "tags": tags,
+                "scorePath": s.score_path or "",
+                "hasFingering": bool(s.has_fingering),
+                "hasPedal": bool(s.has_pedal),
+                "copyright": s.copyright or "",
+                "audio": audio_raw,
+                "updatedAt": s.updated_at or "",
+            })
+        return {"scores": items}
+
+
+@app.get("/app/scores/{score_id}/xml")
+def app_score_xml(score_id: str):
+    """按需下载单曲谱面 MusicXML。"""
+    with SessionLocal() as session:
+        score = session.get(Score, score_id)
+        if score is None or score.status != "published":
+            raise HTTPException(status_code=404, detail="曲目不存在或未发布")
+        row = session.query(ScoreFile).filter_by(
+            score_id=score_id, path=score.score_path
+        ).first()
+        if row is None:
+            raise HTTPException(status_code=404, detail="谱面文件不存在")
+    source = FILES_DIR / row.path
+    if not source.is_file():
+        raise HTTPException(status_code=500, detail="谱面文件丢失")
+    return Response(
+        content=source.read_bytes(),
+        media_type="application/xml",
+        headers={"Content-Disposition": f'attachment; filename="{score_id}.musicxml"'},
+    )
+
+
+@app.get("/app/scores/{score_id}/audio/{track}")
+def app_score_audio(score_id: str, track: str, request: Request):
+    """按需下载/流式播放单曲音频（支持 Range）。track: demo / accompaniment / metronome"""
+    if track not in ("demo", "accompaniment", "metronome"):
+        raise HTTPException(status_code=400, detail="无效音轨")
+    with SessionLocal() as session:
+        score = session.get(Score, score_id)
+        if score is None or score.status != "published":
+            raise HTTPException(status_code=404, detail="曲目不存在或未发布")
+        audio = _decode(score.audio_json, {})
+        path = audio.get(track)
+        if not path:
+            raise HTTPException(status_code=404, detail=f"没有{track}音频")
+        row = session.query(ScoreFile).filter_by(score_id=score_id, path=path).first()
+    if row is None:
+        raise HTTPException(status_code=404, detail="音频文件记录不存在")
+    source = FILES_DIR / row.path
+    if not source.is_file():
+        raise HTTPException(status_code=404, detail="音频文件丢失")
+    return _range_response(
+        source.read_bytes(), request, "audio/mp4", download_name=f"{score_id}-{track}.m4a"
+    )
 
 
 @app.get("/library/manifest.json")
@@ -1532,14 +1779,217 @@ def library_package(filename: str, request: Request):
     )
 
 
+# ------------------------------------------------------------------ SoundFont 音色文件
+# App 启动时下载 SF2 钢琴音色，放在 data/soundfont/ 目录下。
+
+@app.get("/app/soundfonts")
+def app_soundfont_list():
+    """返回服务器上所有可用的 SF2 音色列表。"""
+    items = []
+    for f in sorted(SOUNDFONT_DIR.iterdir()):
+        if f.is_file() and f.suffix.lower() == ".sf2":
+            # 尝试读取同名 .json 描述文件
+            desc_file = f.with_suffix(".json")
+            desc = {}
+            if desc_file.is_file():
+                desc = _decode(desc_file.read_text("utf-8"), {}) or {}
+            items.append({
+                "filename": f.name,
+                "size": f.stat().st_size,
+                "label": desc.get("label", f.stem),
+                "description": desc.get("description", ""),
+                "downloadUrl": f"/app/soundfont/{f.name}",
+            })
+    return {"soundfonts": items}
+
+
+@app.get("/app/soundfont/{filename}")
+def app_soundfont(filename: str, request: Request):
+    """提供 SF2 钢琴音色文件下载，支持 Range 请求。"""
+    client = request.client.host if request.client else "unknown"
+    print(f"[SF2] 下载请求: {filename} from {client}", flush=True)
+    name = Path(filename).name
+    if name != filename or ".." in filename:
+        print(f"[SF2] 拒绝: 非法文件名 {filename}", flush=True)
+        raise HTTPException(status_code=400, detail="非法文件名")
+    path = SOUNDFONT_DIR / name
+    if not path.is_file():
+        print(f"[SF2] 文件不存在: {path}", flush=True)
+        raise HTTPException(status_code=404, detail="音色文件不存在，请将 .sf2 文件放入 server/data/soundfont/ 目录")
+    size_mb = path.stat().st_size / (1024 * 1024)
+    print(f"[SF2] 开始传输: {name} ({size_mb:.1f}MB) → {client}", flush=True)
+    return FileResponse(path, media_type="application/octet-stream", filename=name)
+
+
+@api.post("/soundfont/upload")
+async def upload_soundfont(
+    file: UploadFile = File(...),
+    _user: str = Depends(require_login),
+):
+    """管理员上传 SF2 音色文件。"""
+    data = await file.read()
+    if len(data) < 100:
+        raise HTTPException(status_code=400, detail="文件太小，不是有效的 SF2")
+    # SF2 文件以 RIFF 头开始
+    if data[:4] != b"RIFF":
+        raise HTTPException(status_code=400, detail="不是有效的 SoundFont 文件（缺少 RIFF 头）")
+
+    name = _safe_name(file.filename)
+    if not name.lower().endswith(".sf2"):
+        name += ".sf2"
+    target = SOUNDFONT_DIR / name
+    target.write_bytes(data)
+
+    # 同时保存为 piano.sf2（App 默认下载的文件名）
+    piano = SOUNDFONT_DIR / "piano.sf2"
+    if target.name != "piano.sf2":
+        shutil.copy2(target, piano)
+
+    return {
+        "ok": True,
+        "filename": name,
+        "size": len(data),
+        "path": f"/app/soundfont/{name}",
+        "defaultPath": "/app/soundfont/piano.sf2",
+    }
+
+
+# ------------------------------------------------------------------ 合成音频
+# 把 MusicXML 曲谱用 SF2 渲染成 M4A 音频，供 App 下载播放。
+
+SYNTH_CACHE = FILES_DIR / "synth"
+
+
+def _default_sf2() -> Path:
+    """选择默认 SF2 音色。跳过无法被 fluidsynth 加载的文件。"""
+    import struct
+    for name in ("fluidr3-gm.sf2", "piano.sf2", "salamander-grand.sf2"):
+        p = SOUNDFONT_DIR / name
+        if not p.is_file():
+            continue
+        # 校验 RIFF 头大小是否与实际文件大小匹配（排除 SF3 伪装文件）
+        with open(p, "rb") as f:
+            header = f.read(12)
+        if len(header) < 12:
+            continue
+        magic, riff_size, form = struct.unpack("<4sI4s", header)
+        if magic != b"RIFF" or form != b"sfbk":
+            continue
+        actual_size = p.stat().st_size
+        if abs(actual_size - (riff_size + 8)) > 1024:
+            # RIFF 大小与实际不符，可能是 SF3 格式
+            continue
+        return p
+    raise HTTPException(status_code=500, detail="没有可用的 SF2 音色文件")
+
+
+@api.post("/scores/{score_id}/synthesize")
+def synthesize_score(
+    score_id: str,
+    payload: dict | None = Body(default=None),
+    _user: str = Depends(require_login),
+):
+    """管理后台：为指定曲目合成 SF2 音频。可选指定 sf2 文件名。"""
+    from app.synthesizer import SynthError, synthesize
+
+    sf2_name = (payload or {}).get("sf2", None)
+    if sf2_name:
+        sf2_path = SOUNDFONT_DIR / sf2_name
+        if not sf2_path.is_file():
+            raise HTTPException(status_code=400, detail=f"SF2 文件不存在：{sf2_name}")
+    else:
+        sf2_path = _default_sf2()
+
+    with SessionLocal() as session:
+        score = session.get(Score, score_id)
+        if score is None:
+            raise HTTPException(status_code=404, detail="曲目不存在")
+        row = session.query(ScoreFile).filter_by(
+            score_id=score_id, path=score.score_path
+        ).first()
+        if row is None:
+            raise HTTPException(status_code=400, detail="曲目还没有谱面文件")
+        source = FILES_DIR / row.path
+        if not source.is_file():
+            raise HTTPException(status_code=500, detail="谱面文件丢失")
+        xml_text = source.read_text("utf-8")
+
+    SYNTH_CACHE.mkdir(parents=True, exist_ok=True)
+    output = SYNTH_CACHE / f"{score_id}.m4a"
+    try:
+        synthesize(xml_text, sf2_path, output)
+    except SynthError as exc:
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
+
+    size = output.stat().st_size
+
+    # 注册为曲目的 demo 音轨
+    with SessionLocal() as session:
+        score = session.get(Score, score_id)
+        if score:
+            synth_relative = f"synth/{score_id}.m4a"
+            _save_file(session, score_id, synth_relative, output.read_bytes(), "audio")
+            audio = _decode(score.audio_json, _default_audio(score.bpm))
+            audio["demo"] = synth_relative
+            score.audio_json = json.dumps(audio, ensure_ascii=False)
+            score.updated_at = now_iso()
+            session.commit()
+
+    return {
+        "ok": True,
+        "scoreId": score_id,
+        "size": size,
+        "sf2": sf2_path.name,
+        "path": f"/app/scores/{score_id}/synth",
+    }
+
+
+@app.get("/app/scores/{score_id}/synth")
+def app_score_synth(score_id: str, request: Request):
+    """App 端下载合成音频（无需登录）。如果还没合成过，实时生成。"""
+    from app.synthesizer import SynthError, synthesize
+
+    SYNTH_CACHE.mkdir(parents=True, exist_ok=True)
+    output = SYNTH_CACHE / f"{score_id}.m4a"
+
+    if not output.is_file():
+        # 实时合成
+        with SessionLocal() as session:
+            score = session.get(Score, score_id)
+            if score is None or score.status != "published":
+                raise HTTPException(status_code=404, detail="曲目不存在或未发布")
+            row = session.query(ScoreFile).filter_by(
+                score_id=score_id, path=score.score_path
+            ).first()
+            if row is None:
+                raise HTTPException(status_code=404, detail="谱面文件不存在")
+            source = FILES_DIR / row.path
+            if not source.is_file():
+                raise HTTPException(status_code=500, detail="谱面文件丢失")
+            xml_text = source.read_text("utf-8")
+
+        sf2_path = _default_sf2()
+        try:
+            print(f"[Synth] 实时合成: {score_id} with {sf2_path.name}", flush=True)
+            synthesize(xml_text, sf2_path, output)
+            print(f"[Synth] 完成: {output.stat().st_size / 1024:.0f}KB", flush=True)
+        except SynthError as exc:
+            raise HTTPException(status_code=500, detail=str(exc)) from exc
+
+    return _range_response(
+        output.read_bytes(), request, "audio/mp4",
+        download_name=f"{score_id}-synth.m4a"
+    )
+
+
 init_db()
 
 # ------------------------------------------------------------------ Web 管理前端
 # 把 web/dist 挂载为静态文件，访问 / 返回 index.html
 _WEB_DIST = Path(__file__).resolve().parent.parent.parent / "web" / "dist"
 if _WEB_DIST.is_dir():
-    from starlette.staticfiles import StaticFiles as _SF
     from starlette.responses import FileResponse as _FR
+    from starlette.staticfiles import StaticFiles as _SF
 
     app.mount("/assets", _SF(directory=str(_WEB_DIST / "assets")), name="web-assets")
 

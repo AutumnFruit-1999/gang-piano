@@ -4,11 +4,8 @@
 量化到十六分音符网格；C 大调记谱（黑键用升号）；力度、音色、踏板不保留。
 """
 
-import struct
 from dataclasses import dataclass
 from html import escape
-from typing import List, Optional
-
 
 # ------------------------------------------------------------------ MIDI 解析
 
@@ -28,11 +25,11 @@ class MidiNote:
 @dataclass
 class MidiSong:
     ppq: int
-    notes: List[MidiNote]
+    notes: list[MidiNote]
     bpm: float
     beats_per_measure: int
     beat_type: int
-    track_name: Optional[str]
+    track_name: str | None
 
 
 class _Reader:
@@ -115,7 +112,7 @@ def parse_midi(data: bytes) -> MidiSong:
         raise MidiException(f"MIDI 时间分辨率异常：{division}")
     r.skip(header_len - 6)
 
-    notes: List[MidiNote] = []
+    notes: list[MidiNote] = []
     bpm = 120.0
     beats = 4
     beat_type = 4
@@ -234,7 +231,7 @@ def _looks_polyphonic(starts, durs):
     if chord_onsets / max(len(by_start), 1) >= _CHORD_ONSET_RATIO:
         return True
     from_t = min(starts)
-    to_t = max(s + max(d, 1) for s, d in zip(starts, durs))
+    to_t = max(s + max(d, 1) for s, d in zip(starts, durs, strict=False))
     span = max(to_t - from_t, 1)
     sounding = sum(max(d, 1) for d in durs)
     return sounding / span >= _SOUNDING_DENSITY
@@ -486,7 +483,7 @@ def convert(data: bytes, title: str = "未命名曲目") -> str:
             xml.append("      </attributes>\n")
             xml.append("      <direction placement=\"above\"><direction-type><metronome>")
             xml.append(f"<beat-unit>quarter</beat-unit><per-minute>{bpm_text}")
-            xml.append(f"</per-minute></metronome></direction-type><sound tempo=\"")
+            xml.append("</per-minute></metronome></direction-type><sound tempo=\"")
             xml.append(f'{bpm_text}"/></direction>\n')
 
         _write_staff(xml, quantized, m, measure_units, staff=1, voice=1)

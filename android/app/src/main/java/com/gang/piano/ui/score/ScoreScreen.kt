@@ -88,7 +88,8 @@ fun ScoreScreen(
             context = context,
             timeline = timeline,
             uriForKind = { kind -> vm.audioUriOf(score, kind) },
-            scope = scope
+            scope = scope,
+            soundFontSynth = vm.soundFontSynth
         )
     }
     DisposableEffect(engine) { onDispose { engine.release() } }

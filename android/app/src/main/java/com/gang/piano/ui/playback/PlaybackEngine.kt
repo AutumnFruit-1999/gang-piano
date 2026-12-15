@@ -49,7 +49,8 @@ class PlaybackEngine(
     private val context: Context,
     private val timeline: ScoreTimeline,
     private val uriForKind: (String) -> String?,
-    private val scope: CoroutineScope
+    private val scope: CoroutineScope,
+    private val soundFontSynth: SoundFontSynth? = null
 ) {
     private companion object { const val TAG = "PlaybackEngine" }
     var playheadMs by mutableLongStateOf(0L)
@@ -103,11 +104,16 @@ class PlaybackEngine(
     private var lastBeatIndex = -1
     private var tone: ToneGenerator? = null
 
-    /** 实时钢琴合成器。 */
-    private val synth = PianoSynth(context)
+    /** 实时钢琴合成器：SF2 音色优先，加法合成作后备。 */
+    private val synth: SynthEngine =
+        if (soundFontSynth?.sf2Loaded == true) soundFontSynth
+        else PianoSynth(context)
 
-    /** 当前正在发声的合成音符集合（MIDI 音高），用于增量 noteOn/Off。 */
-    private val synthSounding = mutableSetOf<Int>()
+    /**
+     * 当前正在发声的合成音符：MIDI 音高 → 对应的 NoteEvent。
+     * 用 NoteEvent 实例比较来检测同音高的音符切换（长音→短音重触发）。
+     */
+    private val synthSounding = mutableMapOf<Int, com.gang.piano.domain.NoteEvent>()
 
     private val player: ExoPlayer = ExoPlayer.Builder(context).build().apply {
         addListener(object : Player.Listener {
@@ -334,6 +340,8 @@ class PlaybackEngine(
 
                 if (next >= durationMs) {
                     playheadMs = durationMs
+                    // 延长 1.5 秒，让最后一个音符自然衰减完毕再结束
+                    delay(1500)
                     finishPlayback()
                     break
                 }
@@ -372,25 +380,32 @@ class PlaybackEngine(
     private fun tickSynth() {
         if (audioSource != AudioSource.SYNTH) return
         val now = timeline.notesSoundingAt(playheadMs)
-        val nowMidi = now.map { it.midi }.toSet()
+        val nowByMidi = mutableMapOf<Int, com.gang.piano.domain.NoteEvent>()
+        for (note in now) nowByMidi[note.midi] = note
 
         // 每 60 帧（约 1 秒）输出一次调试日志
         if (synthLogCounter++ % 60 == 0) {
             Log.d(TAG, "tickSynth playheadMs=$playheadMs soundingNotes=${now.size} synthVoices=${synthSounding.size}")
         }
 
-        // noteOff：之前在响但现在不响了
-        for (midi in synthSounding.toSet()) {
-            if (midi !in nowMidi) {
+        // noteOff：之前在响但现在不响了，或同音高换了不同的音符实例
+        for ((midi, prevNote) in synthSounding.toMap()) {
+            val curNote = nowByMidi[midi]
+            if (curNote == null) {
+                // 音符结束
+                synth.noteOff(midi)
+                synthSounding.remove(midi)
+            } else if (curNote.startMs != prevNote.startMs) {
+                // 同音高但是不同的音符（长音→短音重触发）：先 off 再 on
                 synth.noteOff(midi)
                 synthSounding.remove(midi)
             }
         }
-        // noteOn：现在响但之前没响
+        // noteOn：现在响但之前没响（包括刚被 off 的重触发）
         for (note in now) {
             if (note.midi !in synthSounding) {
                 synth.noteOn(note.midi, 80)
-                synthSounding.add(note.midi)
+                synthSounding[note.midi] = note
             }
         }
     }

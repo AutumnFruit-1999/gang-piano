@@ -4,9 +4,9 @@ App 端已经有一份 Kotlin 解析器；后台这份只负责告诉管理员
 "这个文件能不能用、大概多长、有没有指法和踏板"。
 """
 
+import contextlib
 import struct
 import xml.etree.ElementTree as ET
-from pathlib import Path
 
 
 class ScoreParseError(Exception):
@@ -137,7 +137,7 @@ def inspect_midi(data: bytes, fallback_title="未命名曲目"):
 
     try:
         header_len = struct.unpack(">I", data[4:8])[0]
-        fmt, ntracks, division = struct.unpack(">HHH", data[8:14])
+        _fmt, ntracks, division = struct.unpack(">HHH", data[8:14])
     except struct.error as exc:
         raise ScoreParseError(f"MIDI 头部损坏：{exc}") from exc
 
@@ -220,10 +220,8 @@ def inspect_midi(data: bytes, fallback_title="未命名曲目"):
                 if meta_type == 0x51 and len(meta_data) == 3:
                     tempo = (meta_data[0] << 16) | (meta_data[1] << 8) | meta_data[2]
                 elif meta_type == 0x03 and track_name is None:
-                    try:
+                    with contextlib.suppress(Exception):
                         track_name = meta_data.decode("utf-8", errors="replace").strip()
-                    except Exception:
-                        pass
             elif status == 0xF0 or status == 0xF7:
                 sysex_len = 0
                 while pos < end:

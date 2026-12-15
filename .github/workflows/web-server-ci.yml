@@ -1,0 +1,139 @@
+name: Web & Server CI
+
+on:
+  push:
+    branches: [main, 'refactor/**']
+    paths:
+      - 'web/**'
+      - 'server/**'
+      - '.github/workflows/web-server-ci.yml'
+  pull_request:
+    paths:
+      - 'web/**'
+      - 'server/**'
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  web-quality:
+    name: Web 质量网
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 设置 Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: web/package-lock.json
+
+      - name: 安装依赖
+        run: npm ci
+
+      - name: ESLint 检查
+        run: npm run lint
+
+      - name: TypeScript 类型检查
+        run: npm run typecheck
+
+      - name: 单元测试
+        run: npm run test
+
+      - name: 构建
+        run: npm run build
+
+  api-drift:
+    name: API 契约漂移检测
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    needs: [server-quality]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 设置 Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+
+      - name: 安装 ffmpeg
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg
+
+      - name: 安装 Server 依赖
+        working-directory: server
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+
+      - name: 从 Server 生成 OpenAPI schema
+        working-directory: server
+        run: python -c "import json; from app.main import app; print(json.dumps(app.openapi(), indent=2, ensure_ascii=False))" > ../web/openapi-ci.json
+
+      - name: 检查契约是否漂移
+        working-directory: web
+        run: |
+          # 比较路径和请求/响应 schema 的关键结构，忽略 format 等元数据差异
+          python3 -c "
+          import json, sys
+          def extract_endpoints(schema):
+              paths = schema.get('paths', {})
+              result = {}
+              for path, methods in sorted(paths.items()):
+                  for method, detail in sorted(methods.items()):
+                      key = f'{method.upper()} {path}'
+                      result[key] = {
+                          'params': [p['name'] for p in detail.get('parameters', [])],
+                          'responses': list(detail.get('responses', {}).keys()),
+                      }
+              return result
+          with open('openapi.json') as f: committed = json.load(f)
+          with open('openapi-ci.json') as f: generated = json.load(f)
+          c = {k:v for k,v in extract_endpoints(committed).items() if '/api/' in k or '/library/' in k or '/app/' in k}
+          g = {k:v for k,v in extract_endpoints(generated).items() if '/api/' in k or '/library/' in k or '/app/' in k}
+          if c != g:
+              added = set(g) - set(c)
+              removed = set(c) - set(g)
+              if added: print(f'新增端点: {added}')
+              if removed: print(f'移除端点: {removed}')
+              for k in set(c) & set(g):
+                  if c[k] != g[k]: print(f'变更: {k}')
+              print('❌ API 契约漂移! 请运行 npm run generate:api 重新生成')
+              sys.exit(1)
+          print('✅ API 契约一致')
+          "
+
+  server-quality:
+    name: Server 质量网
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: server
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 设置 Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+
+      - name: 安装 ffmpeg
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg
+
+      - name: 安装依赖
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+
+      - name: Ruff 格式检查
+        run: ruff check app/ tests/
+
+      - name: 单元测试
+        run: pytest tests/ -q

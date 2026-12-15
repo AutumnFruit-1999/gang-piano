@@ -1,0 +1,30 @@
+/**
+ * CSS 变量 token — 业务代码引用这些变量，禁止裸写十六进制
+ * 映射到 Naive UI 变量，明暗模式自动切换
+ */
+
+:root {
+  /* 品牌 */
+  --brand-primary: #c20c0c;
+  --brand-accent: #e03a3a;
+
+  /* 明色 */
+  --color-bg: #f5f5f5;
+  --color-card: #ffffff;
+  --color-text: #333333;
+  --color-text-secondary: #666666;
+  --color-border: #eeeeee;
+
+  /* 间距 */
+  --radius-sm: 6px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+}
+
+html.dark {
+  --color-bg: #121212;
+  --color-card: #1e1e1e;
+  --color-text: #e0e0e0;
+  --color-text-secondary: #999999;
+  --color-border: #333333;
+}

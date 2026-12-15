@@ -45,7 +45,7 @@ def test_manifest带单曲包清单():
     manifest = json.loads((DATA_DIR / "library" / "manifest.json").read_text("utf-8"))
     packages = manifest.get("scorePackages") or {}
     assert packages, "manifest 应包含 scorePackages"
-    for score_id, item in packages.items():
+    for _score_id, item in packages.items():
         assert item["package"].startswith("library_score_")
         assert item["versionCode"] == manifest["latestVersionCode"]
         assert item["size"] > 0
