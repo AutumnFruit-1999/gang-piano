@@ -31,10 +31,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Favorite
@@ -48,7 +46,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -85,34 +82,6 @@ import com.gang.piano.ui.formatDuration
 import com.gang.piano.ui.theme.LeftHandColor
 import com.gang.piano.ui.theme.RightHandColor
 import com.gang.piano.ui.theme.Space
-
-private enum class Entry(
-    val label: String,
-) {
-    ALL("全部曲谱"),
-    FAVORITES("我的收藏"),
-    RECENT("最近练习"),
-    IMPORTED("我的导入"),
-}
-
-private enum class Sort(
-    val label: String,
-) {
-    DEFAULT("默认"),
-    TITLE("曲名"),
-    DIFFICULTY("难度"),
-    RECENT("最近添加"),
-    PRACTICE("最近练习"),
-}
-
-private val DIFFICULTY_KEYS = listOf("beginner", "elementary", "intermediate", "advanced")
-private val DIFFICULTY_RES =
-    listOf(
-        R.string.library_difficulty_beginner,
-        R.string.library_difficulty_elementary,
-        R.string.library_difficulty_intermediate,
-        R.string.library_difficulty_advanced,
-    )
 
 @Composable
 fun LibraryScreen(
@@ -231,28 +200,28 @@ fun LibraryScreen(
                 UserImportState.Idle -> Unit
             }
 
-            Row(Modifier.fillMaxSize()) {
-                if (wide) {
-                    Sidebar(
-                        library = library,
-                        entry = entry,
-                        onEntryChange = { entry = it },
-                        difficulties = difficulties,
-                        onToggleDifficulty = { d ->
-                            difficulties = if (d in difficulties) difficulties - d else difficulties + d
-                        },
-                        allTags = allTags,
-                        selectedTags = selectedTags,
-                        onToggleTag = { t ->
-                            selectedTags = if (t in selectedTags) selectedTags - t else selectedTags + t
-                        },
+            LibraryDrawer(
+                wide = wide,
+                entry = entry,
+                onEntryChange = { entry = it },
+                difficulties = difficulties,
+                onToggleDifficulty = { d ->
+                    difficulties = if (d in difficulties) difficulties - d else difficulties + d
+                },
+                allTags = allTags,
+                selectedTags = selectedTags,
+                onToggleTag = { t ->
+                    selectedTags = if (t in selectedTags) selectedTags - t else selectedTags + t
+                },
+                counts =
+                    DrawerCounts(
+                        totalCount = all.size,
                         favoriteCount = favoriteCount,
                         practicedCount = recentCount,
                         userCount = userCount,
-                        modifier = Modifier.width(248.dp),
-                    )
-                }
-
+                    ),
+                modifier = Modifier.fillMaxSize(),
+            ) {
                 PullToRefreshBox(
                     isRefreshing = vm.loading,
                     onRefresh = { vm.reload() },
@@ -457,120 +426,6 @@ private fun SortMenu(
                         onSortChange(s)
                         expanded = false
                     },
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun Sidebar(
-    library: LibraryLoadResult,
-    entry: Entry,
-    onEntryChange: (Entry) -> Unit,
-    difficulties: Set<String>,
-    onToggleDifficulty: (String) -> Unit,
-    allTags: List<String>,
-    selectedTags: Set<String>,
-    onToggleTag: (String) -> Unit,
-    favoriteCount: Int,
-    practicedCount: Int,
-    userCount: Int,
-    modifier: Modifier = Modifier,
-) {
-    Column(
-        modifier
-            .fillMaxSize()
-            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f))
-            .verticalScroll(rememberScrollState())
-            .padding(Space.lg),
-    ) {
-        Text(
-            "曲库",
-            style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Spacer(Modifier.height(Space.sm))
-
-        Entry.entries.forEach { e ->
-            val count =
-                when (e) {
-                    Entry.ALL -> library.catalog.scores.size
-                    Entry.FAVORITES -> favoriteCount
-                    Entry.RECENT -> practicedCount
-                    Entry.IMPORTED -> userCount
-                    else -> 0
-                }
-            val selected = entry == e
-            Surface(
-                color = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f) else Color.Transparent,
-                shape = RoundedCornerShape(12.dp),
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = Space.xs)
-                        .clip(RoundedCornerShape(12.dp))
-                        .combinedClickable(
-                            onClick = { onEntryChange(e) },
-                            onLongClick = {},
-                        ),
-            ) {
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = Space.md, vertical = Space.md),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        e.label,
-                        style = MaterialTheme.typography.bodyLarge,
-                        color =
-                            if (selected) {
-                                MaterialTheme.colorScheme.primary
-                            } else {
-                                MaterialTheme.colorScheme.onSurface
-                            },
-                    )
-                    Spacer(Modifier.weight(1f))
-                    Text(
-                        count.toString(),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-        }
-
-        Spacer(Modifier.height(Space.xl))
-        Text(
-            "难度",
-            style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Spacer(Modifier.height(Space.sm))
-
-        DIFFICULTY_KEYS.zip(DIFFICULTY_RES).forEach { (key, resId) ->
-            FilterChip(
-                selected = key in difficulties,
-                onClick = { onToggleDifficulty(key) },
-                label = { Text(stringResource(resId)) },
-                modifier = Modifier.fillMaxWidth().padding(vertical = Space.xs),
-            )
-        }
-
-        if (allTags.isNotEmpty()) {
-            Spacer(Modifier.height(Space.xl))
-            Text(
-                "标签",
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Spacer(Modifier.height(Space.sm))
-
-            allTags.forEach { tag ->
-                FilterChip(
-                    selected = tag in selectedTags,
-                    onClick = { onToggleTag(tag) },
-                    label = { Text(tag) },
-                    modifier = Modifier.fillMaxWidth().padding(vertical = Space.xs),
                 )
             }
         }
@@ -880,3 +735,35 @@ fun SkeletonGrid(
         }
     }
 }
+
+// region 曲库筛选枚举与常量
+
+internal enum class Entry(
+    val label: String,
+) {
+    ALL("全部曲谱"),
+    FAVORITES("我的收藏"),
+    RECENT("最近练习"),
+    IMPORTED("我的导入"),
+}
+
+private enum class Sort(
+    val label: String,
+) {
+    DEFAULT("默认"),
+    TITLE("曲名"),
+    DIFFICULTY("难度"),
+    RECENT("最近添加"),
+    PRACTICE("最近练习"),
+}
+
+internal val DIFFICULTY_KEYS = listOf("beginner", "elementary", "intermediate", "advanced")
+internal val DIFFICULTY_RES =
+    listOf(
+        R.string.library_difficulty_beginner,
+        R.string.library_difficulty_elementary,
+        R.string.library_difficulty_intermediate,
+        R.string.library_difficulty_advanced,
+    )
+
+// endregion
