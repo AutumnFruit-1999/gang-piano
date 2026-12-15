@@ -6,4 +6,6 @@ data class SoundFontInfo(
     val label: String,
     val description: String,
     val size: Long,
+    val downloadUrl: String = "",
+    val sha256: String = "",
 )

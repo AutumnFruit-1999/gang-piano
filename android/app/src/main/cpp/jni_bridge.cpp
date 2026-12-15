@@ -4,12 +4,13 @@
 /**
  * JNI 桥接层。
  *
- * 只暴露必要的方法，遵循方案 B 架构：
+ * 遵循方案 B 架构：
  * - Kotlin 预计算事件，经 submitEvent 提交
- * - C++ 回调消费事件、推进帧计数
+ * - C++ 回调消费事件、FluidSynth 合成、推进帧计数
  * - Kotlin 读 framesRendered 获取时钟
  *
- * 补齐审查 B3-6 要求的完整方法集。
+ * FluidSynth SF2 加载/卸载在渲染线程外完成（UI 线程）。
+ * 加载后，渲染线程自动使用 FluidSynth 合成。
  */
 
 static AudioEngine* gEngine = nullptr;
@@ -70,7 +71,6 @@ Java_com_gang_piano_data_audio_NativeAudioEngine_nativeSubmitEvent(
 
 /**
  * 批量提交事件。通过 DirectByteBuffer 传递，每个事件 8 字节。
- * 比逐个 JNI 调用效率更高。
  */
 JNIEXPORT jint JNICALL
 Java_com_gang_piano_data_audio_NativeAudioEngine_nativeSubmitEvents(
@@ -88,7 +88,6 @@ Java_com_gang_piano_data_audio_NativeAudioEngine_nativeSubmitEvents(
         event.midi = data[1];
         event.velocity = data[2];
         event.reserved = 0;
-        // frame offset: little-endian int32
         event.frameOffset = static_cast<int32_t>(
             data[4] | (data[5] << 8) | (data[6] << 16) | (data[7] << 24));
         if (!gEngine->submitEvent(event)) break;
@@ -96,6 +95,54 @@ Java_com_gang_piano_data_audio_NativeAudioEngine_nativeSubmitEvents(
         data += 8;
     }
     return submitted;
+}
+
+/**
+ * 加载 SoundFont 文件。
+ * 必须在引擎 start() 前或 stop() 后调用。
+ * @return font ID (>=0) on success, -1 on failure.
+ */
+JNIEXPORT jint JNICALL
+Java_com_gang_piano_data_audio_NativeAudioEngine_nativeLoadSoundFont(
+    JNIEnv* env, jobject,
+    jstring path) {
+    if (!gEngine) {
+        gEngine = new AudioEngine();
+    }
+    const char* pathStr = env->GetStringUTFChars(path, nullptr);
+    if (!pathStr) return -1;
+    int result = gEngine->loadSoundFont(pathStr);
+    env->ReleaseStringUTFChars(path, pathStr);
+    return result;
+}
+
+/** 卸载所有 SoundFont。 */
+JNIEXPORT void JNICALL
+Java_com_gang_piano_data_audio_NativeAudioEngine_nativeUnloadSoundFonts(JNIEnv*, jobject) {
+    if (gEngine) {
+        gEngine->unloadSoundFonts();
+    }
+}
+
+/** FluidSynth 当前活跃音符数。 */
+JNIEXPORT jint JNICALL
+Java_com_gang_piano_data_audio_NativeAudioEngine_nativeActiveVoiceCount(JNIEnv*, jobject) {
+    return gEngine ? gEngine->activeVoiceCount() : 0;
+}
+
+/** 设置合成器模式: 0=FluidSynth(SF2), 1=ModalSynth(SYNTH) */
+JNIEXPORT void JNICALL
+Java_com_gang_piano_data_audio_NativeAudioEngine_nativeSetSynthMode(
+    JNIEnv*, jobject, jint mode) {
+    if (gEngine) {
+        gEngine->setSynthMode(mode);
+    }
+}
+
+/** 获取当前合成器模式 */
+JNIEXPORT jint JNICALL
+Java_com_gang_piano_data_audio_NativeAudioEngine_nativeGetSynthMode(JNIEnv*, jobject) {
+    return gEngine ? gEngine->synthMode() : 0;
 }
 
 JNIEXPORT void JNICALL
