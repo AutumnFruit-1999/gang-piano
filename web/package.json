@@ -13,7 +13,9 @@
     "typecheck": "vue-tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
-    "generate:api": "cd ../server && python3 -c \"import json; from app.main import app; print(json.dumps(app.openapi(), indent=2, ensure_ascii=False))\" > ../web/openapi.json"
+    "generate:api": "cd ../server && python3 -c \"import json; from app.main import app; print(json.dumps(app.openapi(), indent=2, ensure_ascii=False))\" > ../web/openapi.json",
+    "e2e": "playwright test",
+    "e2e:ui": "playwright test --ui"
   },
   "dependencies": {
     "@tanstack/vue-query": "^5.108.7",
@@ -25,6 +27,7 @@
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
+    "@playwright/test": "^1.66.0",
     "@vitejs/plugin-vue": "^6.1.1",
     "@vue/test-utils": "^2.6.0",
     "@vue/tsconfig": "^0.9.1",
