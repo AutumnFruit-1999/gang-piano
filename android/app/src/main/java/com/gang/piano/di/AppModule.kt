@@ -36,7 +36,8 @@ object AppModule {
     @Singleton
     fun soundFontSynth(
         @ApplicationContext context: Context,
-    ): SoundFontSynth = SoundFontSynth(context)
+        audioEngine: NativeAudioEngine,
+    ): SoundFontSynth = SoundFontSynth(context, audioEngine)
 
     /** AudioEnginePort 绑定到 NativeAudioEngine 单例。 */
     @Provides
