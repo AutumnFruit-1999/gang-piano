@@ -10,6 +10,7 @@ object Routes {
     const val SCORE = "score/{scoreId}"
     const val PRACTICE = "practice/{scoreId}"
     const val SETTINGS = "settings"
+    const val PLAYER = "player"
 
     fun detail(scoreId: String): String = "detail/${encode(scoreId)}"
 
