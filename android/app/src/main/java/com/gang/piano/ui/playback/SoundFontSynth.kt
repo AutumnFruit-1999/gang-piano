@@ -329,6 +329,12 @@ class SoundFontSynth(
         val sha256: String = "",
     )
 
+    /** 外部标记 SF2 为未加载（切回合成音色时调用）。 */
+    fun markUnloaded() {
+        sf2Loaded = false
+        loadStatus = "未加载"
+    }
+
     /** 检查某个音色文件是否已缓存。 */
     fun isCached(filename: String): Boolean {
         val cacheFile = File(File(context.cacheDir, SF2_CACHE_DIR), filename)

@@ -78,6 +78,10 @@ class SettingsViewModel
         /** 是否为在线模式。 */
         val isOnlineMode: Boolean get() = settings.updateUrl.trim().isNotEmpty()
 
+        /** 缓存大小（字节）。 */
+        var cacheSizeBytes by mutableStateOf(0L)
+            private set
+
         private var urlReloadJob: Job? = null
 
         /** 通知 LibraryViewModel 需要重新加载曲库的回调（B5 迁 Navigation 后改为 SharedFlow）。 */
@@ -88,6 +92,7 @@ class SettingsViewModel
                 settingsFlow.collect { s -> settings = s }
             }
             preloadSoundFont()
+            refreshCacheSize()
         }
 
         fun updateSettings(block: (Settings) -> Settings) {
@@ -178,6 +183,38 @@ class SettingsViewModel
                         sf2Status = "切换失败"
                         sf2Error = "加载失败：$failReason"
                     }
+                }
+            }
+        }
+
+        /** 切回合成音色：标记 SF2 未加载，下次发音走数学合成。 */
+        fun switchToSynth() {
+            if (soundFontSynth.sf2Loaded) {
+                soundFontSynth.markUnloaded()
+                sf2Status = "未加载"
+                updateSettings { it.copy(sf2Filename = "") }
+            }
+        }
+
+        /** 清理所有缓存。 */
+        fun clearCache() {
+            viewModelScope.launch(Dispatchers.IO) {
+                val importedDir = File(context.filesDir, "imported")
+                val cacheDir = context.cacheDir
+                importedDir.deleteRecursively()
+                cacheDir.deleteRecursively()
+                withContext(Dispatchers.Main) {
+                    cacheSizeBytes = 0L
+                }
+            }
+        }
+
+        private fun refreshCacheSize() {
+            viewModelScope.launch(Dispatchers.IO) {
+                val importedSize = File(context.filesDir, "imported").walkBottomUp().sumOf { it.length() }
+                val cacheSize = context.cacheDir.walkBottomUp().sumOf { it.length() }
+                withContext(Dispatchers.Main) {
+                    cacheSizeBytes = importedSize + cacheSize
                 }
             }
         }
