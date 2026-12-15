@@ -1,11 +1,29 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/vue-query'
 import { api } from '@/api'
-import type { Score, CreateScoreRequest, PatchScoreRequest } from '@/api'
+import type { Score, PaginatedScores, CreateScoreRequest, PatchScoreRequest } from '@/api'
 
-export function useScores() {
+export interface ScoresQuery {
+  page?: number
+  pageSize?: number
+  search?: string
+  difficulty?: string
+  status?: string
+}
+
+export function useScores(query: () => ScoresQuery = () => ({})) {
   return useQuery({
-    queryKey: ['scores'],
-    queryFn: () => api.get<Score[]>('/scores'),
+    queryKey: ['scores', query],
+    queryFn: () => {
+      const q = query()
+      const params = new URLSearchParams()
+      if (q.page) params.set('page', String(q.page))
+      if (q.pageSize) params.set('page_size', String(q.pageSize))
+      if (q.search) params.set('search', q.search)
+      if (q.difficulty) params.set('difficulty', q.difficulty)
+      if (q.status) params.set('status', q.status)
+      const qs = params.toString()
+      return api.get<PaginatedScores>(`/scores${qs ? `?${qs}` : ''}`)
+    },
   })
 }
 

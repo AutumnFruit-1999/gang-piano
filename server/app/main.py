@@ -215,6 +215,22 @@ def job_dict(job):
     }
 
 
+def _release_diff_summary(release) -> str:
+    """从 manifest_json 生成差异摘要：新增/修改/删除了多少曲目文件。"""
+    snapshot = _decode(release.manifest_json, {})
+    added = snapshot.get("added", [])
+    modified = snapshot.get("modified", [])
+    deleted = snapshot.get("deleted", [])
+    parts = []
+    if added:
+        parts.append(f"+{len(added)} 新增")
+    if modified:
+        parts.append(f"~{len(modified)} 修改")
+    if deleted:
+        parts.append(f"-{len(deleted)} 删除")
+    return "，".join(parts) if parts else ("全量包" if release.type == "full" else "无变更")
+
+
 def release_dict(release):
     with SessionLocal() as session:
         row = session.query(Setting).filter_by(key="active_release_id").first()
@@ -228,6 +244,7 @@ def release_dict(release):
         "baseVersionCode": release.base_version_code,
         "package": Path(release.package_path).name,
         "notes": release.notes,
+        "diffSummary": _release_diff_summary(release),
         "createdAt": release.created_at,
     }
 
@@ -591,10 +608,31 @@ def delete_job(job_id: str, _user: str = Depends(require_login)):
 # ------------------------------------------------------------------ 曲目
 
 @api.get("/scores")
-def list_scores(_user: str = Depends(require_login)):
+def list_scores(
+    page: int = 1,
+    page_size: int = 50,
+    search: str | None = None,
+    difficulty: str | None = None,
+    status: str | None = None,
+    _user: str = Depends(require_login),
+):
     with SessionLocal() as session:
-        scores = session.query(Score).order_by(Score.sort_weight, Score.id).all()
-        return [score_dict(score) for score in scores]
+        query = session.query(Score)
+        if search:
+            pattern = f"%{search}%"
+            query = query.filter(Score.title.ilike(pattern) | Score.composer.ilike(pattern))
+        if difficulty:
+            query = query.filter(Score.difficulty == difficulty)
+        if status:
+            query = query.filter(Score.status == status)
+        total = query.count()
+        scores = query.order_by(Score.sort_weight, Score.id).offset((page - 1) * page_size).limit(page_size).all()
+        return {
+            "items": [score_dict(score) for score in scores],
+            "total": total,
+            "page": page,
+            "pageSize": page_size,
+        }
 
 
 @api.post("/scores")

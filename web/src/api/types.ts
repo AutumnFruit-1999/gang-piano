@@ -91,8 +91,16 @@ export interface Release {
   baseVersionCode: number
   packagePath: string
   notes: string
+  diffSummary: string
   createdAt: string
   isCurrent: boolean
+}
+
+export interface PaginatedScores {
+  items: Score[]
+  total: number
+  page: number
+  pageSize: number
 }
 
 export interface HealthResponse {

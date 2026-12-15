@@ -1,6 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, h } from 'vue'
-import { useQuery } from '@tanstack/vue-query'
+import { ref, computed, h, watch } from 'vue'
 import {
   NDataTable,
   NTag,
@@ -11,12 +10,13 @@ import {
   NSpace,
   NDropdown,
   NModal,
+  NPagination,
   useMessage,
 } from 'naive-ui'
 import type { DataTableColumns } from 'naive-ui'
-import { api } from '@/api'
 import type { Score } from '@/api'
 import {
+  useScores,
   useDeleteScore,
   usePublishScore,
   useArchiveScore,
@@ -29,19 +29,42 @@ import ConfirmDialog from '@/components/ConfirmDialog.vue'
 
 const message = useMessage()
 
-const {
-  data: scores,
-  isLoading,
-  error,
-} = useQuery({
-  queryKey: ['scores'],
-  queryFn: () => api.get<Score[]>('/scores'),
-})
-
-// ─── 搜索与筛选 ───
+// ─── 服务端分页与筛选 ───
+const currentPage = ref(1)
+const pageSize = ref(50)
 const searchText = ref('')
 const filterDifficulty = ref<string | null>(null)
 const filterStatus = ref<string | null>(null)
+
+// 搜索防抖
+const debouncedSearch = ref('')
+let debounceTimer: ReturnType<typeof setTimeout> | null = null
+watch(searchText, (val) => {
+  if (debounceTimer) clearTimeout(debounceTimer)
+  debounceTimer = setTimeout(() => {
+    debouncedSearch.value = val
+    currentPage.value = 1
+  }, 300)
+})
+
+watch([filterDifficulty, filterStatus], () => {
+  currentPage.value = 1
+})
+
+const {
+  data: result,
+  isLoading,
+  error,
+} = useScores(() => ({
+  page: currentPage.value,
+  pageSize: pageSize.value,
+  search: debouncedSearch.value || undefined,
+  difficulty: filterDifficulty.value || undefined,
+  status: filterStatus.value || undefined,
+}))
+
+const scores = computed(() => result.value?.items ?? [])
+const totalCount = computed(() => result.value?.total ?? 0)
 
 const statusOptions = [
   { label: '全部状态', value: '' },
@@ -54,23 +77,6 @@ const diffFilterOptions = [
   { label: '全部难度', value: '' },
   ...difficultyOptions.map((d) => ({ label: d.label, value: d.value })),
 ]
-
-const filteredScores = computed(() => {
-  let list = scores.value ?? []
-  if (searchText.value) {
-    const q = searchText.value.toLowerCase()
-    list = list.filter(
-      (s) => s.title.toLowerCase().includes(q) || (s.composer ?? '').toLowerCase().includes(q),
-    )
-  }
-  if (filterDifficulty.value) {
-    list = list.filter((s) => s.difficulty === filterDifficulty.value)
-  }
-  if (filterStatus.value) {
-    list = list.filter((s) => s.status === filterStatus.value)
-  }
-  return list
-})
 
 // ─── 难度标签 ───
 const difficultyColor: Record<string, 'success' | 'info' | 'warning' | 'error'> = {
@@ -199,14 +205,12 @@ const actionOptions = (row: Score) => [
 
 // ─── 表格列 ───
 const columns: DataTableColumns<Score> = [
-  { title: '标题', key: 'title', ellipsis: { tooltip: true }, resizable: true, sortOrder: false, sorter: 'default' },
+  { title: '标题', key: 'title', ellipsis: { tooltip: true }, resizable: true },
   { title: '作曲', key: 'composer', width: 140, ellipsis: { tooltip: true } },
   {
     title: '难度',
     key: 'difficulty',
     width: 100,
-    filterOptions: difficultyOptions.map((d) => ({ label: d.label, value: d.value })),
-    filter: (value, row) => row.difficulty === value,
     render: (row) =>
       h(
         NTag,
@@ -231,7 +235,7 @@ const columns: DataTableColumns<Score> = [
         () => statusLabel[row.status] ?? row.status,
       ),
   },
-  { title: 'BPM', key: 'bpm', width: 80, sortOrder: false, sorter: 'default' },
+  { title: 'BPM', key: 'bpm', width: 80 },
   {
     title: '操作',
     key: 'actions',
@@ -257,7 +261,7 @@ const columns: DataTableColumns<Score> = [
       <NButton type="primary" :loading="creating" @click="handleCreate">+ 新建曲目</NButton>
     </NSpace>
 
-    <!-- 搜索 & 筛选 -->
+    <!-- 搜索 & 筛选（服务端） -->
     <NSpace style="margin-bottom: 1rem">
       <NInput v-model:value="searchText" placeholder="搜索标题/作曲" clearable style="width: 240px" />
       <NSelect
@@ -283,13 +287,24 @@ const columns: DataTableColumns<Score> = [
       <NDataTable
         v-else
         :columns="columns"
-        :data="filteredScores"
+        :data="scores"
         :row-key="(row: Score) => row.id"
         virtual-scroll
         :max-height="600"
         striped
       />
     </NSpin>
+
+    <!-- 分页 -->
+    <NSpace v-if="totalCount > 0" justify="end" style="margin-top: 1rem">
+      <NPagination
+        v-model:page="currentPage"
+        v-model:page-size="pageSize"
+        :item-count="totalCount"
+        :page-sizes="[20, 50, 100]"
+        show-size-picker
+      />
+    </NSpace>
 
     <!-- 编辑抽屉 -->
     <ScoreEditDrawer v-model:show="editDrawerShow" :score="editingScore" />

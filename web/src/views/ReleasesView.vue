@@ -86,6 +86,7 @@ const columns: DataTableColumns<Release> = [
     render: (row) =>
       h(NTag, { type: row.type === 'full' ? 'info' : 'warning', size: 'small' }, () => (row.type === 'full' ? '全量' : '增量')),
   },
+  { title: '差异摘要', key: 'diffSummary', width: 160, ellipsis: { tooltip: true } },
   { title: '说明', key: 'notes', ellipsis: { tooltip: true } },
   { title: '创建时间', key: 'createdAt', width: 180 },
   {

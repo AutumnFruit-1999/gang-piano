@@ -51,7 +51,7 @@ def test_上传确认发布闭环():
 
     scores = client.get("/api/scores", headers=headers)
     assert scores.status_code == 200
-    assert len(scores.json()) >= 1
+    assert len(scores.json()["items"]) >= 1
 
     build = client.post("/api/releases/build", headers=headers, json={"notes": "首个版本"})
     assert build.status_code == 200, build.text
