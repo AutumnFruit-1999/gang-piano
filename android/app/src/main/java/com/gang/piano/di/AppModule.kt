@@ -9,12 +9,18 @@ import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
 import kotlinx.serialization.json.Json
+import com.gang.piano.ui.playback.SoundFontSynth
 import okhttp3.OkHttpClient
 import javax.inject.Singleton
 
 @Module
 @InstallIn(SingletonComponent::class)
 object AppModule {
+    @Provides
+    @Singleton
+    fun soundFontSynth(
+        @ApplicationContext context: Context,
+    ): SoundFontSynth = SoundFontSynth(context)
     /** 与未纳入 Hilt 的同步调用方共用同一个实例，避免两套连接池。 */
     @Provides
     @Singleton

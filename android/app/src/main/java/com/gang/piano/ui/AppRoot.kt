@@ -26,14 +26,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.viewModelScope
-import androidx.lifecycle.viewmodel.compose.viewModel
 import com.gang.piano.ui.detail.ScoreDetailScreen
 import com.gang.piano.ui.library.LibraryScreen
+import com.gang.piano.ui.library.LibraryViewModel
 import com.gang.piano.ui.library.SkeletonGrid
 import com.gang.piano.ui.practice.PracticeScreen
+import com.gang.piano.ui.practice.PracticeViewModel
 import com.gang.piano.ui.score.ScoreScreen
 import com.gang.piano.ui.settings.SettingsScreen
+import com.gang.piano.ui.settings.SettingsViewModel
 import com.gang.piano.ui.theme.Space
 import kotlinx.coroutines.launch
 
@@ -56,8 +59,17 @@ sealed interface Route {
 }
 
 @Composable
-fun AppRoot(vm: AppViewModel = viewModel()) {
+fun AppRoot(
+    libraryVm: LibraryViewModel = hiltViewModel(),
+    settingsVm: SettingsViewModel = hiltViewModel(),
+    practiceVm: PracticeViewModel = hiltViewModel(),
+) {
     var route by remember { mutableStateOf<Route>(Route.Library) }
+
+    // 设置页 URL 变化时通知 LibraryViewModel 重新加载
+    LaunchedEffect(settingsVm) {
+        settingsVm.onLibraryNeedsReload = { libraryVm.reload() }
+    }
 
     BackHandler(enabled = route != Route.Library) {
         route =
@@ -71,7 +83,7 @@ fun AppRoot(vm: AppViewModel = viewModel()) {
     }
 
     when {
-        vm.loading ->
+        libraryVm.loading ->
             BoxWithConstraints(Modifier.fillMaxSize()) {
                 val cols =
                     when {
@@ -90,27 +102,27 @@ fun AppRoot(vm: AppViewModel = viewModel()) {
                 }
             }
 
-        vm.error != null ->
+        libraryVm.error != null ->
             MessagePane(
                 title = "曲库读取失败",
-                body = vm.error ?: "",
+                body = libraryVm.error ?: "",
                 actionLabel = "重试",
-                onAction = { vm.reload() },
+                onAction = { libraryVm.reload() },
                 secondaryLabel = "去设置页修改地址",
                 onSecondary = { route = Route.Settings },
             )
 
         else -> {
-            val library = vm.library
+            val library = libraryVm.library
             if (library == null) {
-                MessagePane("曲库为空", "安装包里没有找到曲库包", "重试", { vm.reload() })
+                MessagePane("曲库为空", "安装包里没有找到曲库包", "重试", { libraryVm.reload() })
                 return
             }
 
             when (val r = route) {
                 Route.Library ->
                     LibraryScreen(
-                        vm = vm,
+                        vm = libraryVm,
                         library = library,
                         onOpenScore = { route = Route.Detail(it.id) },
                         onOpenSettings = { route = Route.Settings },
@@ -118,25 +130,25 @@ fun AppRoot(vm: AppViewModel = viewModel()) {
 
                 Route.Settings ->
                     SettingsScreen(
-                        vm = vm,
+                        vm = settingsVm,
+                        libraryVm = libraryVm,
                         onBack = {
-                            // 返回曲库时强制刷新（配置了新 URL 后需要重新加载）
-                            vm.refreshOnlineLibrary()
+                            libraryVm.refreshOnlineLibrary()
                             route = Route.Library
                         },
                     )
 
                 is Route.Detail -> {
-                    val score = vm.scoreById(r.scoreId)
+                    val score = libraryVm.scoreById(r.scoreId)
                     if (score == null) {
                         MessagePane("曲目不存在", "可能在更新中被移除", "返回", {
                             route = Route.Library
                         })
                     } else {
-                        // 在线模式：进入详情时按需下载谱面
-                        ScoreLoadingGate(vm, score) {
+                        ScoreLoadingGate(libraryVm, score) {
                             ScoreDetailScreen(
-                                vm = vm,
+                                libraryVm = libraryVm,
+                                practiceVm = practiceVm,
                                 score = score,
                                 onBack = { route = Route.Library },
                                 onPractice = { route = Route.Practice(score.id) },
@@ -147,15 +159,17 @@ fun AppRoot(vm: AppViewModel = viewModel()) {
                 }
 
                 is Route.Score -> {
-                    val score = vm.scoreById(r.scoreId)
+                    val score = libraryVm.scoreById(r.scoreId)
                     if (score == null) {
                         MessagePane("曲目不存在", "可能在更新中被移除", "返回", {
                             route = Route.Library
                         })
                     } else {
-                        ScoreLoadingGate(vm, score) {
+                        ScoreLoadingGate(libraryVm, score) {
                             ScoreScreen(
-                                vm = vm,
+                                libraryVm = libraryVm,
+                                practiceVm = practiceVm,
+                                settingsVm = settingsVm,
                                 score = score,
                                 onBack = { route = Route.Detail(score.id) },
                             )
@@ -164,15 +178,17 @@ fun AppRoot(vm: AppViewModel = viewModel()) {
                 }
 
                 is Route.Practice -> {
-                    val score = vm.scoreById(r.scoreId)
+                    val score = libraryVm.scoreById(r.scoreId)
                     if (score == null) {
                         MessagePane("曲目不存在", "可能在更新中被移除", "返回", {
                             route = Route.Library
                         })
                     } else {
-                        ScoreLoadingGate(vm, score) {
+                        ScoreLoadingGate(libraryVm, score) {
                             PracticeScreen(
-                                vm = vm,
+                                libraryVm = libraryVm,
+                                practiceVm = practiceVm,
+                                settingsVm = settingsVm,
                                 score = score,
                                 onBack = { route = Route.Detail(score.id) },
                                 onOpenScore = { route = Route.Score(score.id) },
@@ -224,19 +240,12 @@ private fun MessagePane(
     }
 }
 
-/**
- * 在线模式的谱面加载门：
- * - 已缓存 → 直接展示内容
- * - 未缓存 → 显示下载进度 → 下载完成后展示内容
- * - 下载失败 → 显示错误信息
- */
 @Composable
 private fun ScoreLoadingGate(
-    vm: AppViewModel,
+    vm: LibraryViewModel,
     score: com.gang.piano.data.ScoreMeta,
     content: @Composable () -> Unit,
 ) {
-    // 非在线模式 或 已有 timeline → 直接展示
     if (!vm.isOnlineMode || vm.timelineOf(score.id) != null) {
         content()
         return
@@ -255,8 +264,6 @@ private fun ScoreLoadingGate(
             }
     }
 
-    // 用 when(val state = ...) 而不是直接 when(loadState)：
-    // loadState 是 by remember 的委托属性，编译器不能对它做智能转换。
     when (val state = loadState) {
         is ScoreState.Loading -> {
             Centered {
@@ -283,8 +290,6 @@ private fun ScoreLoadingGate(
                 Spacer(Modifier.height(Space.xl))
                 Button(onClick = {
                     loadState = ScoreState.Loading
-                    // 触发重新下载。LaunchedEffect 只在 score.id 变化时重跑，
-                    // 所以重试必须在这里显式把结果写回 loadState，否则会永远停在 Loading。
                     vm.viewModelScope.launch {
                         val ok = vm.ensureTimeline(score)
                         loadState =

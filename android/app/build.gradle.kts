@@ -98,6 +98,7 @@ dependencies {
     implementation(libs.androidx.datastore.preferences)
     implementation(libs.timber)
     implementation(libs.hilt.android)
+    implementation(libs.hilt.navigation.compose)
     ksp(libs.hilt.compiler)
 
     // Coil 2 仍在用；B5 迁移到 Coil 3（libs.coil3.compose），届时删除这一行

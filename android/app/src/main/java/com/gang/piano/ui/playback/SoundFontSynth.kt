@@ -94,7 +94,7 @@ class SoundFontSynth(
      * 加载 SF2 文件。优先从缓存加载，没有则从服务器下载。
      *
      * 注意：此方法可能被用于初始加载或切换音色。切换时如果失败，
-     * 调用方（AppViewModel）负责回退到之前的音色。
+     * 调用方（SettingsViewModel）负责回退到之前的音色。
      *
      * @param serverUrl 服务器地址（如 "http://192.168.1.100:9999"）
      * @param filename  SF2 文件名（默认 "piano.sf2"）
@@ -164,7 +164,7 @@ class SoundFontSynth(
             loadStatus = "音色加载失败"
             // 注意：不在这里设置 sf2Loaded = false。
             // 如果之前有音色加载（且 nativeLoadFile 没被调过），native 层仍可用。
-            // 调用方（AppViewModel）负责判断状态和回退。
+            // 调用方（SettingsViewModel）负责判断状态和回退。
             false
         }
 

@@ -68,6 +68,7 @@ kotlinx-coroutines-test = { group = "org.jetbrains.kotlinx", name = "kotlinx-cor
 # ---------- DI / 图片 / 音频 / 日志 / 崩溃上报 ----------
 hilt-android = { group = "com.google.dagger", name = "hilt-android", version.ref = "hilt" }
 hilt-compiler = { group = "com.google.dagger", name = "hilt-android-compiler", version.ref = "hilt" }
+hilt-navigation-compose = { group = "androidx.hilt", name = "hilt-navigation-compose", version = "1.2.0" }
 coil3-compose = { group = "io.coil-kt.coil3", name = "coil-compose", version.ref = "coil3" }
 oboe = { group = "com.google.oboe", name = "oboe", version.ref = "oboe" }
 timber = { group = "com.jakewharton.timber", name = "timber", version.ref = "timber" }

@@ -80,7 +80,6 @@ import com.gang.piano.R
 import com.gang.piano.data.LibraryLoadResult
 import com.gang.piano.data.ScoreMeta
 import com.gang.piano.domain.countInLibrary
-import com.gang.piano.ui.AppViewModel
 import com.gang.piano.ui.UserImportState
 import com.gang.piano.ui.formatDuration
 import com.gang.piano.ui.theme.LeftHandColor
@@ -116,7 +115,7 @@ private val DIFFICULTIES =
 
 @Composable
 fun LibraryScreen(
-    vm: AppViewModel,
+    vm: LibraryViewModel,
     library: LibraryLoadResult,
     onOpenScore: (ScoreMeta) -> Unit,
     onOpenSettings: () -> Unit,
