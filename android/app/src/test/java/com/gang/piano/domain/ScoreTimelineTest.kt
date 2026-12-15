@@ -182,15 +182,17 @@ class ScoreTimelineTest {
         val rng = Random(42)
         val noteCount = 2000
         val durationMs = 60_000L
-        val notes = (0 until noteCount).map { i ->
-            val startMs = (durationMs * i / noteCount)
-            val dur = rng.nextLong(50, 2000)
-            note(startMs = startMs, durationMs = dur, midi = 48 + (i % 40))
-        }
-        val subject = timeline(
-            notes = notes,
-            measures = listOf(measure(0, 0, durationMs)),
-        )
+        val notes =
+            (0 until noteCount).map { i ->
+                val startMs = (durationMs * i / noteCount)
+                val dur = rng.nextLong(50, 2000)
+                note(startMs = startMs, durationMs = dur, midi = 48 + (i % 40))
+            }
+        val subject =
+            timeline(
+                notes = notes,
+                measures = listOf(measure(0, 0, durationMs)),
+            )
 
         repeat(1000) { trial ->
             val from = rng.nextLong(0, durationMs + 1000)

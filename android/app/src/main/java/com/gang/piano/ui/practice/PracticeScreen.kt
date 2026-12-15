@@ -211,19 +211,20 @@ fun PracticeScreen(
             KeyboardRange.CUSTOM -> customHigh
         }.coerceIn(low + 6, 108)
 
+    // 单次遍历替代两次 filter + map + toSet，每帧少 2 次堆分配
     val sounding = timeline.notesSoundingAt(playhead)
-    val activeLeft =
-        if (handMode == HandMode.RIGHT) {
-            emptySet()
-        } else {
-            sounding.filter { it.hand == Hand.LEFT }.map { it.midi }.toSet()
+    val leftMidis = remember { mutableSetOf<Int>() }
+    val rightMidis = remember { mutableSetOf<Int>() }
+    leftMidis.clear()
+    rightMidis.clear()
+    for (note in sounding) {
+        when {
+            note.hand == Hand.LEFT && handMode != HandMode.RIGHT -> leftMidis.add(note.midi)
+            note.hand == Hand.RIGHT && handMode != HandMode.LEFT -> rightMidis.add(note.midi)
         }
-    val activeRight =
-        if (handMode == HandMode.LEFT) {
-            emptySet()
-        } else {
-            sounding.filter { it.hand == Hand.RIGHT }.map { it.midi }.toSet()
-        }
+    }
+    val activeLeft: Set<Int> = leftMidis
+    val activeRight: Set<Int> = rightMidis
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val isPortrait = maxHeight > maxWidth
