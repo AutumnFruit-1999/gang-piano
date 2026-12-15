@@ -210,12 +210,13 @@ def init_db():
     with SessionLocal() as session:
         username, password = DEFAULT_ADMIN
         if session.query(AdminUser).filter_by(username=username).first() is None:
-            import hashlib
+            import bcrypt
 
+            hashed = bcrypt.hashpw(password.encode("utf-8"), bcrypt.gensalt()).decode("utf-8")
             session.add(
                 AdminUser(
                     username=username,
-                    password_hash=hashlib.sha256(password.encode("utf-8")).hexdigest(),
+                    password_hash=hashed,
                 )
             )
         defaults = {

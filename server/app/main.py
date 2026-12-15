@@ -6,6 +6,7 @@
 import hashlib
 import io
 import json
+import os
 import re
 import secrets
 import shutil
@@ -95,11 +96,18 @@ async def lifespan(_app):
 
 
 app = FastAPI(title="钢琴曲库后台", lifespan=lifespan)
+
+CORS_ORIGINS = os.environ.get(
+    "CORS_ORIGINS",
+    "http://localhost:5173,http://127.0.0.1:5173",
+).split(",")
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_origins=CORS_ORIGINS,
+    allow_credentials=True,
+    allow_methods=["GET", "POST", "PATCH", "DELETE"],
+    allow_headers=["Authorization", "Content-Type"],
 )
 api = APIRouter(prefix="/api")
 
@@ -271,11 +279,28 @@ def _save_file(session, score_id, relative_path, data, kind):
 
 @api.post("/auth/login", response_model=LoginResponse)
 def login(payload: LoginRequest):
+    import bcrypt as _bcrypt
+
     with SessionLocal() as session:
         user = session.query(AdminUser).filter_by(username=payload.username).first()
-    digest = hashlib.sha256(payload.password.encode("utf-8")).hexdigest()
-    if user is None or not secrets.compare_digest(user.password_hash, digest):
-        raise HTTPException(status_code=401, detail="用户名或密码错误")
+        if user is None:
+            raise HTTPException(status_code=401, detail="用户名或密码错误")
+
+        pw_bytes = payload.password.encode("utf-8")
+        stored = user.password_hash
+
+        if stored.startswith("$2"):
+            # bcrypt hash — 新格式
+            if not _bcrypt.checkpw(pw_bytes, stored.encode("utf-8")):
+                raise HTTPException(status_code=401, detail="用户名或密码错误")
+        else:
+            # 旧 SHA-256 hash — 平滑迁移
+            digest = hashlib.sha256(pw_bytes).hexdigest()
+            if not secrets.compare_digest(stored, digest):
+                raise HTTPException(status_code=401, detail="用户名或密码错误")
+            # 验证通过，升级为 bcrypt
+            user.password_hash = _bcrypt.hashpw(pw_bytes, _bcrypt.gensalt()).decode("utf-8")
+            session.commit()
 
     token = secrets.token_urlsafe(32)
     TOKENS[token] = payload.username
