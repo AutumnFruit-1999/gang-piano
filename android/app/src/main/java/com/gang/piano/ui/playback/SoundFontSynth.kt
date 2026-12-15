@@ -16,13 +16,14 @@ import java.io.File
 /**
  * 基于 SoundFont (SF2) 的钢琴合成器。
  *
- * 使用 TinySoundFont (C) 加载 SF2 音色文件，实现专业级钢琴音质。
- * SF2 文件支持从 assets 加载或从服务器按需下载。
+ * **已废弃**：B3 用 FluidSynth + Oboe 替换了 TinySoundFont + AudioTrack。
+ * 新的音频路径走 [com.gang.piano.data.audio.NativeAudioEngine]（FluidSynth）
+ * 和 [com.gang.piano.data.audio.PlaybackController]。
  *
- * 架构：
- * - Native 层：TinySoundFont 负责 SF2 解析、音符合成
- * - Kotlin 层：AudioTrack 实时播放 + 渲染线程
+ * 本类的 native 方法（原 soundfont_synth_jni.c）已删除，调用会抛 UnsatisfiedLinkError。
+ * B5/B6 完成 UI 迁移后整个文件删除。
  */
+@Deprecated("B3: 被 NativeAudioEngine (FluidSynth) 替代，B5/B6 删除")
 class SoundFontSynth(
     private val context: Context,
 ) : SynthEngine {
@@ -272,6 +273,9 @@ class SoundFontSynth(
 
     /**
      * 获取服务器上可用的音色列表。
+     *
+     * B3：从 org.json 迁移到 kotlinx.serialization。
+     * B5/B6 后本方法随整个文件删除，新路径走 SoundFontRepositoryImpl。
      */
     suspend fun fetchAvailableSoundFonts(serverUrl: String): List<SoundFontInfo> =
         withContext(Dispatchers.IO) {
@@ -290,15 +294,17 @@ class SoundFontSynth(
                         }
                         response.body.string()
                     }
-                val json = org.json.JSONObject(body)
-                val arr = json.getJSONArray("soundfonts")
-                (0 until arr.length()).map { i ->
-                    val obj = arr.getJSONObject(i)
+                val json =
+                    kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
+                val wrapper = json.decodeFromString<SoundFontsResponse>(body)
+                wrapper.soundfonts.map { dto ->
                     SoundFontInfo(
-                        filename = obj.getString("filename"),
-                        label = obj.optString("label", obj.getString("filename")),
-                        description = obj.optString("description", ""),
-                        size = obj.getLong("size"),
+                        filename = dto.filename,
+                        label = dto.label.ifEmpty { dto.filename },
+                        description = dto.description,
+                        size = dto.size,
+                        downloadUrl = dto.downloadUrl,
+                        sha256 = dto.sha256,
                     )
                 }
             } catch (e: Exception) {
@@ -306,6 +312,22 @@ class SoundFontSynth(
                 emptyList()
             }
         }
+
+    @kotlinx.serialization.Serializable
+    private data class SoundFontsResponse(
+        val soundfonts: List<SoundFontDto> = emptyList(),
+    )
+
+    @kotlinx.serialization.Serializable
+    private data class SoundFontDto(
+        val filename: String,
+        val label: String = "",
+        val description: String = "",
+        val size: Long = 0,
+        @kotlinx.serialization.SerialName("download_url")
+        val downloadUrl: String = "",
+        val sha256: String = "",
+    )
 
     /** 检查某个音色文件是否已缓存。 */
     fun isCached(filename: String): Boolean {

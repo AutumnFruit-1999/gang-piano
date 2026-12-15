@@ -7,6 +7,10 @@ android/local.properties
 android/.idea/
 *.iml
 
+# FluidSynth 预编译二进制（由 scripts/download-fluidsynth.sh 下载）
+android/app/src/main/jniLibs/
+android/app/src/main/cpp/fluidsynth-prebuilt/include/
+
 # 构建产物
 build/
 

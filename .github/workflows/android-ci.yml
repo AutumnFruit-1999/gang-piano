@@ -36,6 +36,9 @@ jobs:
           yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses > /dev/null 2>&1 || true
           $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "ndk;28.2.13676358" "cmake;3.22.1"
 
+      - name: 下载 FluidSynth 预编译包
+        run: ./scripts/download-fluidsynth.sh
+
       - name: 设置 Gradle 缓存
         uses: gradle/actions/setup-gradle@v6
         with:

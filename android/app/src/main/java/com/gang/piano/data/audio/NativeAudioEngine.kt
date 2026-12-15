@@ -102,6 +102,18 @@ class NativeAudioEngine
             nativeSubmitEvent(EVENT_TYPE_ALL_NOTES_OFF, 0, 0, 0)
         }
 
+        /**
+         * 加载 SoundFont 文件。必须在 [start] 之前或 [stop] 之后调用。
+         * @return font ID (>=0) on success, -1 on failure.
+         */
+        fun loadSoundFont(path: String): Int = nativeLoadSoundFont(path)
+
+        /** 卸载所有 SoundFont。必须在 [stop] 之后调用。 */
+        fun unloadSoundFonts() = nativeUnloadSoundFonts()
+
+        /** FluidSynth 当前活跃音符数。 */
+        fun activeVoiceCount(): Int = nativeActiveVoiceCount()
+
         // --- native 方法 ---
         private external fun nativeStart(): Boolean
 
@@ -126,6 +138,12 @@ class NativeAudioEngine
             buffer: ByteBuffer,
             count: Int,
         ): Int
+
+        private external fun nativeLoadSoundFont(path: String): Int
+
+        private external fun nativeUnloadSoundFonts()
+
+        private external fun nativeActiveVoiceCount(): Int
 
         private external fun nativeDestroy()
     }
