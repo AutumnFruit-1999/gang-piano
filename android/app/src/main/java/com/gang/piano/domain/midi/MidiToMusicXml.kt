@@ -92,20 +92,29 @@ object MidiToMusicXml {
         }
 
     /** 找出第一处谱面无法表示的输入；全部合法时返回 null。 */
-    private fun firstViolation(song: MidiSong): Violation? =
-        when {
-            song.ppq <= 0 -> Violation("MIDI 时间分辨率", song.ppq.toString(), "大于 0")
-            song.beatsPerMeasure !in BEATS_RANGE -> Violation("拍号分子", song.beatsPerMeasure.toString(), "1 到 32")
-            song.beatType !in BEAT_TYPE_RANGE -> Violation("拍号分母", song.beatType.toString(), "1 到 16")
-            // bpm 是 Double，IntRange 没有 Double 的 contains 重载，只能显式比较。
-            song.bpm < MIN_BPM || song.bpm > MAX_BPM ->
-                Violation("速度", song.bpm.roundToInt().toString(), "$MIN_BPM 到 $MAX_BPM")
-
-            else ->
-                song.notes
-                    .firstOrNull { it.midi !in MIN_MIDI..MAX_MIDI }
-                    ?.let { Violation("音高", it.midi.toString(), "$MIN_MIDI 到 $MAX_MIDI") }
+    @Suppress("ReturnCount")
+    private fun firstViolation(song: MidiSong): Violation? {
+        if (song.ppq <= 0) return Violation("MIDI 时间分辨率", song.ppq.toString(), "大于 0")
+        if (song.beatsPerMeasure !in BEATS_RANGE) {
+            return Violation("拍号分子", song.beatsPerMeasure.toString(), "1 到 32")
         }
+        if (song.beatType !in BEAT_TYPE_RANGE) {
+            return Violation("拍号分母", song.beatType.toString(), "1 到 16")
+        }
+        // bpm 是 Double，IntRange 没有 Double 的 contains 重载，只能显式比较。
+        if (song.bpm < MIN_BPM || song.bpm > MAX_BPM) {
+            return Violation("速度", song.bpm.roundToInt().toString(), "$MIN_BPM 到 $MAX_BPM")
+        }
+        song.notes
+            .firstOrNull { it.startTick < 0 }
+            ?.let { return Violation("起始位置", it.startTick.toString(), "≥ 0") }
+        song.notes
+            .firstOrNull { it.durationTick <= 0 }
+            ?.let { return Violation("音符时值", it.durationTick.toString(), "> 0") }
+        return song.notes
+            .firstOrNull { it.midi !in MIN_MIDI..MAX_MIDI }
+            ?.let { Violation("音高", it.midi.toString(), "$MIN_MIDI 到 $MAX_MIDI") }
+    }
 
     /** 拦下谱面无法表示的输入。每一条都是「这个文件不合法」，不是可以迁就的小偏差。 */
     private fun validate(song: MidiSong): Outcome<Layout> =
@@ -140,9 +149,8 @@ object MidiToMusicXml {
                 Quantized(
                     start =
                         (note.startTick.toDouble() * DIVISIONS / song.ppq)
-                            .roundToInt()
-                            .coerceAtLeast(0),
-                    // 量化后可能变成 0，时长为 0 的音没有意义
+                            .roundToInt(),
+                    // 量化精度保护：durationTick 已校验 > 0，但极短音符四舍五入后可能为 0
                     dur =
                         (note.durationTick.toDouble() * DIVISIONS / song.ppq)
                             .roundToInt()

@@ -10,7 +10,5 @@
     <ID>StringShouldBeRawString:PackMergeTest.kt:PackMergeTest$",\"deleted\":[{\"scoreId\":\"old\",\"paths\":[\"$path\"]}]"</ID>
     <ID>StringShouldBeRawString:ScorePackageTest.kt:ScorePackageTest$"\"package\": \"library_patch_104_105.zip\""</ID>
     <ID>StringShouldBeRawString:ScorePackageTest.kt:ScorePackageTest$"\"type\": \"full\", \"package\": \"library_full_v105.zip\""</ID>
-    <ID>UnusedImport:LibraryViewModelTest.kt:import com.gang.piano.testing.MainDispatcherRule</ID>
-    <ID>UnusedImport:ScoreRepositoryImplTest.kt:import com.gang.piano.domain.ScoreTimeline</ID>
   </CurrentIssues>
 </SmellBaseline>

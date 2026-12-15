@@ -24,6 +24,14 @@ import timber.log.Timber
 import javax.inject.Inject
 import javax.inject.Singleton
 
+/** 当前曲目的元信息（迷你播放条 / 全屏播放页使用）。 */
+data class TrackInfo(
+    val scoreId: String,
+    val title: String,
+    val composer: String,
+    val durationMs: Long,
+)
+
 /**
  * 播放控制器（@Singleton，跨曲目复用）。
  *
@@ -56,6 +64,7 @@ class PlaybackController
         val metronomeEnabled: StateFlow<Boolean> get() = _metronomeEnabled.asStateFlow()
         val countInEnabled: StateFlow<Boolean> get() = _countInEnabled.asStateFlow()
         val mode: StateFlow<PlaybackMode> get() = _mode.asStateFlow()
+        val trackInfo: StateFlow<TrackInfo?> get() = _trackInfo.asStateFlow()
 
         private val _state = MutableStateFlow<PlaybackState>(PlaybackState.Idle)
         private val _playheadMs = MutableStateFlow(0L)
@@ -65,6 +74,7 @@ class PlaybackController
         private val _metronomeEnabled = MutableStateFlow(false)
         private val _countInEnabled = MutableStateFlow(false)
         private val _mode = MutableStateFlow(PlaybackMode.PRACTICE)
+        private val _trackInfo = MutableStateFlow<TrackInfo?>(null)
 
         private var timeline: ScoreTimeline? = null
         private var audioResolver: AudioResolver? = null
@@ -80,6 +90,7 @@ class PlaybackController
         fun load(
             newTimeline: ScoreTimeline,
             resolver: AudioResolver,
+            info: TrackInfo? = null,
         ) {
             release()
             timeline = newTimeline
@@ -87,6 +98,7 @@ class PlaybackController
             controllerScope = CoroutineScope(ioDispatcher + SupervisorJob())
             _playheadMs.value = 0L
             _practicedMs.value = 0L
+            _trackInfo.value = info
             _state.value = PlaybackState.Paused
             Timber.i("PlaybackController: loaded timeline, duration=${newTimeline.durationMs}ms")
         }
@@ -108,6 +120,7 @@ class PlaybackController
             loopEndMs = null
             _state.value = PlaybackState.Idle
             _playheadMs.value = 0L
+            _trackInfo.value = null
         }
 
         fun play() {

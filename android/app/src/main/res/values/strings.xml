@@ -176,4 +176,12 @@
     <string name="cd_play_pause">播放</string>
     <string name="cd_favorite">收藏</string>
     <string name="cd_check_enabled">已开启</string>
+
+    <!-- B7: 离线提示条 -->
+    <string name="offline_banner_message">当前离线，正在使用本地缓存</string>
+
+    <!-- B7: 未配服务器引导页 -->
+    <string name="server_setup_title">还没有配置服务器地址</string>
+    <string name="server_setup_body">钢琴谱需要从服务器获取曲库，请先配置服务器地址</string>
+    <string name="server_setup_action">去设置</string>
 </resources>

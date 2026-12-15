@@ -15,6 +15,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -33,10 +34,12 @@ import com.gang.piano.R
 import com.gang.piano.ui.ScoreState
 import com.gang.piano.ui.component.GangEmptyState
 import com.gang.piano.ui.component.GangErrorPane
+import com.gang.piano.ui.component.GangMiniPlayer
 import com.gang.piano.ui.detail.ScoreDetailScreen
 import com.gang.piano.ui.library.LibraryScreen
 import com.gang.piano.ui.library.LibraryViewModel
 import com.gang.piano.ui.library.SkeletonGrid
+import com.gang.piano.ui.player.FullScreenPlayer
 import com.gang.piano.ui.practice.PracticeScreen
 import com.gang.piano.ui.practice.PracticeViewModel
 import com.gang.piano.ui.score.ScoreScreen
@@ -47,6 +50,9 @@ import com.gang.piano.ui.theme.WindowSize
 import kotlinx.coroutines.launch
 
 private const val TRANSITION_MS = 300
+
+/** 跟练 / 五线谱路由前缀，这些页面自带播放控件，隐藏迷你播放条。 */
+private val ROUTES_WITHOUT_MINI_PLAYER = setOf("practice", "score", "player")
 
 @Suppress("LongMethod") // NavHost 路由注册，逻辑已最小化
 @Composable
@@ -60,118 +66,161 @@ fun GangNavHost(
         settingsVm.onLibraryNeedsReload = { libraryVm.reload() }
     }
 
-    NavHost(
-        navController = navController,
-        startDestination = Routes.LIBRARY,
-        enterTransition = {
-            slideIntoContainer(
-                AnimatedContentTransitionScope.SlideDirection.Start,
-                tween(TRANSITION_MS),
-            )
-        },
-        exitTransition = {
-            slideOutOfContainer(
-                AnimatedContentTransitionScope.SlideDirection.Start,
-                tween(TRANSITION_MS),
-            )
-        },
-        popEnterTransition = {
-            slideIntoContainer(
-                AnimatedContentTransitionScope.SlideDirection.End,
-                tween(TRANSITION_MS),
-            )
-        },
-        popExitTransition = {
-            slideOutOfContainer(
-                AnimatedContentTransitionScope.SlideDirection.End,
-                tween(TRANSITION_MS),
-            )
-        },
-    ) {
-        composable(
-            Routes.LIBRARY,
-            deepLinks = listOf(navDeepLink { uriPattern = "${DEEP_LINK_BASE}library" }),
-        ) {
-            LibraryRoute(
-                libraryVm = libraryVm,
-                navController = navController,
-            )
-        }
+    val currentRoute by navController.currentBackStackEntryFlow
+        .collectAsState(initial = navController.currentBackStackEntry)
+    val showMiniPlayer =
+        currentRoute?.destination?.route?.let { route ->
+            ROUTES_WITHOUT_MINI_PLAYER.none { route.startsWith(it) }
+        } ?: true
 
-        composable(
-            Routes.SETTINGS,
-            deepLinks = listOf(navDeepLink { uriPattern = "${DEEP_LINK_BASE}settings" }),
-        ) {
-            SettingsScreen(
-                vm = settingsVm,
-                libraryVm = libraryVm,
-                onBack = {
-                    libraryVm.refreshOnlineLibrary()
-                    navController.popBackStack()
+    Column(Modifier.fillMaxSize()) {
+        Box(Modifier.weight(1f)) {
+            NavHost(
+                navController = navController,
+                startDestination = Routes.LIBRARY,
+                enterTransition = {
+                    slideIntoContainer(
+                        AnimatedContentTransitionScope.SlideDirection.Start,
+                        tween(TRANSITION_MS),
+                    )
                 },
+                exitTransition = {
+                    slideOutOfContainer(
+                        AnimatedContentTransitionScope.SlideDirection.Start,
+                        tween(TRANSITION_MS),
+                    )
+                },
+                popEnterTransition = {
+                    slideIntoContainer(
+                        AnimatedContentTransitionScope.SlideDirection.End,
+                        tween(TRANSITION_MS),
+                    )
+                },
+                popExitTransition = {
+                    slideOutOfContainer(
+                        AnimatedContentTransitionScope.SlideDirection.End,
+                        tween(TRANSITION_MS),
+                    )
+                },
+            ) {
+                composable(
+                    Routes.LIBRARY,
+                    deepLinks = listOf(navDeepLink { uriPattern = "${DEEP_LINK_BASE}library" }),
+                ) {
+                    LibraryRoute(
+                        libraryVm = libraryVm,
+                        navController = navController,
+                    )
+                }
+
+                composable(
+                    Routes.SETTINGS,
+                    deepLinks = listOf(navDeepLink { uriPattern = "${DEEP_LINK_BASE}settings" }),
+                ) {
+                    SettingsScreen(
+                        vm = settingsVm,
+                        libraryVm = libraryVm,
+                        onBack = {
+                            libraryVm.refreshOnlineLibrary()
+                            navController.popBackStack()
+                        },
+                    )
+                }
+
+                composable(
+                    Routes.DETAIL,
+                    deepLinks =
+                        listOf(navDeepLink { uriPattern = "${DEEP_LINK_BASE}score/{scoreId}" }),
+                ) { entry ->
+                    val scoreId =
+                        Routes.decodeScoreId(entry.arguments?.getString("scoreId").orEmpty())
+                    ScoreRoute(
+                        libraryVm = libraryVm,
+                        scoreId = scoreId,
+                        navController = navController,
+                    ) { score ->
+                        ScoreDetailScreen(
+                            libraryVm = libraryVm,
+                            practiceVm = practiceVm,
+                            score = score,
+                            onBack = { navController.popBackStack() },
+                            onPractice = {
+                                navController.navigate(Routes.practice(score.id))
+                            },
+                            onScore = { navController.navigate(Routes.score(score.id)) },
+                        )
+                    }
+                }
+
+                composable(
+                    Routes.SCORE,
+                    deepLinks =
+                        listOf(
+                            navDeepLink {
+                                uriPattern = "${DEEP_LINK_BASE}score/{scoreId}/sheet"
+                            },
+                        ),
+                ) { entry ->
+                    val scoreId =
+                        Routes.decodeScoreId(entry.arguments?.getString("scoreId").orEmpty())
+                    ScoreRoute(
+                        libraryVm = libraryVm,
+                        scoreId = scoreId,
+                        navController = navController,
+                    ) { score ->
+                        ScoreScreen(
+                            libraryVm = libraryVm,
+                            practiceVm = practiceVm,
+                            settingsVm = settingsVm,
+                            score = score,
+                            onBack = { navController.popBackStack() },
+                        )
+                    }
+                }
+
+                composable(
+                    Routes.PRACTICE,
+                    deepLinks =
+                        listOf(
+                            navDeepLink {
+                                uriPattern = "${DEEP_LINK_BASE}score/{scoreId}/practice"
+                            },
+                        ),
+                ) { entry ->
+                    val scoreId =
+                        Routes.decodeScoreId(entry.arguments?.getString("scoreId").orEmpty())
+                    ScoreRoute(
+                        libraryVm = libraryVm,
+                        scoreId = scoreId,
+                        navController = navController,
+                    ) { score ->
+                        PracticeScreen(
+                            libraryVm = libraryVm,
+                            practiceVm = practiceVm,
+                            settingsVm = settingsVm,
+                            score = score,
+                            onBack = { navController.popBackStack() },
+                            onOpenScore = {
+                                navController.navigate(Routes.score(score.id))
+                            },
+                        )
+                    }
+                }
+
+                composable(Routes.PLAYER) {
+                    FullScreenPlayer(
+                        controller = practiceVm.controller,
+                        onBack = { navController.popBackStack() },
+                    )
+                }
+            }
+        }
+
+        if (showMiniPlayer) {
+            GangMiniPlayer(
+                controller = practiceVm.controller,
+                onClick = { navController.navigate(Routes.PLAYER) },
             )
-        }
-
-        composable(
-            Routes.DETAIL,
-            deepLinks = listOf(navDeepLink { uriPattern = "${DEEP_LINK_BASE}score/{scoreId}" }),
-        ) { entry ->
-            val scoreId = Routes.decodeScoreId(entry.arguments?.getString("scoreId").orEmpty())
-            ScoreRoute(
-                libraryVm = libraryVm,
-                scoreId = scoreId,
-                navController = navController,
-            ) { score ->
-                ScoreDetailScreen(
-                    libraryVm = libraryVm,
-                    practiceVm = practiceVm,
-                    score = score,
-                    onBack = { navController.popBackStack() },
-                    onPractice = { navController.navigate(Routes.practice(score.id)) },
-                    onScore = { navController.navigate(Routes.score(score.id)) },
-                )
-            }
-        }
-
-        composable(
-            Routes.SCORE,
-            deepLinks = listOf(navDeepLink { uriPattern = "${DEEP_LINK_BASE}score/{scoreId}/sheet" }),
-        ) { entry ->
-            val scoreId = Routes.decodeScoreId(entry.arguments?.getString("scoreId").orEmpty())
-            ScoreRoute(
-                libraryVm = libraryVm,
-                scoreId = scoreId,
-                navController = navController,
-            ) { score ->
-                ScoreScreen(
-                    libraryVm = libraryVm,
-                    practiceVm = practiceVm,
-                    settingsVm = settingsVm,
-                    score = score,
-                    onBack = { navController.popBackStack() },
-                )
-            }
-        }
-
-        composable(
-            Routes.PRACTICE,
-            deepLinks = listOf(navDeepLink { uriPattern = "${DEEP_LINK_BASE}score/{scoreId}/practice" }),
-        ) { entry ->
-            val scoreId = Routes.decodeScoreId(entry.arguments?.getString("scoreId").orEmpty())
-            ScoreRoute(
-                libraryVm = libraryVm,
-                scoreId = scoreId,
-                navController = navController,
-            ) { score ->
-                PracticeScreen(
-                    libraryVm = libraryVm,
-                    practiceVm = practiceVm,
-                    settingsVm = settingsVm,
-                    score = score,
-                    onBack = { navController.popBackStack() },
-                    onOpenScore = { navController.navigate(Routes.score(score.id)) },
-                )
-            }
         }
     }
 }

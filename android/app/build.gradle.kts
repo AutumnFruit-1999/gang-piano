@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
@@ -13,7 +15,6 @@ plugins {
 detekt {
     buildUponDefaultConfig = true
     config.setFrom(files("$rootDir/config/detekt/detekt.yml"))
-    // 存量违规由 baseline 冻结，后续批次逐个清掉；新增违规会直接让 CI 失败
     baseline = file("$rootDir/config/detekt/baseline.xml")
     source.setFrom(files("src/main/java", "src/test/java"))
 }
@@ -34,6 +35,20 @@ android {
         targetSdk = 36
         versionCode = 1
         versionName = "0.1.0"
+
+        val sentryDsn =
+            run {
+                val f = rootProject.file("local.properties")
+                if (f.exists()) {
+                    @Suppress("UNCHECKED_CAST")
+                    val props = Properties()
+                    f.reader().use { props.load(it) }
+                    props.getProperty("sentry.dsn", "")
+                } else {
+                    ""
+                }
+            }
+        buildConfigField("String", "SENTRY_DSN", "\"$sentryDsn\"")
 
         externalNativeBuild {
             cmake {
@@ -104,6 +119,7 @@ dependencies {
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.androidx.datastore.preferences)
     implementation(libs.timber)
+    implementation(libs.sentry.android)
     implementation(libs.oboe)
     implementation(libs.hilt.android)
     implementation(libs.hilt.navigation.compose)

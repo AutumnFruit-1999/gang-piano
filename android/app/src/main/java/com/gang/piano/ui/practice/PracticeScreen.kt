@@ -53,7 +53,7 @@ fun PracticeScreen(
     // 进入时加载曲目到 PlaybackController（同一首曲重复进入只切模式）
     val audioResolver = remember(score.id) { LibraryAudioResolver(libraryVm, score) }
     LaunchedEffect(score.id) {
-        practiceVm.loadForPractice(score.id, timeline, audioResolver)
+        practiceVm.loadForPractice(score.id, score.title, score.composer, timeline, audioResolver)
     }
 
     // 注册生命周期观察者：后台自动暂停 + 保存

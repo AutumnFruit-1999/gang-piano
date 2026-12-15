@@ -29,7 +29,7 @@ import com.gang.piano.ui.component.GangEmptyState
 import com.gang.piano.ui.component.GangErrorPane
 import com.gang.piano.ui.component.GangLinearProgress
 import com.gang.piano.ui.component.GangLinearProgressIndeterminate
-import com.gang.piano.ui.component.GangMiniPlayer
+import com.gang.piano.ui.component.GangMiniPlayerPreview
 import com.gang.piano.ui.component.GangOutlinedButton
 import com.gang.piano.ui.component.GangSection
 import com.gang.piano.ui.component.GangSkeleton
@@ -415,18 +415,29 @@ class ComponentScreenshotTest {
         }
 
     // ══════════════════════════════════════════════════════
-    // 15. GangMiniPlayer (占位)
+    // 15. GangMiniPlayer
     // ══════════════════════════════════════════════════════
 
     @Test
-    fun gangMiniPlayer_default() =
-        forAllVariants("GangMiniPlayer", "Default") {
-            GangMiniPlayer()
+    fun gangMiniPlayer_paused() =
+        forAllVariants("GangMiniPlayer", "Paused") {
+            GangMiniPlayerPreview(
+                title = "小星星变奏曲",
+                composer = "Mozart",
+                isPlaying = false,
+                progress = 0.3f,
+            )
         }
 
     @Test
-    fun gangMiniPlayer_fullWidth() =
-        forAllVariants("GangMiniPlayer", "FullWidth") {
-            GangMiniPlayer(modifier = Modifier.fillMaxWidth())
+    fun gangMiniPlayer_playing() =
+        forAllVariants("GangMiniPlayer", "Playing") {
+            GangMiniPlayerPreview(
+                title = "月光奏鸣曲 第一乐章",
+                composer = "Beethoven",
+                isPlaying = true,
+                progress = 0.7f,
+                modifier = Modifier.fillMaxWidth(),
+            )
         }
 }

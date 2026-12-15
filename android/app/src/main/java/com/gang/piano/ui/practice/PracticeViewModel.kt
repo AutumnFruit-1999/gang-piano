@@ -7,6 +7,7 @@ import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.gang.piano.data.audio.PlaybackController
+import com.gang.piano.data.audio.TrackInfo
 import com.gang.piano.data.local.AppDatabase
 import com.gang.piano.data.local.toEntity
 import com.gang.piano.data.local.toModel
@@ -66,8 +67,11 @@ class PracticeViewModel
         /**
          * 为跟练页加载曲目。同一首曲重复进入只切模式，不重新 load。
          */
+        @Suppress("LongParameterList")
         fun loadForPractice(
             scoreId: String,
+            title: String,
+            composer: String,
             timeline: ScoreTimeline,
             audioResolver: AudioResolver,
         ) {
@@ -75,7 +79,8 @@ class PracticeViewModel
                 controller.setMode(PlaybackMode.PRACTICE)
                 return
             }
-            controller.load(timeline, audioResolver)
+            val info = TrackInfo(scoreId, title, composer, timeline.durationMs)
+            controller.load(timeline, audioResolver, info)
             controller.setMode(PlaybackMode.PRACTICE)
             loadedScoreId = scoreId
         }
@@ -83,8 +88,11 @@ class PracticeViewModel
         /**
          * 为五线谱页加载曲目。同一首曲重复进入只切模式。
          */
+        @Suppress("LongParameterList")
         fun loadForScore(
             scoreId: String,
+            title: String,
+            composer: String,
             timeline: ScoreTimeline,
             audioResolver: AudioResolver,
         ) {
@@ -92,7 +100,8 @@ class PracticeViewModel
                 controller.setMode(PlaybackMode.PRACTICE)
                 return
             }
-            controller.load(timeline, audioResolver)
+            val info = TrackInfo(scoreId, title, composer, timeline.durationMs)
+            controller.load(timeline, audioResolver, info)
             controller.setMode(PlaybackMode.PRACTICE)
             loadedScoreId = scoreId
         }

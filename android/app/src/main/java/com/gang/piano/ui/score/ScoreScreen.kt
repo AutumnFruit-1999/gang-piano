@@ -45,7 +45,7 @@ fun ScoreScreen(
 
     val audioResolver = remember(score.id) { LibraryAudioResolver(libraryVm, score) }
     LaunchedEffect(score.id) {
-        practiceVm.loadForScore(score.id, timeline, audioResolver)
+        practiceVm.loadForScore(score.id, score.title, score.composer, timeline, audioResolver)
     }
 
     val lifecycleOwner = LocalLifecycleOwner.current
