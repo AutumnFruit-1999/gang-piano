@@ -4,6 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlin.random.Random
 
 class ScoreTimelineTest {
     private fun note(
@@ -168,6 +169,65 @@ class ScoreTimelineTest {
 
         assertEquals(PedalSegment(100, 500), subject.pedalSegmentAt(200))
         assertEquals(null, subject.pedalSegmentAt(600))
+    }
+
+    // ---------- notesInWindow ----------
+
+    /**
+     * 1000 个随机窗口对拍：notesInWindow 的结果必须和全表 filter 完全一致。
+     * 覆盖长曲子（2000 音符）上二分定位和回扫边界的正确性。
+     */
+    @Test
+    fun notesInWindowMatchesBruteForceFilterWith1000RandomWindows() {
+        val rng = Random(42)
+        val noteCount = 2000
+        val durationMs = 60_000L
+        val notes =
+            (0 until noteCount).map { i ->
+                val startMs = (durationMs * i / noteCount)
+                val dur = rng.nextLong(50, 2000)
+                note(startMs = startMs, durationMs = dur, midi = 48 + (i % 40))
+            }
+        val subject =
+            timeline(
+                notes = notes,
+                measures = listOf(measure(0, 0, durationMs)),
+            )
+
+        repeat(1000) { trial ->
+            val from = rng.nextLong(0, durationMs + 1000)
+            val to = from + rng.nextLong(100, 5000)
+
+            val expected = notes.filter { it.startMs < to && it.endMs > from }
+            val actual = subject.notesInWindow(from, to)
+            assertEquals("trial=$trial from=$from to=$to", expected, actual)
+        }
+    }
+
+    @Test
+    fun notesInWindowEmptyRange() {
+        val subject = timeline(listOf(note(startMs = 0, durationMs = 100)))
+        assertEquals(emptyList<NoteEvent>(), subject.notesInWindow(50, 50))
+        assertEquals(emptyList<NoteEvent>(), subject.notesInWindow(100, 50))
+    }
+
+    @Test
+    fun notesInWindowIncludesNoteStartedBeforeWindow() {
+        val subject = timeline(listOf(note(startMs = 0, durationMs = 500)))
+        val result = subject.notesInWindow(200, 400)
+        assertEquals(1, result.size)
+    }
+
+    @Test
+    fun notesInWindowExcludesFullyPastNotes() {
+        val subject = timeline(listOf(note(startMs = 0, durationMs = 100)))
+        assertEquals(emptyList<NoteEvent>(), subject.notesInWindow(200, 400))
+    }
+
+    @Test
+    fun notesInWindowExcludesFutureNotes() {
+        val subject = timeline(listOf(note(startMs = 500, durationMs = 100)))
+        assertEquals(emptyList<NoteEvent>(), subject.notesInWindow(0, 400))
     }
 
     // ---------- 不变量 ----------

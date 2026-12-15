@@ -24,7 +24,6 @@ sentry = "8.68.0"
 junit = "4.13.2"
 mockk = "1.14.13"
 turbine = "1.2.1"
-orgJson = "20240303"
 
 detekt = "2.0.0-alpha.8"
 ktlint = "15.0.0"
@@ -79,8 +78,6 @@ sentry-android = { group = "io.sentry", name = "sentry-android", version.ref = "
 junit = { group = "junit", name = "junit", version.ref = "junit" }
 mockk = { group = "io.mockk", name = "mockk", version.ref = "mockk" }
 turbine = { group = "app.cash.turbine", name = "turbine", version.ref = "turbine" }
-# 本地单测里 android.jar 的 org.json 是空壳，补真实实现才能解析 pack.json
-org-json = { group = "org.json", name = "json", version.ref = "orgJson" }
 
 [bundles]
 compose = [
