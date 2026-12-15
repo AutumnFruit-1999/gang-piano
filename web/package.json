@@ -12,7 +12,8 @@
     "format": "prettier --write src/",
     "typecheck": "vue-tsc --noEmit",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "generate:api": "cd ../server && python3 -c \"import json; from app.main import app; print(json.dumps(app.openapi(), indent=2, ensure_ascii=False))\" > ../web/openapi.json"
   },
   "dependencies": {
     "@tanstack/vue-query": "^5.108.7",
