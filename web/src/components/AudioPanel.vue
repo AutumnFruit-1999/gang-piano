@@ -13,14 +13,13 @@ import {
 import type { UploadFileInfo } from 'naive-ui'
 import type { Score } from '@/api'
 import { useUploadAudio } from '@/composables/useScores'
-import { useAuthStore } from '@/stores/auth'
 
 const props = defineProps<{
   score: Score
 }>()
 
 const message = useMessage()
-const auth = useAuthStore()
+
 
 const trackOptions = [
   { label: '示范 (demo)', value: 'demo' },
@@ -54,7 +53,8 @@ const existingTracks = computed(() => {
 
 function audioStreamUrl(track: string) {
   const base = import.meta.env.VITE_API_BASE || ''
-  return `${base}/api/scores/${props.score.id}/audio/${track}/stream?token=${auth.token}`
+  // Cookie 认证：<audio> 同源请求自动带 HttpOnly Cookie，不再暴露 token 到 URL
+  return `${base}/api/scores/${props.score.id}/audio/${track}/stream`
 }
 
 async function handleUpload() {

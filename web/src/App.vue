@@ -1,12 +1,18 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import { NConfigProvider, NMessageProvider, NDialogProvider, NLayout, NLayoutHeader } from 'naive-ui'
+import { darkTheme } from 'naive-ui'
 import { useAuthStore } from '@/stores/auth'
+import { useUiStore } from '@/stores/ui'
 import { useRouter } from 'vue-router'
 import { themeOverrides } from '@/theme'
 import '@/theme/variables.css'
 
 const auth = useAuthStore()
+const ui = useUiStore()
 const router = useRouter()
+
+const naiveTheme = computed(() => (ui.isDark ? darkTheme : null))
 
 async function handleLogout() {
   await auth.logout()
@@ -15,7 +21,7 @@ async function handleLogout() {
 </script>
 
 <template>
-  <NConfigProvider :theme-overrides="themeOverrides">
+  <NConfigProvider :theme="naiveTheme" :theme-overrides="themeOverrides">
     <NMessageProvider>
       <NDialogProvider>
         <NLayout class="app">
@@ -25,8 +31,12 @@ async function handleLogout() {
               <RouterLink to="/scores">曲目</RouterLink>
               <RouterLink to="/import">导入</RouterLink>
               <RouterLink to="/releases">发布</RouterLink>
+              <RouterLink to="/backup">备份</RouterLink>
             </div>
             <div class="nav-user">
+              <button class="btn-theme" :title="ui.isDark ? '切换到明色' : '切换到暗色'" @click="ui.toggle">
+                {{ ui.isDark ? '☀️' : '🌙' }}
+              </button>
               <span>{{ auth.username }}</span>
               <button class="btn-logout" @click="handleLogout">退出</button>
             </div>
@@ -115,6 +125,15 @@ body {
 
 .btn-logout:hover {
   background: rgba(255, 255, 255, 0.25);
+}
+
+.btn-theme {
+  background: none;
+  border: none;
+  cursor: pointer;
+  font-size: 1.125rem;
+  padding: 0.25rem;
+  line-height: 1;
 }
 
 .main-content {

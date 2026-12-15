@@ -115,27 +115,39 @@ CORS_ORIGINS = os.environ.get(
     "http://localhost:5173,http://127.0.0.1:5173",
 ).split(",")
 
+COOKIE_NAME = "piano_session"
+COOKIE_SECURE = os.environ.get("COOKIE_SECURE", "false").lower() == "true"
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=CORS_ORIGINS,
     allow_credentials=True,
     allow_methods=["GET", "POST", "PATCH", "DELETE"],
-    allow_headers=["Authorization", "Content-Type"],
+    allow_headers=["Authorization", "Content-Type", "X-Requested-With"],
 )
 api = APIRouter(prefix="/api")
 
 
+def _extract_token(request: Request, credentials: HTTPAuthorizationCredentials | None) -> str | None:
+    """优先 Bearer header，再 HttpOnly Cookie — 兼容 Android（Bearer）和 Web（Cookie）"""
+    if credentials and credentials.credentials:
+        return credentials.credentials
+    return request.cookies.get(COOKIE_NAME)
+
+
 def require_login(
+    request: Request,
     credentials: HTTPAuthorizationCredentials | None = Depends(security),
 ):
     import time
 
     _clean_expired_sessions()
-    if credentials is None or credentials.credentials not in TOKENS:
+    token = _extract_token(request, credentials)
+    if token is None or token not in TOKENS:
         raise HTTPException(status_code=401, detail="请先登录")
-    username, created_at = TOKENS[credentials.credentials]
+    username, created_at = TOKENS[token]
     if time.time() - created_at > SESSION_TTL_SECONDS:
-        del TOKENS[credentials.credentials]
+        del TOKENS[token]
         raise HTTPException(status_code=401, detail="会话已过期，请重新登录")
     return username
 
@@ -316,7 +328,7 @@ def _check_rate_limit(request: Request):
 
 
 @api.post("/auth/login", response_model=LoginResponse)
-def login(payload: LoginRequest, request: Request):
+def login(payload: LoginRequest, request: Request, response: Response):
     _check_rate_limit(request)
     import bcrypt as _bcrypt
 
@@ -345,16 +357,32 @@ def login(payload: LoginRequest, request: Request):
 
     token = secrets.token_urlsafe(32)
     TOKENS[token] = (payload.username, time.time())
+
+    # 设置 HttpOnly Cookie — Web 端使用 Cookie 认证
+    response.set_cookie(
+        key=COOKIE_NAME,
+        value=token,
+        httponly=True,
+        samesite="strict",
+        secure=COOKIE_SECURE,
+        max_age=SESSION_TTL_SECONDS,
+        path="/",
+    )
+    # 同时返回 JSON token — Android 端使用 Bearer 认证
     return LoginResponse(token=token, username=payload.username)
 
 
 @api.post("/auth/logout")
 def logout(
+    request: Request,
+    response: Response,
     credentials: HTTPAuthorizationCredentials | None = Depends(security),
     _user: str = Depends(require_login),
 ):
-    if credentials is not None:
-        TOKENS.pop(credentials.credentials, None)
+    token = _extract_token(request, credentials)
+    if token:
+        TOKENS.pop(token, None)
+    response.delete_cookie(COOKIE_NAME, path="/")
     return {"ok": True}
 
 
@@ -896,11 +924,17 @@ def stream_audio(
     request: Request,
     token: str | None = None,
 ):
-    """试听：支持 Range，浏览器 <audio> 只能通过 ?token= 传令牌。"""
-    authorized = token in TOKENS
+    """试听：支持 Range。认证优先级：Cookie > Bearer header > query token（兼容旧版）。"""
+    # Cookie 认证（Web 端 <audio src> 自动带 Cookie）
+    cookie_token = request.cookies.get(COOKIE_NAME)
+    authorized = cookie_token is not None and cookie_token in TOKENS
     if not authorized:
+        # Bearer header 认证（Android / API 客户端）
         header = request.headers.get("authorization", "")
         authorized = header.startswith("Bearer ") and header[7:] in TOKENS
+    if not authorized and token:
+        # query token 兼容（即将弃用）
+        authorized = token in TOKENS
     if not authorized:
         raise HTTPException(status_code=401, detail="请先登录")
 

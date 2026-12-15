@@ -1,9 +1,10 @@
 /**
  * HTTP Client — 统一请求封装
  *
- * - 自动从 localStorage 读 token 并加 Authorization header
- * - 统一错误处理
- * - 后续 W2 改为 HttpOnly Cookie 后只需改此文件
+ * - 认证通过 HttpOnly Cookie（server login 时 Set-Cookie）
+ * - Cookie 由浏览器自动管理，JS 无法读取（防 XSS）
+ * - <audio src> 也自动带 Cookie，不再需要 query token
+ * - 仍保留 Authorization header 作为 fallback（兼容测试环境）
  */
 
 const BASE = '/api'
@@ -19,18 +20,25 @@ export class ApiError extends Error {
 }
 
 async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
-  const token = localStorage.getItem('piano-admin-token')
   const headers: Record<string, string> = {
     ...(options.headers as Record<string, string>),
   }
+
+  // fallback: 测试环境或非同源请求可能需要 Bearer
+  const token = localStorage.getItem('piano-admin-token')
   if (token) {
     headers['Authorization'] = `Bearer ${token}`
   }
+
   if (options.body && typeof options.body === 'string') {
     headers['Content-Type'] = 'application/json'
   }
 
-  const res = await fetch(`${BASE}${path}`, { ...options, headers })
+  const res = await fetch(`${BASE}${path}`, {
+    ...options,
+    headers,
+    credentials: 'include',
+  })
 
   if (!res.ok) {
     let detail = `HTTP ${res.status}`
