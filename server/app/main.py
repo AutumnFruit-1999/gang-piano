@@ -62,7 +62,20 @@ from app.parser import ScoreParseError, inspect_midi, inspect_xml
 from app.preview import build_timeline
 from app.validator import validate_score
 
-TOKENS = {}
+SESSION_TTL_SECONDS = int(os.environ.get("SESSION_TTL", "86400"))  # 默认 24 小时
+
+# token → (username, created_at_timestamp)
+TOKENS: dict[str, tuple[str, float]] = {}
+
+
+def _clean_expired_sessions():
+    """清理过期会话"""
+    import time
+
+    now = time.time()
+    expired = [t for t, (_, ts) in TOKENS.items() if now - ts > SESSION_TTL_SECONDS]
+    for t in expired:
+        del TOKENS[t]
 security = HTTPBearer(auto_error=False)
 
 
@@ -115,9 +128,16 @@ api = APIRouter(prefix="/api")
 def require_login(
     credentials: HTTPAuthorizationCredentials | None = Depends(security),
 ):
+    import time
+
+    _clean_expired_sessions()
     if credentials is None or credentials.credentials not in TOKENS:
         raise HTTPException(status_code=401, detail="请先登录")
-    return TOKENS[credentials.credentials]
+    username, created_at = TOKENS[credentials.credentials]
+    if time.time() - created_at > SESSION_TTL_SECONDS:
+        del TOKENS[credentials.credentials]
+        raise HTTPException(status_code=401, detail="会话已过期，请重新登录")
+    return username
 
 
 def _decode(text, fallback):
@@ -277,8 +297,27 @@ def _save_file(session, score_id, relative_path, data, kind):
 
 # ------------------------------------------------------------------ 认证
 
+LOGIN_ATTEMPTS: dict[str, list[float]] = {}  # ip → [timestamps]
+LOGIN_MAX_ATTEMPTS = int(os.environ.get("LOGIN_MAX_ATTEMPTS", "5"))
+LOGIN_WINDOW_SECONDS = int(os.environ.get("LOGIN_WINDOW_SECONDS", "300"))
+
+
+def _check_rate_limit(request: Request):
+    import time
+
+    ip = request.client.host if request.client else "unknown"
+    now = time.time()
+    attempts = LOGIN_ATTEMPTS.setdefault(ip, [])
+    # 清理窗口外的记录
+    LOGIN_ATTEMPTS[ip] = [t for t in attempts if now - t < LOGIN_WINDOW_SECONDS]
+    if len(LOGIN_ATTEMPTS[ip]) >= LOGIN_MAX_ATTEMPTS:
+        raise HTTPException(status_code=429, detail="登录尝试过于频繁，请稍后再试")
+    LOGIN_ATTEMPTS[ip].append(now)
+
+
 @api.post("/auth/login", response_model=LoginResponse)
-def login(payload: LoginRequest):
+def login(payload: LoginRequest, request: Request):
+    _check_rate_limit(request)
     import bcrypt as _bcrypt
 
     with SessionLocal() as session:
@@ -302,8 +341,10 @@ def login(payload: LoginRequest):
             user.password_hash = _bcrypt.hashpw(pw_bytes, _bcrypt.gensalt()).decode("utf-8")
             session.commit()
 
+    import time
+
     token = secrets.token_urlsafe(32)
-    TOKENS[token] = payload.username
+    TOKENS[token] = (payload.username, time.time())
     return LoginResponse(token=token, username=payload.username)
 
 
@@ -879,11 +920,10 @@ def stream_audio(
     if not target.is_file():
         raise HTTPException(status_code=404, detail="音频文件已丢失")
 
-    data = target.read_bytes()
-    size = len(data)
+    size = target.stat().st_size
     headers = {"Accept-Ranges": "bytes"}
-    header = request.headers.get("range", "")
-    match = re.match(r"bytes=(\d+)-(\d*)", header)
+    range_header = request.headers.get("range", "")
+    match = re.match(r"bytes=(\d+)-(\d*)", range_header)
     if match:
         start = int(match.group(1))
         end = int(match.group(2)) if match.group(2) else size - 1
@@ -893,18 +933,22 @@ def stream_audio(
                 headers={"Content-Range": f"bytes */{size}"},
             )
         end = min(end, size - 1)
+        length = end - start + 1
+        with open(target, "rb") as f:
+            f.seek(start)
+            chunk = f.read(length)
         return Response(
-            content=data[start:end + 1],
+            content=chunk,
             status_code=206,
             media_type="audio/mp4",
             headers={
                 **headers,
                 "Content-Range": f"bytes {start}-{end}/{size}",
-                "Content-Length": str(end - start + 1),
+                "Content-Length": str(length),
             },
         )
-    return Response(
-        content=data,
+    return FileResponse(
+        path=target,
         media_type="audio/mp4",
         headers={**headers, "Content-Length": str(size)},
     )
