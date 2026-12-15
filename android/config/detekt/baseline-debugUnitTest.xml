@@ -1,0 +1,14 @@
+<?xml version="1.0" ?>
+<SmellBaseline>
+  <ManuallySuppressedIssues/>
+  <CurrentIssues>
+    <ID>LoopWithTooManyJumpStatements:HandSplitRegressionTest.kt:HandSplitRegressionTest$for</ID>
+    <ID>MapGetWithNotNullAssertionOperator:PackImportTest.kt:PackImportTest$entries["pack.json"]!!</ID>
+    <ID>MapGetWithNotNullAssertionOperator:PackImportTest.kt:PackImportTest$read["scores/t1.musicxml"]!!</ID>
+    <ID>MapGetWithNotNullAssertionOperator:PackMergeTest.kt:PackMergeTest$plan.filesToWrite["pack.json"]!!</ID>
+    <ID>StringShouldBeRawString:PackImportTest.kt:PackImportTest$",\"deleted\":[{\"scoreId\":\"old\",\"paths\":[\"$path\"]}]"</ID>
+    <ID>StringShouldBeRawString:PackMergeTest.kt:PackMergeTest$",\"deleted\":[{\"scoreId\":\"old\",\"paths\":[\"$path\"]}]"</ID>
+    <ID>StringShouldBeRawString:ScorePackageTest.kt:ScorePackageTest$"\"package\": \"library_patch_104_105.zip\""</ID>
+    <ID>StringShouldBeRawString:ScorePackageTest.kt:ScorePackageTest$"\"type\": \"full\", \"package\": \"library_full_v105.zip\""</ID>
+  </CurrentIssues>
+</SmellBaseline>
