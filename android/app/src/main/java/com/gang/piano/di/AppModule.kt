@@ -2,6 +2,8 @@ package com.gang.piano.di
 
 import android.content.Context
 import com.gang.piano.data.SettingsStore
+import com.gang.piano.data.audio.AudioEnginePort
+import com.gang.piano.data.audio.NativeAudioEngine
 import com.gang.piano.data.remote.SharedOkHttp
 import com.gang.piano.ui.playback.SoundFontSynth
 import dagger.Module
@@ -35,6 +37,11 @@ object AppModule {
     fun soundFontSynth(
         @ApplicationContext context: Context,
     ): SoundFontSynth = SoundFontSynth(context)
+
+    /** AudioEnginePort 绑定到 NativeAudioEngine 单例。 */
+    @Provides
+    @Singleton
+    fun audioEnginePort(engine: NativeAudioEngine): AudioEnginePort = engine
 
     /** 与未纳入 Hilt 的同步调用方共用同一个实例，避免两套连接池。 */
     @Provides

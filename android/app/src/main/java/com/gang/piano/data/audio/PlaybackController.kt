@@ -45,7 +45,7 @@ import javax.inject.Singleton
 class PlaybackController
     @Inject
     constructor(
-        private val audioEngine: NativeAudioEngine,
+        private val audioEngine: AudioEnginePort,
         @IoDispatcher private val ioDispatcher: CoroutineDispatcher,
     ) {
         val state: StateFlow<PlaybackState> get() = _state.asStateFlow()

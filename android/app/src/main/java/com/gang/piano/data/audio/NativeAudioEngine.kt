@@ -21,7 +21,7 @@ import javax.inject.Singleton
 @Singleton
 class NativeAudioEngine
     @Inject
-    constructor() {
+    constructor() : AudioEnginePort {
         companion object {
             init {
                 System.loadLibrary("piano_synth")
@@ -40,28 +40,28 @@ class NativeAudioEngine
                 .allocateDirect(1024 * EVENT_SIZE_BYTES)
                 .order(ByteOrder.LITTLE_ENDIAN)
 
-        fun start(): Boolean = nativeStart()
+        override fun start(): Boolean = nativeStart()
 
-        fun stop() = nativeStop()
+        override fun stop() = nativeStop()
 
-        fun destroy() = nativeDestroy()
+        override fun destroy() = nativeDestroy()
 
         /** 已渲染帧数。原子读，线程安全。 */
-        fun framesRendered(): Long = nativeFramesRendered()
+        override fun framesRendered(): Long = nativeFramesRendered()
 
         /** 音频流实际采样率（开流后才有效）。审查 B3-5：不预设，运行时读取。 */
-        fun sampleRate(): Int = nativeGetSampleRate()
+        override fun sampleRate(): Int = nativeGetSampleRate()
 
         /** 音频流实际 framesPerCallback。 */
-        fun framesPerCallback(): Int = nativeGetFramesPerCallback()
+        override fun framesPerCallback(): Int = nativeGetFramesPerCallback()
 
-        fun isRunning(): Boolean = nativeIsRunning()
+        override fun isRunning(): Boolean = nativeIsRunning()
 
         /**
          * 批量提交事件。将 [AudioEvent] 列表编码到 DirectByteBuffer 一次传入 C++。
          * 返回成功提交的事件数。
          */
-        fun submitEvents(events: List<AudioEvent>): Int {
+        override fun submitEvents(events: List<AudioEvent>): Int {
             if (events.isEmpty()) return 0
 
             eventBuffer.clear()
@@ -98,7 +98,7 @@ class NativeAudioEngine
         }
 
         /** 发送 AllNotesOff 事件。 */
-        fun allNotesOff() {
+        override fun allNotesOff() {
             nativeSubmitEvent(EVENT_TYPE_ALL_NOTES_OFF, 0, 0, 0)
         }
 
@@ -106,23 +106,23 @@ class NativeAudioEngine
          * 加载 SoundFont 文件。必须在 [start] 之前或 [stop] 之后调用。
          * @return font ID (>=0) on success, -1 on failure.
          */
-        fun loadSoundFont(path: String): Int = nativeLoadSoundFont(path)
+        override fun loadSoundFont(path: String): Int = nativeLoadSoundFont(path)
 
         /** 卸载所有 SoundFont。必须在 [stop] 之后调用。 */
-        fun unloadSoundFonts() = nativeUnloadSoundFonts()
+        override fun unloadSoundFonts() = nativeUnloadSoundFonts()
 
         /** 当前活跃音符数（根据 synthMode 返回对应合成器的值）。 */
-        fun activeVoiceCount(): Int = nativeActiveVoiceCount()
+        override fun activeVoiceCount(): Int = nativeActiveVoiceCount()
 
         /**
          * 设置合成器模式。
          * 0 = FluidSynth (SF2 音色)
          * 1 = ModalSynth (物理模型钢琴合成)
          */
-        fun setSynthMode(mode: Int) = nativeSetSynthMode(mode)
+        override fun setSynthMode(mode: Int) = nativeSetSynthMode(mode)
 
         /** 获取当前合成器模式 (0=SF2, 1=SYNTH)。 */
-        fun synthMode(): Int = nativeGetSynthMode()
+        override fun synthMode(): Int = nativeGetSynthMode()
 
         // --- native 方法 ---
         private external fun nativeStart(): Boolean
