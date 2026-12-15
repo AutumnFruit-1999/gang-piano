@@ -32,7 +32,7 @@ gang/
 
 | 模块 | 技术栈 | 说明 |
 |------|--------|------|
-| **Android** | Kotlin, Jetpack Compose, Room, ExoPlayer (media3), OSMD | 平板客户端，支持 Android 8.0+ |
+| **Android** | Kotlin 2.3, Jetpack Compose (M3), Room, Hilt, Oboe + FluidSynth, ExoPlayer, OSMD, Sentry | 平板客户端，支持 Android 8.0+ |
 | **Server** | Python 3, FastAPI, SQLAlchemy, SQLite (WAL), ffmpeg | 曲库管理、音频转码、打包发布 |
 | **Web** | Vue 3, Vite | 单页管理后台，曲目增删改查 |
 
@@ -87,7 +87,7 @@ gang/
 
 ### 前置条件
 
-- **Android**: Android Studio, JDK 17+
+- **Android**: Android Studio, JDK 21+, NDK 28
 - **Server**: Python 3.10+, ffmpeg（音频转码）
 - **Web**: Node.js 18+
 
@@ -137,8 +137,15 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 # 服务端测试（42 项）
 cd server && python3 -m pytest tests/ -q
 
-# Android 单元测试
+# Android 单元测试（52 文件）
 cd android && ./gradlew testDebugUnitTest
+
+# Android 截图回归（273 张快照）
+cd android && ./gradlew verifyPaparazziDebug
+
+# Android 质量网全套（CI 同款）
+cd android && ./gradlew ktlintCheck detektMain detektTest testDebugUnitTest \
+    :app:domainCoverage verifyPaparazziDebug assembleDebug
 ```
 
 ---
@@ -189,6 +196,19 @@ playhead（单一时间源）
 | 谱面格式 | MusicXML, MIDI |
 | 更新机制 | LAN HTTP + manifest 版本比较 + 增量下载 |
 | 安全 | SHA-256 文件校验，原子合并/回滚 |
+
+---
+
+## 📚 文档索引
+
+| 文档 | 内容 |
+|------|------|
+| [ARCHITECTURE](docs/ARCHITECTURE.md) | Android 客户端架构总览 |
+| [MIGRATION-B0-B8](docs/MIGRATION-B0-B8.md) | 重构迁移日志 (8 个批次) |
+| [TESTING](docs/TESTING.md) | 测试指南与框架说明 |
+| [RELEASE](docs/RELEASE.md) | 发版清单与 PR 策略 |
+| [ZERO-FALLBACK](docs/ZERO-FALLBACK.md) | 零兜底策略 |
+| [PLAN-B0 ~ B8](docs/) | 各批次设计文档 |
 
 ---
 

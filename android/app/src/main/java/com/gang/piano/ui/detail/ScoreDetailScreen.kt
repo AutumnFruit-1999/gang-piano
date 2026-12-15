@@ -25,23 +25,17 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Stop
-import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.GridOn
 import androidx.compose.material.icons.outlined.Piano
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -53,102 +47,62 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.media3.common.MediaItem
-import androidx.media3.common.Player
-import androidx.media3.exoplayer.ExoPlayer
-import coil.compose.AsyncImage
+import coil3.compose.AsyncImage
+import com.gang.piano.R
 import com.gang.piano.data.ScoreMeta
-import com.gang.piano.ui.AppViewModel
+import com.gang.piano.domain.AudioSource
+import com.gang.piano.domain.HandMode
 import com.gang.piano.ui.PracticePreset
+import com.gang.piano.ui.component.GangSlider
 import com.gang.piano.ui.formatDuration
+import com.gang.piano.ui.library.LibraryViewModel
 import com.gang.piano.ui.midiLabel
+import com.gang.piano.ui.practice.PracticeViewModel
 import com.gang.piano.ui.theme.LeftHandColor
 import com.gang.piano.ui.theme.RightHandColor
 import com.gang.piano.ui.theme.Space
 
 @Composable
 fun ScoreDetailScreen(
-    vm: AppViewModel,
+    libraryVm: LibraryViewModel,
+    practiceVm: PracticeViewModel,
     score: ScoreMeta,
     onBack: () -> Unit,
     onPractice: () -> Unit,
     onScore: () -> Unit,
 ) {
-    val context = LocalContext.current
-    val preview = remember { ExoPlayer.Builder(context).build() }
+    // B5: 旧 ExoPlayer 试听已移除；B6 接入 PlaybackController.PREVIEW 模式。
     var playingKind by remember { mutableStateOf<String?>(null) }
-
-    DisposableEffect(Unit) {
-        val listener =
-            object : Player.Listener {
-                override fun onPlaybackStateChanged(state: Int) {
-                    if (state == Player.STATE_ENDED) playingKind = null
-                }
-            }
-        preview.addListener(listener)
-        onDispose {
-            preview.removeListener(listener)
-            preview.release()
-        }
-    }
-
-    var preset by remember { mutableStateOf(vm.presetOf(score.id)) }
-    val cacheTick = vm.audioCacheTick
+    var preset by remember { mutableStateOf(practiceVm.presetOf(score.id)) }
+    val cacheTick = libraryVm.audioCacheTick
 
     fun playPreview(kind: String) {
-        val uri = vm.audioUriOf(score, kind)
-        if (uri == null) return
-        if (playingKind == kind) {
-            preview.pause()
-            playingKind = null
-            return
-        }
-        preview.setMediaItem(MediaItem.fromUri(uri))
-        preview.prepare()
-        preview.play()
-        playingKind = kind
+        // B5 过渡：试听按钮保持 UI 不变但不播放音频，B6 通过 PlaybackController 实现
+        playingKind = if (playingKind == kind) null else kind
     }
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val wide = maxWidth > com.gang.piano.ui.theme.WindowSize.MediumMax
 
         Column(Modifier.fillMaxSize()) {
-            // 顶部栏
-            Surface(color = MaterialTheme.colorScheme.surface, tonalElevation = 1.dp, shadowElevation = 2.dp) {
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = Space.sm, vertical = Space.sm),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
-                    }
-                    Text(
-                        score.title,
-                        style = MaterialTheme.typography.titleLarge,
-                        modifier = Modifier.weight(1f),
-                    )
-                    IconButton(onClick = { vm.toggleFavorite(score.id) }) {
-                        Icon(
-                            if (vm.isFavorite(score.id)) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
-                            contentDescription = "收藏",
-                            tint =
-                                if (vm.isFavorite(score.id)) {
-                                    Color(0xFFE23B3B)
-                                } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
-                                },
-                        )
-                    }
-                }
-            }
+            // 沉浸式 Hero
+            DetailHero(
+                coverUri = libraryVm.coverUriOf(score),
+                title = score.title,
+                composer = score.composer,
+                favorite = libraryVm.isFavorite(score.id),
+                onToggleFavorite = { libraryVm.toggleFavorite(score.id) },
+                onBack = onBack,
+            )
 
             if (wide) {
                 Row(Modifier.fillMaxSize()) {
                     InfoPane(
-                        vm = vm,
+                        libraryVm = libraryVm,
+                        practiceVm = practiceVm,
                         score = score,
                         modifier =
                             Modifier
@@ -158,12 +112,12 @@ fun ScoreDetailScreen(
                                 .padding(Space.xxl),
                     )
                     ActionPane(
-                        vm = vm,
+                        libraryVm = libraryVm,
                         score = score,
                         preset = preset,
                         onPresetChange = {
                             preset = it
-                            vm.savePreset(score.id, it)
+                            practiceVm.savePreset(score.id, it)
                         },
                         playingKind = playingKind,
                         onPlayPreview = { playPreview(it) },
@@ -181,15 +135,15 @@ fun ScoreDetailScreen(
                 Column(
                     Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(Space.xl),
                 ) {
-                    InfoPane(vm, score, Modifier.fillMaxWidth())
+                    InfoPane(libraryVm, practiceVm, score, Modifier.fillMaxWidth())
                     Spacer(Modifier.height(Space.xl))
                     ActionPane(
-                        vm = vm,
+                        libraryVm = libraryVm,
                         score = score,
                         preset = preset,
                         onPresetChange = {
                             preset = it
-                            vm.savePreset(score.id, it)
+                            practiceVm.savePreset(score.id, it)
                         },
                         playingKind = playingKind,
                         onPlayPreview = { playPreview(it) },
@@ -205,12 +159,13 @@ fun ScoreDetailScreen(
 
 @Composable
 private fun InfoPane(
-    vm: AppViewModel,
+    libraryVm: LibraryViewModel,
+    practiceVm: PracticeViewModel,
     score: ScoreMeta,
     modifier: Modifier = Modifier,
 ) {
     Column(modifier) {
-        val cover = vm.coverUriOf(score)
+        val cover = libraryVm.coverUriOf(score)
         Box(
             Modifier
                 .fillMaxWidth()
@@ -249,7 +204,7 @@ private fun InfoPane(
         Spacer(Modifier.height(Space.lg))
         FlowRowItems(
             listOf(
-                score.difficultyLabel,
+                stringResource(score.difficultyLabelRes),
                 score.keySignature,
                 score.timeSignature,
                 "${score.bpm} BPM",
@@ -281,7 +236,7 @@ private fun InfoPane(
 
 @Composable
 private fun ActionPane(
-    vm: AppViewModel,
+    libraryVm: LibraryViewModel,
     score: ScoreMeta,
     preset: PracticePreset,
     onPresetChange: (PracticePreset) -> Unit,
@@ -291,7 +246,7 @@ private fun ActionPane(
     onScore: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val cacheTick = vm.audioCacheTick
+    val cacheTick = libraryVm.audioCacheTick
     Column(modifier) {
         Row {
             EntryCard(
@@ -325,14 +280,35 @@ private fun ActionPane(
             )
         } else {
             Row {
-                PreviewButton("示范音频", "demo", playingKind, score, vm, onPlayPreview)
+                PreviewButton(
+                    stringResource(R.string.detail_preview_demo),
+                    "demo",
+                    playingKind,
+                    score,
+                    libraryVm,
+                    onPlayPreview,
+                )
                 Spacer(Modifier.width(Space.sm))
-                PreviewButton("伴奏", "accompaniment", playingKind, score, vm, onPlayPreview)
+                PreviewButton(
+                    stringResource(R.string.detail_preview_accompaniment),
+                    "accompaniment",
+                    playingKind,
+                    score,
+                    libraryVm,
+                    onPlayPreview,
+                )
                 Spacer(Modifier.width(Space.sm))
-                PreviewButton("节拍器", "metronome", playingKind, score, vm, onPlayPreview)
+                PreviewButton(
+                    stringResource(R.string.detail_preview_metronome),
+                    "metronome",
+                    playingKind,
+                    score,
+                    libraryVm,
+                    onPlayPreview,
+                )
             }
 
-            if (vm.settings.audioOnDemand) {
+            if (libraryVm.settings.audioOnDemand) {
                 Spacer(Modifier.height(Space.sm))
                 val kinds =
                     listOf(
@@ -343,11 +319,11 @@ private fun ActionPane(
                 Row(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
                     for ((kind, label) in kinds) {
                         Button(
-                            onClick = { vm.downloadAudio(score, kind) },
-                            enabled = !(cacheTick >= 0 && vm.audioCached(score, kind)),
+                            onClick = { libraryVm.downloadAudio(score, kind) },
+                            enabled = !(cacheTick >= 0 && libraryVm.audioCached(score, kind)),
                         ) {
                             Text(
-                                if (cacheTick >= 0 && vm.audioCached(score, kind)) {
+                                if (cacheTick >= 0 && libraryVm.audioCached(score, kind)) {
                                     "已下载 $label"
                                 } else {
                                     "下载 $label"
@@ -364,12 +340,12 @@ private fun ActionPane(
             }
         }
 
-        val record = vm.practiceStateOf(score.id)
+        val record = libraryVm.practiceStateOf(score.id)
         Spacer(Modifier.height(Space.xxl))
         Text("最近练习", style = MaterialTheme.typography.titleMedium)
         Spacer(Modifier.height(Space.sm))
         if (record.hasPracticed) {
-            val total = vm.timelineOf(score.id)?.measures?.size ?: 0
+            val total = libraryVm.timelineOf(score.id)?.measures?.size ?: 0
             val where = if (total > 0) "第 ${record.lastMeasure + 1} / $total 小节" else "第 ${record.lastMeasure + 1} 小节"
             Text(
                 "上次停在$where · 累计 ${formatSpan(record.practicedMs)}",
@@ -391,10 +367,16 @@ private fun ActionPane(
         Text("默认播放", style = MaterialTheme.typography.bodyMedium)
         Spacer(Modifier.height(Space.sm))
         Row {
-            listOf("demo" to "示范", "accompaniment" to "伴奏", "off" to "仅节拍器").forEach { (key, label) ->
+            val audioChoices =
+                listOf(
+                    AudioSource.DEMO to "示范",
+                    AudioSource.ACCOMPANIMENT to "伴奏",
+                    AudioSource.OFF to "仅节拍器",
+                )
+            audioChoices.forEach { (source, label) ->
                 FilterChip(
-                    selected = preset.audioSourceKey == key,
-                    onClick = { onPresetChange(preset.copy(audioSourceKey = key)) },
+                    selected = preset.audioSource == source,
+                    onClick = { onPresetChange(preset.copy(audioSource = source)) },
                     label = { Text(label) },
                     modifier = Modifier.padding(end = Space.sm),
                 )
@@ -405,10 +387,14 @@ private fun ActionPane(
         Text("默认分手", style = MaterialTheme.typography.bodyMedium)
         Spacer(Modifier.height(Space.sm))
         Row {
-            listOf("both" to "双手", "left" to "左手", "right" to "右手").forEach { (key, label) ->
+            listOf(
+                HandMode.BOTH to stringResource(R.string.detail_hand_both),
+                HandMode.LEFT to stringResource(R.string.detail_hand_left),
+                HandMode.RIGHT to stringResource(R.string.detail_hand_right),
+            ).forEach { (mode, label) ->
                 FilterChip(
-                    selected = preset.handKey == key,
-                    onClick = { onPresetChange(preset.copy(handKey = key)) },
+                    selected = preset.handMode == mode,
+                    onClick = { onPresetChange(preset.copy(handMode = mode)) },
                     label = { Text(label) },
                     modifier = Modifier.padding(end = Space.sm),
                 )
@@ -416,10 +402,10 @@ private fun ActionPane(
         }
 
         Spacer(Modifier.height(Space.sm))
-        Text("初始速度 ${"%.1f".format(preset.speed)}x", style = MaterialTheme.typography.bodyMedium)
-        Slider(
+        GangSlider(
             value = preset.speed,
             onValueChange = { onPresetChange(preset.copy(speed = it.coerceIn(0.5f, 1.0f))) },
+            label = stringResource(R.string.detail_initial_speed, "%.1f".format(preset.speed)),
             valueRange = 0.5f..1.0f,
             steps = 9,
         )
@@ -432,10 +418,10 @@ private fun PreviewButton(
     kind: String,
     playingKind: String?,
     score: ScoreMeta,
-    vm: AppViewModel,
+    libraryVm: LibraryViewModel,
     onPlay: (String) -> Unit,
 ) {
-    val available = vm.audioUriOf(score, kind) != null
+    val available = libraryVm.audioUriOf(score, kind) != null
     val active = playingKind == kind
     Surface(
         shape = RoundedCornerShape(14.dp),

@@ -1,19 +1,28 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
+    alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.ksp)
     alias(libs.plugins.detekt)
     alias(libs.plugins.ktlint)
     alias(libs.plugins.paparazzi)
+    id("com.google.dagger.hilt.android")
+    jacoco
 }
 
 detekt {
     buildUponDefaultConfig = true
     config.setFrom(files("$rootDir/config/detekt/detekt.yml"))
-    // 存量 321 条违规由 baseline 冻结，后续批次逐个清掉；新增违规会直接让 CI 失败
     baseline = file("$rootDir/config/detekt/baseline.xml")
     source.setFrom(files("src/main/java", "src/test/java"))
 }
+
+// 质量网跑 detektMain / detektTest（带类型解析），不要跑裸 detekt：
+// 后者没有 classpath，UnsafeCallOnNullableType、LongParameterList、
+// InjectDispatcher、VarCouldBeVal 等需要类型解析的规则会静默跳过，
+// 报告全绿但其实什么都没查。
 
 android {
     namespace = "com.gang.piano"
@@ -26,9 +35,33 @@ android {
         targetSdk = 36
         versionCode = 1
         versionName = "0.1.0"
+
+        val sentryDsn =
+            run {
+                val f = rootProject.file("local.properties")
+                if (f.exists()) {
+                    @Suppress("UNCHECKED_CAST")
+                    val props = Properties()
+                    f.reader().use { props.load(it) }
+                    props.getProperty("sentry.dsn", "")
+                } else {
+                    ""
+                }
+            }
+        buildConfigField("String", "SENTRY_DSN", "\"$sentryDsn\"")
+
+        externalNativeBuild {
+            cmake {
+                arguments("-DANDROID_STL=c++_shared")
+            }
+        }
     }
 
     buildTypes {
+        debug {
+            // 让 testDebugUnitTest 产出 jacoco 执行数据，domainCoverage 任务要用
+            enableUnitTestCoverage = true
+        }
         release {
             isMinifyEnabled = false
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
@@ -44,6 +77,7 @@ android {
         compose = true
         // PianoApplication 靠 BuildConfig.DEBUG 决定是否种 Timber DebugTree
         buildConfig = true
+        prefab = true
     }
 
     externalNativeBuild {
@@ -85,9 +119,14 @@ dependencies {
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.androidx.datastore.preferences)
     implementation(libs.timber)
+    implementation(libs.sentry.android)
+    implementation(libs.oboe)
+    implementation(libs.hilt.android)
+    implementation(libs.hilt.navigation.compose)
+    implementation(libs.androidx.navigation.compose)
+    ksp(libs.hilt.compiler)
 
-    // Coil 2 仍在用；B5 迁移到 Coil 3（libs.coil3.compose），届时删除这一行
-    implementation("io.coil-kt:coil-compose:2.7.0")
+    implementation(libs.coil3.compose)
 
     debugImplementation(libs.compose.ui.tooling)
 
@@ -95,6 +134,41 @@ dependencies {
     testImplementation(libs.kotlinx.coroutines.test)
     testImplementation(libs.mockk)
     testImplementation(libs.turbine)
-    // 本地单测里 android.jar 的 org.json 是空壳，补真实实现才能解析 pack.json
-    testImplementation(libs.org.json)
+    testImplementation(libs.okhttp.mockwebserver)
+}
+
+/**
+ * domain 层覆盖率报告。
+ *
+ * 只统计 com/gang/piano/domain 包：domain 是纯 Kotlin、零 Android 依赖，
+ * 目标是 100%。ui / data 层的覆盖率等 B4 之后再说。
+ */
+tasks.register<JacocoReport>("domainCoverage") {
+    group = "verification"
+    description = "domain 包的 JaCoCo 覆盖率报告"
+    dependsOn("testDebugUnitTest")
+
+    reports {
+        xml.required.set(true)
+        html.required.set(true)
+    }
+
+    // Kotlin 产物在 built_in_kotlinc 下，Java 产物在 javac 下，两处都要扫
+    val classDirs =
+        listOf(
+            layout.buildDirectory.dir("intermediates/built_in_kotlinc/debug/compileDebugKotlin/classes"),
+            layout.buildDirectory.dir("intermediates/javac/debug/classes"),
+        )
+    classDirectories.setFrom(
+        classDirs.map { dir ->
+            fileTree(dir) { include("com/gang/piano/domain/**") }
+        },
+    )
+    sourceDirectories.setFrom(files("src/main/java"))
+    executionData.setFrom(
+        fileTree(layout.buildDirectory) {
+            include("outputs/unit_test_code_coverage/**/*.exec")
+            include("jacoco/**/*.exec")
+        },
+    )
 }

@@ -1,11 +1,13 @@
 package com.gang.piano.data
 
-import com.gang.piano.domain.MidiException
-import com.gang.piano.domain.MidiParser
-import com.gang.piano.domain.MidiToMusicXml
-import com.gang.piano.domain.MusicXmlException
-import com.gang.piano.domain.MusicXmlParser
+import com.gang.piano.domain.AppError
+import com.gang.piano.domain.Difficulty
+import com.gang.piano.domain.Outcome
+import com.gang.piano.domain.ParseReason
 import com.gang.piano.domain.ScoreTimeline
+import com.gang.piano.domain.midi.MidiParser
+import com.gang.piano.domain.midi.MidiToMusicXml
+import com.gang.piano.domain.musicxml.MusicXmlParser
 import org.w3c.dom.Element
 import org.xml.sax.InputSource
 import java.io.StringReader
@@ -20,7 +22,14 @@ data class ImportedScore(
 
 data class UserScoreImportResult(
     val score: ImportedScore?,
-    val reason: String?,
+    val reason: AppError?,
+    /**
+     * MIDI 转谱时因为同谱表内重叠而没能进谱面的音符数。
+     *
+     * 导入照样算成功，但这个数必须让用户看见——静默少几个音，
+     * 用户只会觉得谱子本身不对。
+     */
+    val droppedNotes: Int = 0,
 ) {
     val ok: Boolean get() = score != null
 }
@@ -36,10 +45,10 @@ object UserScoreImporter {
         bytes: ByteArray,
     ): UserScoreImportResult {
         if (bytes.isEmpty()) {
-            return UserScoreImportResult(null, "文件是空的")
+            return failed(ParseReason.Import.EmptyFile)
         }
         if (bytes.size > MAX_BYTES) {
-            return UserScoreImportResult(null, "谱面超过 4MB，暂不支持")
+            return failed(ParseReason.Import.FileTooLarge(bytes.size.toLong(), MAX_BYTES.toLong()))
         }
 
         val lower = fileName.lowercase()
@@ -47,10 +56,10 @@ object UserScoreImporter {
             return importMidi(fileName, bytes)
         }
         if (!lower.endsWith(".musicxml") && !lower.endsWith(".xml")) {
-            return UserScoreImportResult(null, "格式不支持：请选择 .musicxml、.xml、.mid 或 .midi 文件")
+            return failed(ParseReason.Import.UnsupportedExtension(lower.substringAfterLast('.', lower)))
         }
 
-        return finish(fileName, String(bytes, Charsets.UTF_8), midiConverted = false)
+        return finish(fileName, String(bytes, Charsets.UTF_8), midiConverted = false, droppedNotes = 0)
     }
 
     /** MIDI 先转成 MusicXML（单声部双谱表），后面走和 MusicXML 完全一样的流程。 */
@@ -59,47 +68,35 @@ object UserScoreImporter {
         bytes: ByteArray,
     ): UserScoreImportResult {
         if (bytes.size > MAX_MIDI_BYTES) {
-            return UserScoreImportResult(null, "MIDI 超过 2MB，暂不支持")
+            return failed(ParseReason.Import.FileTooLarge(bytes.size.toLong(), MAX_MIDI_BYTES.toLong()))
         }
         val song =
-            try {
-                MidiParser.parse(bytes)
-            } catch (e: MidiException) {
-                return UserScoreImportResult(null, "MIDI 解析失败：${e.message ?: "文件已损坏"}")
-            } catch (e: Exception) {
-                return UserScoreImportResult(null, "MIDI 解析失败：${e.message ?: "无法读取"}")
+            when (val parsed = MidiParser.parse(bytes)) {
+                is Outcome.Success -> parsed.value
+                is Outcome.Failure -> return UserScoreImportResult(null, parsed.error)
             }
-        if (song.notes.isEmpty()) {
-            return UserScoreImportResult(null, "MIDI 里没有可演奏的音符，请检查是否选错了文件")
-        }
         val title =
             song.trackName?.takeIf { it.isNotBlank() }
                 ?: fileName.substringBeforeLast('.')
-        val xml =
-            try {
-                MidiToMusicXml.convert(song, title)
-            } catch (e: Exception) {
-                return UserScoreImportResult(null, "MIDI 转换失败：${e.message ?: "音符合法性有问题"}")
+        val converted =
+            when (val result = MidiToMusicXml.convert(song, title)) {
+                is Outcome.Success -> result.value
+                is Outcome.Failure -> return UserScoreImportResult(null, result.error)
             }
-        return finish(fileName, xml, midiConverted = true)
+        return finish(fileName, converted.xml, midiConverted = true, droppedNotes = converted.droppedNotes)
     }
 
     private fun finish(
         fileName: String,
         xml: String,
         midiConverted: Boolean,
+        droppedNotes: Int,
     ): UserScoreImportResult {
         val timeline =
-            try {
-                parser.parseString(xml)
-            } catch (e: MusicXmlException) {
-                return UserScoreImportResult(null, "谱面损坏或缺少必要轨道：${e.message}")
-            } catch (e: Exception) {
-                return UserScoreImportResult(null, "谱面损坏：无法解析 XML（${e.message ?: "格式错误"}）")
+            when (val parsed = parser.parseString(xml)) {
+                is Outcome.Success -> parsed.value
+                is Outcome.Failure -> return UserScoreImportResult(null, parsed.error)
             }
-        if (timeline.notes.isEmpty()) {
-            return UserScoreImportResult(null, "谱面里没有可演奏的音符，请检查是否选错了文件")
-        }
 
         val fallbackTitle = fileName.substringBeforeLast('.')
         val rawTitle =
@@ -115,7 +112,7 @@ object UserScoreImporter {
                 title = rawTitle.ifBlank { fallbackTitle },
                 composer = rawComposer,
                 arranger = null,
-                difficulty = "custom",
+                difficulty = Difficulty.CUSTOM,
                 keySignature = "",
                 timeSignature = "",
                 bpm = timeline.bpm.roundToInt().coerceAtLeast(1),
@@ -131,8 +128,10 @@ object UserScoreImporter {
                 hasPedal = timeline.hasPedal,
                 copyright = "用户导入，版权自负",
             )
-        return UserScoreImportResult(ImportedScore(meta, xml, timeline), null)
+        return UserScoreImportResult(ImportedScore(meta, xml, timeline), null, droppedNotes)
     }
+
+    private fun failed(reason: ParseReason): UserScoreImportResult = UserScoreImportResult(null, AppError.Parse(reason))
 
     private fun extractText(
         xml: String,
@@ -152,7 +151,8 @@ object UserScoreImporter {
                 null
             }
         } catch (e: Exception) {
-            null
+            timber.log.Timber.d(e, "extractText($tag) 解析失败，使用默认值")
+            null // 提取失败不阻止导入，标题/作曲者使用默认值
         }
 
     private fun extractComposer(xml: String): String? =
@@ -173,6 +173,7 @@ object UserScoreImporter {
             }
             found
         } catch (e: Exception) {
-            null
+            timber.log.Timber.d(e, "extractComposer 解析失败，使用默认值")
+            null // 提取失败不阻止导入
         }
 }

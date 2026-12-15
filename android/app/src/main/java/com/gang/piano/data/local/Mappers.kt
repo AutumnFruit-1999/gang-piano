@@ -1,6 +1,9 @@
 package com.gang.piano.data.local
 
-import com.gang.piano.data.PracticeState
+import com.gang.piano.domain.AudioSource
+import com.gang.piano.domain.HandMode
+import com.gang.piano.domain.KeyboardRange
+import com.gang.piano.domain.PracticeState
 
 fun PracticeStateEntity.toModel() =
     PracticeState(
@@ -8,10 +11,12 @@ fun PracticeStateEntity.toModel() =
         playheadMs = playheadMs,
         practicedMs = practicedMs,
         speed = speed,
-        handKey = handKey,
-        audioSourceKey = audioSourceKey,
+        // 库里存的是字符串。认不出来的 key 直接失败：静默退回默认值，
+        // 用户只会发现"我明明设过的选项怎么又变了"。
+        handMode = HandMode.ofKey(handKey),
+        audioSource = AudioSource.ofKey(audioSourceKey),
         metronome = metronome,
-        keyboardRangeKey = keyboardRangeKey,
+        keyboardRange = KeyboardRange.ofKey(keyboardRangeKey),
         fingering = fingering,
         pedal = pedal,
         loopStart = loopStart,
@@ -26,10 +31,10 @@ fun PracticeState.toEntity(scoreId: String) =
         playheadMs = playheadMs,
         practicedMs = practicedMs,
         speed = speed,
-        handKey = handKey,
-        audioSourceKey = audioSourceKey,
+        handKey = handMode.key,
+        audioSourceKey = audioSource.key,
         metronome = metronome,
-        keyboardRangeKey = keyboardRangeKey,
+        keyboardRangeKey = keyboardRange.key,
         fingering = fingering,
         pedal = pedal,
         loopStart = loopStart,

@@ -1,25 +1,28 @@
 package com.gang.piano.data
 
-import org.json.JSONObject
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
 
 /** 单曲包的下载信息。 */
+@Serializable
 data class ScorePackageInfo(
-    val versionCode: Int,
-    val baseVersionCode: Int,
-    val packageName: String,
-    val sha256: String,
-    val size: Long,
+    val versionCode: Int = 0,
+    val baseVersionCode: Int = 0,
+    @SerialName("package") val packageName: String,
+    val sha256: String = "",
+    val size: Long = 0,
 )
 
+@Serializable
 data class UpdateInfo(
-    val schemaVersion: Int,
-    val libraryId: String,
+    val schemaVersion: Int = 1,
+    val libraryId: String = "",
     val latestVersionCode: Int,
-    val latestVersionName: String,
-    val packageName: String,
+    val latestVersionName: String = "",
+    @SerialName("package") val packageName: String,
     val sha256: String,
-    val size: Long,
-    val notes: String,
+    val size: Long = 0,
+    val notes: String = "",
     /** 最新包类型：full / patch。旧版清单没有该字段，按空串处理。 */
     val type: String = "",
     val scoreVersions: Map<String, Int> = emptyMap(),
@@ -28,62 +31,7 @@ data class UpdateInfo(
     val scorePackages: Map<String, ScorePackageInfo> = emptyMap(),
 ) {
     companion object {
-        fun fromJson(text: String): UpdateInfo {
-            val o = JSONObject(text)
-            val versions = mutableMapOf<String, Int>()
-            val versionObj = o.optJSONObject("scoreVersions")
-            if (versionObj != null) {
-                val keys = versionObj.keys()
-                while (keys.hasNext()) {
-                    val key = keys.next()
-                    versions[key] = versionObj.optInt(key, 0)
-                }
-            }
-            val changed = mutableListOf<String>()
-            val changedArr = o.optJSONArray("changedScores")
-            if (changedArr != null) {
-                for (i in 0 until changedArr.length()) changed.add(changedArr.getString(i))
-            }
-            val deleted = mutableListOf<String>()
-            val deletedArr = o.optJSONArray("deletedScores")
-            if (deletedArr != null) {
-                for (i in 0 until deletedArr.length()) deleted.add(deletedArr.getString(i))
-            }
-            val packages = mutableMapOf<String, ScorePackageInfo>()
-            val packageObj = o.optJSONObject("scorePackages")
-            if (packageObj != null) {
-                val keys = packageObj.keys()
-                while (keys.hasNext()) {
-                    val key = keys.next()
-                    val item = packageObj.optJSONObject(key) ?: continue
-                    val name = item.optString("package", "")
-                    if (name.isEmpty()) continue
-                    packages[key] =
-                        ScorePackageInfo(
-                            versionCode = item.optInt("versionCode", 0),
-                            baseVersionCode = item.optInt("baseVersionCode", 0),
-                            packageName = name,
-                            sha256 = item.optString("sha256", ""),
-                            size = item.optLong("size", 0),
-                        )
-                }
-            }
-            return UpdateInfo(
-                schemaVersion = o.optInt("schemaVersion", 1),
-                libraryId = o.optString("libraryId", ""),
-                latestVersionCode = o.getInt("latestVersionCode"),
-                latestVersionName = o.optString("latestVersionName", ""),
-                packageName = o.getString("package"),
-                sha256 = o.getString("sha256"),
-                size = o.optLong("size", 0),
-                notes = o.optString("notes", ""),
-                type = o.optString("type", ""),
-                scoreVersions = versions,
-                changedScores = changed,
-                deletedScores = deleted,
-                scorePackages = packages,
-            )
-        }
+        fun fromJson(text: String): UpdateInfo = PackJson.decodeFromString(text)
     }
 }
 

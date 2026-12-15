@@ -1,9 +1,9 @@
 package com.gang.piano.data
 
+import com.gang.piano.data.remote.SharedOkHttp
+import okhttp3.Request
 import timber.log.Timber
 import java.io.File
-import java.net.HttpURLConnection
-import java.net.URL
 
 /**
  * 在线曲库数据源：从服务器实时获取曲目列表，按需下载谱面和音频。
@@ -18,11 +18,6 @@ class OnlineLibrarySource(
     private val serverUrl: String,
     private val cacheDir: File,
 ) : LibrarySource {
-    companion object {
-        private const val CONNECT_TIMEOUT = 5000
-        private const val READ_TIMEOUT = 15000
-    }
-
     /** 本地已缓存的谱面 */
     private val xmlCacheDir = File(cacheDir, "scores").also { it.mkdirs() }
 
@@ -60,10 +55,12 @@ class OnlineLibrarySource(
                 }
             }
 
-        // 缓存目录到本地（离线回退用）
+        // 缓存目录到本地（离线回退用）。这一处是唯一允许"继续"的失败：
+        // 缓存写不进去不影响本次加载，但必须留日志，不能静默。
         try {
             File(cacheDir, "catalog-cache.json").writeText(catalogJson)
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            Timber.w(e, "在线目录缓存写入失败，本次仍用实时数据")
         }
 
         val catalog = Catalog.fromJson(catalogJson)
@@ -171,28 +168,38 @@ class OnlineLibrarySource(
     ): Boolean = File(audioCacheDir, "$scoreId-$kind.m4a").isFile
 
     /** 预下载谱面到本地（后台调用）*/
-    fun downloadScore(scoreId: String): Boolean =
+    fun downloadScore(scoreId: String): com.gang.piano.domain.Outcome<Unit> =
         try {
             val xml = httpGet("$serverUrl/app/scores/$scoreId/xml")
             File(xmlCacheDir, "$scoreId.musicxml").writeText(xml)
-            true
+            com.gang.piano.domain.Outcome
+                .Success(Unit)
         } catch (e: Exception) {
             Timber.e(e, "下载谱面失败: $scoreId")
-            false
+            com.gang.piano.domain.Outcome
+                .Failure(
+                    com.gang.piano.domain.AppError
+                        .Network(e),
+                )
         }
 
     /** 预下载音频到本地 */
     fun downloadAudio(
         scoreId: String,
         kind: String,
-    ): Boolean =
+    ): com.gang.piano.domain.Outcome<Unit> =
         try {
             val bytes = httpGetBytes("$serverUrl/app/scores/$scoreId/audio/$kind")
             File(audioCacheDir, "$scoreId-$kind.m4a").writeBytes(bytes)
-            true
+            com.gang.piano.domain.Outcome
+                .Success(Unit)
         } catch (e: Exception) {
             Timber.e(e, "下载音频失败: $scoreId/$kind")
-            false
+            com.gang.piano.domain.Outcome
+                .Failure(
+                    com.gang.piano.domain.AppError
+                        .Network(e),
+                )
         }
 
     /** 清除某首曲的缓存 */
@@ -219,40 +226,41 @@ class OnlineLibrarySource(
     // ------------------------------------------------- HTTP
 
     private fun httpGet(url: String): String {
-        val conn = URL(url).openConnection() as HttpURLConnection
-        conn.connectTimeout = CONNECT_TIMEOUT
-        conn.readTimeout = READ_TIMEOUT
-        conn.requestMethod = "GET"
-        try {
-            val code = conn.responseCode
-            if (code !in 200..299) {
+        val request =
+            Request
+                .Builder()
+                .url(url)
+                .get()
+                .build()
+        SharedOkHttp.client.newCall(request).execute().use { response ->
+            val code = response.code
+            if (code !in SharedOkHttp.HTTP_OK..SharedOkHttp.HTTP_LAST_SUCCESS) {
                 val body =
                     try {
-                        conn.errorStream?.bufferedReader()?.readText()
-                    } catch (_: Exception) {
-                        null
+                        response.body.string()
+                    } catch (e: Exception) {
+                        Timber.w(e, "读取错误响应体失败，但保留 HTTP 状态码 $code")
+                        "<响应体读取失败>"
                     }
                 throw IllegalStateException("HTTP $code: $body")
             }
-            return conn.inputStream.use { it.bufferedReader().readText() }
-        } finally {
-            conn.disconnect()
+            return response.body.string()
         }
     }
 
     private fun httpGetBytes(url: String): ByteArray {
-        val conn = URL(url).openConnection() as HttpURLConnection
-        conn.connectTimeout = CONNECT_TIMEOUT
-        conn.readTimeout = READ_TIMEOUT
-        conn.requestMethod = "GET"
-        try {
-            val code = conn.responseCode
-            if (code !in 200..299) {
+        val request =
+            Request
+                .Builder()
+                .url(url)
+                .get()
+                .build()
+        SharedOkHttp.client.newCall(request).execute().use { response ->
+            val code = response.code
+            if (code !in SharedOkHttp.HTTP_OK..SharedOkHttp.HTTP_LAST_SUCCESS) {
                 throw IllegalStateException("HTTP $code")
             }
-            return conn.inputStream.use { it.readBytes() }
-        } finally {
-            conn.disconnect()
+            return response.body.bytes()
         }
     }
 }

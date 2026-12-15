@@ -1,8 +1,9 @@
 package com.gang.piano.domain
 
+import com.gang.piano.domain.midi.MidiParser
+import com.gang.piano.domain.midi.MidiToMusicXml
+import com.gang.piano.domain.musicxml.MusicXmlParser
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
-import org.junit.Assert.fail
 import org.junit.Test
 import java.io.ByteArrayOutputStream
 
@@ -63,7 +64,7 @@ class MidiImportTest {
 
     @Test
     fun `解析单轨四个音`() {
-        val song = MidiParser.parse(fourNotes())
+        val song = MidiParser.parse(fourNotes()).getOrFail()
         assertEquals(480, song.ppq)
         assertEquals(120.0, song.bpm, 0.01)
         assertEquals(4, song.notes.size)
@@ -76,12 +77,12 @@ class MidiImportTest {
 
     @Test
     fun `非法文件给出可读原因`() {
-        try {
-            MidiParser.parse("这不是 MIDI".toByteArray())
-            fail("应当抛异常")
-        } catch (e: MidiException) {
-            assertTrue(e.message.orEmpty().contains("MIDI"))
-        }
+        val error = MidiParser.parse("这不是 MIDI".toByteArray()).failureOrFail()
+
+        assertEquals(
+            AppError.Parse(ParseReason.Midi.NotMidiFile),
+            error,
+        )
     }
 
     @Test
@@ -96,7 +97,7 @@ class MidiImportTest {
                     noteOff(0, 9, 38)
                     endOfTrack(0)
                 }.build()
-        val song = MidiParser.parse(bytes)
+        val song = MidiParser.parse(bytes).getOrFail()
         assertEquals(1, song.notes.size)
         assertEquals(60, song.notes[0].midi)
     }
@@ -122,7 +123,7 @@ class MidiImportTest {
                     write(0x00)
                     endOfTrack(0)
                 }.build()
-        val song = MidiParser.parse(bytes)
+        val song = MidiParser.parse(bytes).getOrFail()
         assertEquals(2, song.notes.size)
         assertEquals(240L, song.notes[0].durationTick)
         assertEquals(62, song.notes[1].midi)
@@ -132,9 +133,9 @@ class MidiImportTest {
 
     @Test
     fun `转换后能被解析器读回且时间对齐`() {
-        val song = MidiParser.parse(fourNotes())
-        val xml = MidiToMusicXml.convert(song, "练习曲")
-        val timeline = MusicXmlParser().parseString(xml)
+        val song = MidiParser.parse(fourNotes()).getOrFail()
+        val xml = MidiToMusicXml.convert(song, "练习曲").getOrFail().xml
+        val timeline = MusicXmlParser().parseString(xml).getOrFail()
 
         assertEquals(4, timeline.notes.size)
         assertEquals(listOf(60, 62, 64, 65), timeline.notes.map { it.midi })
@@ -159,9 +160,9 @@ class MidiImportTest {
                     endOfTrack(0)
                 }.build()
         val timeline =
-            MusicXmlParser().parseString(
-                MidiToMusicXml.convert(MidiParser.parse(bytes), "双手"),
-            )
+            MusicXmlParser()
+                .parseString(MidiToMusicXml.convert(MidiParser.parse(bytes).getOrFail(), "双手").getOrFail().xml)
+                .getOrFail()
         val right = timeline.notes.first { it.midi == 72 }
         val left = timeline.notes.first { it.midi == 48 }
         assertEquals(Hand.RIGHT, right.hand)
@@ -182,15 +183,84 @@ class MidiImportTest {
                     endOfTrack(0)
                 }.build()
         val timeline =
-            MusicXmlParser().parseString(
-                MidiToMusicXml.convert(MidiParser.parse(bytes), "碎拍"),
-            )
+            MusicXmlParser()
+                .parseString(MidiToMusicXml.convert(MidiParser.parse(bytes).getOrFail(), "碎拍").getOrFail().xml)
+                .getOrFail()
         assertEquals(2, timeline.notes.size)
         assertEquals(0L, timeline.notes[0].startMs)
         assertEquals(500L, timeline.notes[0].durationMs)
         assertEquals(500L, timeline.notes[1].startMs)
         assertEquals(125L, timeline.notes[1].durationMs)
         assertEquals(625L, timeline.durationMs)
+    }
+
+    @Test
+    fun `同谱表重叠的音符计入丢弃数`() {
+        // 60 从 0 响到 960 tick，62 在 240 进来：同一谱表里放不下，
+        // 必须计数上报，而不是静默少一个音。
+        val bytes =
+            MidiBuilder()
+                .track {
+                    tempo(0, 120)
+                    noteOn(0, 0, 60)
+                    noteOn(240, 0, 62)
+                    noteOff(240, 0, 62)
+                    noteOff(480, 0, 60)
+                    endOfTrack(0)
+                }.build()
+
+        val converted = MidiToMusicXml.convert(MidiParser.parse(bytes).getOrFail(), "重叠").getOrFail()
+
+        assertEquals(1, converted.droppedNotes)
+        assertEquals(
+            1,
+            MusicXmlParser()
+                .parseString(converted.xml)
+                .getOrFail()
+                .notes.size,
+        )
+    }
+
+    @Test
+    fun `没有重叠时丢弃数为零`() {
+        val converted = MidiToMusicXml.convert(MidiParser.parse(fourNotes()).getOrFail(), "练习曲").getOrFail()
+
+        assertEquals(0, converted.droppedNotes)
+    }
+
+    @Test
+    fun `音高超出可表示范围时拒绝转换`() {
+        val bytes =
+            MidiBuilder()
+                .track {
+                    tempo(0, 120)
+                    noteOn(0, 0, 6)
+                    noteOff(480, 0, 6)
+                    endOfTrack(0)
+                }.build()
+
+        // 越界一律拒绝，不钳制到最近的合法音高——被改过的谱面比导不进来更糟。
+        assertEquals(
+            AppError.Parse(ParseReason.OutOfRange("音高", "6", "12 到 120")),
+            MidiToMusicXml.convert(MidiParser.parse(bytes).getOrFail(), "越界").failureOrFail(),
+        )
+    }
+
+    @Test
+    fun `速度超出可表示范围时拒绝转换`() {
+        val bytes =
+            MidiBuilder()
+                .track {
+                    tempo(0, 400)
+                    noteOn(0, 0, 60)
+                    noteOff(480, 0, 60)
+                    endOfTrack(0)
+                }.build()
+
+        assertEquals(
+            AppError.Parse(ParseReason.OutOfRange("速度", "400", "20 到 300")),
+            MidiToMusicXml.convert(MidiParser.parse(bytes).getOrFail(), "太快").failureOrFail(),
+        )
     }
 
     @Test
@@ -201,8 +271,12 @@ class MidiImportTest {
                     tempo(0, 120)
                     endOfTrack(0)
                 }.build()
-        val song = MidiParser.parse(bytes)
-        assertTrue(song.notes.isEmpty())
+
+        // 与 MusicXML 保持一致：文件合法但没有音符是解析失败，不是「成功的空结果」
+        assertEquals(
+            AppError.Parse(ParseReason.Midi.NoNote),
+            MidiParser.parse(bytes).failureOrFail(),
+        )
     }
 }
 

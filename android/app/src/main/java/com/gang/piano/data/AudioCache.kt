@@ -9,24 +9,24 @@ import java.io.File
 class AudioCache(
     private val root: File,
 ) {
-    private fun safeFile(relativePath: String): File? {
-        if (relativePath.isBlank() ||
-            relativePath.contains("..") ||
-            relativePath.startsWith("/") ||
-            relativePath.contains("\\")
-        ) {
-            return null
-        }
+    /** 非法路径是内部不变量被破坏，抛异常而不是静默返回 null（缓存写失败曾导致下载永远转圈）。 */
+    private fun safeFile(relativePath: String): File {
+        require(
+            relativePath.isNotBlank() &&
+                !relativePath.contains("..") &&
+                !relativePath.startsWith("/") &&
+                !relativePath.contains("\\"),
+        ) { "非法缓存相对路径：$relativePath" }
         return File(root, relativePath)
     }
 
     fun has(relativePath: String): Boolean {
-        val file = safeFile(relativePath) ?: return false
+        val file = safeFile(relativePath)
         return file.isFile && file.length() > 0
     }
 
     fun read(relativePath: String): ByteArray? {
-        val file = safeFile(relativePath) ?: return null
+        val file = safeFile(relativePath)
         return if (file.isFile) file.readBytes() else null
     }
 
@@ -34,7 +34,7 @@ class AudioCache(
         relativePath: String,
         bytes: ByteArray,
     ): Boolean {
-        val file = safeFile(relativePath) ?: return false
+        val file = safeFile(relativePath)
         if (bytes.isEmpty()) return false
         file.parentFile?.mkdirs()
         val temp = File(file.absolutePath + ".tmp")
@@ -48,7 +48,7 @@ class AudioCache(
     }
 
     fun cachedFile(relativePath: String): File? {
-        val file = safeFile(relativePath) ?: return null
+        val file = safeFile(relativePath)
         return if (file.isFile && file.length() > 0) file else null
     }
 

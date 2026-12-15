@@ -16,15 +16,21 @@ class ImportedLibrarySource(
             throw IllegalStateException("曲库包版本不支持：schemaVersion=${manifest.schemaVersion}")
         }
 
+        val readErrors = mutableListOf<String>()
         val checked =
             PackVerifier.verifyFiles(manifest) { path ->
+                val file = safeFile(path)
+                if (!file.isFile) return@verifyFiles null
                 try {
-                    safeFile(path).takeIf { it.isFile }?.readBytes()
+                    file.readBytes()
                 } catch (e: Exception) {
+                    // 读失败要留痕，不能和"文件缺失"一样静默——校验形同虚设正是零兜底要清的。
+                    readErrors.add("$path：读取失败 ${e.message ?: e.javaClass.simpleName}")
                     null
                 }
             }
         val failures = checked.failures.toMutableList()
+        failures.addAll(readErrors)
         failures.addAll(PackVerifier.countProblems(manifest))
 
         val catalog = Catalog.fromJson(safeFile(manifest.catalogPath).readText())

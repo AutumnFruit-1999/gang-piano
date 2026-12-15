@@ -1,5 +1,7 @@
 package com.gang.piano.data
 
+import com.gang.piano.domain.AppError
+import com.gang.piano.domain.ParseReason
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -108,28 +110,33 @@ class UserScoreImporterTest {
     fun `损坏的 MIDI 给出具体原因`() {
         val result = UserScoreImporter.inspect("曲子.mid", byteArrayOf(0x4d, 0x54, 0x68, 0x64))
         assertFalse(result.ok)
-        assertTrue(result.reason.toString(), result.reason!!.contains("MIDI"))
+        // 只有 MThd 四个字，读取头部长度时数据就已经用完
+        assertEquals(AppError.Parse(ParseReason.Midi.Truncated), result.reason)
     }
 
     @Test
     fun `未知格式给出格式不支持原因`() {
         val result = UserScoreImporter.inspect("曲子.pdf", goodXml)
         assertFalse(result.ok)
-        assertTrue(result.reason.toString(), result.reason!!.contains("格式不支持"))
+        assertEquals(
+            AppError.Parse(ParseReason.Import.UnsupportedExtension("pdf")),
+            result.reason,
+        )
     }
 
     @Test
     fun `损坏的 XML 给出谱面损坏原因`() {
         val result = UserScoreImporter.inspect("坏谱.musicxml", "<score-partwise><part>".toByteArray())
         assertFalse(result.ok)
-        assertTrue(result.reason.toString(), result.reason!!.contains("谱面"))
+        val reason = (result.reason as AppError.Parse).reason
+        assertTrue(reason.toString(), reason is ParseReason.MusicXml.MalformedXml)
     }
 
     @Test
     fun `空文件给出可读原因`() {
         val result = UserScoreImporter.inspect("空.musicxml", ByteArray(0))
         assertFalse(result.ok)
-        assertTrue(result.reason!!.isNotEmpty())
+        assertEquals(AppError.Parse(ParseReason.Import.EmptyFile), result.reason)
     }
 
     @Test
@@ -147,6 +154,6 @@ class UserScoreImporterTest {
             """.trimIndent().toByteArray(Charsets.UTF_8)
         val result = UserScoreImporter.inspect("只有休止.musicxml", xml)
         assertFalse(result.ok)
-        assertTrue(result.reason.toString(), result.reason!!.contains("音符"))
+        assertEquals(AppError.Parse(ParseReason.MusicXml.NoNote), result.reason)
     }
 }

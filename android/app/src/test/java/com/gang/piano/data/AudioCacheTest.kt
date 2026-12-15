@@ -2,6 +2,7 @@ package com.gang.piano.data
 
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.nio.file.Files
@@ -27,7 +28,8 @@ class AudioCacheTest {
         val root = Files.createTempDirectory("piano-audio-cache").toFile()
         val cache = AudioCache(root)
 
-        assertFalse(cache.save("../../evil.m4a", byteArrayOf(9)))
-        assertFalse(cache.has("../../evil.m4a"))
+        // 非法路径是内部不变量破坏，改为抛异常（不再静默返回 false）。
+        assertThrows(IllegalArgumentException::class.java) { cache.save("../../evil.m4a", byteArrayOf(9)) }
+        assertThrows(IllegalArgumentException::class.java) { cache.has("../../evil.m4a") }
     }
 }

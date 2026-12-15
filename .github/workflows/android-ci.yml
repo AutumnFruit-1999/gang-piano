@@ -31,6 +31,14 @@ jobs:
 
       # basic 走 actions/cache，完全开源；enhanced 是 Develocity 的专有缓存，
       # 私有仓库有计费与许可问题，这里不用。
+      - name: 安装 NDK 与 CMake
+        run: |
+          yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses > /dev/null 2>&1 || true
+          $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "ndk;28.2.13676358" "cmake;3.22.1"
+
+      - name: 下载 FluidSynth 预编译包
+        run: ./scripts/download-fluidsynth.sh
+
       - name: 设置 Gradle 缓存
         uses: gradle/actions/setup-gradle@v6
         with:
@@ -41,11 +49,20 @@ jobs:
       - name: ktlint 格式检查
         run: ./gradlew ktlintCheck --console=plain
 
-      - name: detekt 静态分析
-        run: ./gradlew detekt --console=plain
+      # 必须用 detektMain / detektTest：它们带类型解析，UnsafeCallOnNullableType、
+      # LongParameterList、InjectDispatcher 这类规则才会真正跑起来。
+      # 裸 detekt 任务不带 classpath，这些规则会静默失效——看起来绿，其实没查。
+      - name: detekt 静态分析（带类型解析）
+        run: ./gradlew detektMain detektTest --console=plain
 
       - name: 单元测试
         run: ./gradlew testDebugUnitTest --console=plain
+
+      # domain 层覆盖率报告。只出报告不卡门禁：Kotlin 的 inline 函数（onSuccess /
+      # minOf / maxOf / use）被内联到调用方，JaCoCo 归属不回去，字面 100% 达不到，
+      # 用阈值卡门禁只会逼人写无意义的测试。报告本身仍然要能看见。
+      - name: domain 层覆盖率报告
+        run: ./gradlew :app:domainCoverage --console=plain
 
       - name: 截图回归
         run: ./gradlew verifyPaparazziDebug --console=plain
