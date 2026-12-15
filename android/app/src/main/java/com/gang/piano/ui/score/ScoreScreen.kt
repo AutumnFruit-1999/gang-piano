@@ -2,16 +2,13 @@ package com.gang.piano.ui.score
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -42,18 +39,7 @@ fun ScoreScreen(
 ) {
     val timeline = libraryVm.timelineOf(score.id)
     if (timeline == null) {
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("谱面无法渲染", style = MaterialTheme.typography.titleLarge)
-                Spacer(Modifier.width(Space.sm))
-                Text(
-                    libraryVm.parseErrorOf(score.id) ?: "解析失败",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                TextButton(onClick = onBack) { Text("返回") }
-            }
-        }
+        ScoreErrorPane(message = libraryVm.parseErrorOf(score.id) ?: "解析失败", onBack = onBack)
         return
     }
 
