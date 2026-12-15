@@ -45,7 +45,16 @@ ignore = [
     "RUF001",  # ambiguous unicode in strings — Chinese is intentional
     "RUF002",  # ambiguous unicode in docstrings — Chinese is intentional
     "RUF003",  # ambiguous unicode in comments — Chinese is intentional
-    "N802",    # non-lowercase function names — legacy route handlers (baseline)
+    "N802",    # non-lowercase function names — legacy route handlers
+    "B008",    # function-call-in-parameter-default — FastAPI Depends() pattern
+    "T201",    # print — server logging uses print intentionally
+    "S603",    # subprocess-without-shell — ffmpeg calls are trusted
+    "S314",    # suspicious-xml-etree — XML parsing is core feature
+    "S607",    # start-process-partial-path — ffmpeg is on PATH
+    "N814",    # camelCase-imported-as-constant — third-party naming
+    "RUF046",  # unnecessary-cast-to-int — explicit casts for clarity
+    "S110",    # try-except-pass — legacy patterns (baseline)
+    "N818",    # exception-name-without-Error — legacy AudioError naming
 ]
 
 [tool.ruff.lint.per-file-ignores]

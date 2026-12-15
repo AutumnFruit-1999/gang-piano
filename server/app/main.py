@@ -25,15 +25,6 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from app.audio import AudioError, normalize_bitrate, probe_audio, transcode_to_m4a
-from app.schemas import (
-    CreateScoreRequest,
-    LoginRequest,
-    LoginResponse,
-    PatchAudioRequest,
-    PatchScoreRequest,
-    PatchSettingsRequest,
-    ResolveValidationRequest,
-)
 from app.db import (
     DB_PATH,
     FILES_DIR,
@@ -60,6 +51,15 @@ from app.db import (
 from app.packer import build_full_pack, build_manifest, build_patch_pack, sha256_of
 from app.parser import ScoreParseError, inspect_midi, inspect_xml
 from app.preview import build_timeline
+from app.schemas import (
+    CreateScoreRequest,
+    LoginRequest,
+    LoginResponse,
+    PatchAudioRequest,
+    PatchScoreRequest,
+    PatchSettingsRequest,
+    ResolveValidationRequest,
+)
 from app.validator import validate_score
 
 SESSION_TTL_SECONDS = int(os.environ.get("SESSION_TTL", "86400"))  # 默认 24 小时
@@ -512,7 +512,7 @@ def confirm_job(job_id: str, _user: str = Depends(require_login)):
                 raise HTTPException(
                     status_code=400,
                     detail=f"MIDI 转 MusicXML 失败：{exc}",
-                )
+                ) from exc
             score_bytes = xml_text.encode("utf-8")
         else:
             score_bytes = raw_bytes

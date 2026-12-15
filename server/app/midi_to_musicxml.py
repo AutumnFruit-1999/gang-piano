@@ -231,7 +231,7 @@ def _looks_polyphonic(starts, durs):
     if chord_onsets / max(len(by_start), 1) >= _CHORD_ONSET_RATIO:
         return True
     from_t = min(starts)
-    to_t = max(s + max(d, 1) for s, d in zip(starts, durs))
+    to_t = max(s + max(d, 1) for s, d in zip(starts, durs, strict=False))
     span = max(to_t - from_t, 1)
     sounding = sum(max(d, 1) for d in durs)
     return sounding / span >= _SOUNDING_DENSITY
