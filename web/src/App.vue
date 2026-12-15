@@ -1,4 +1,5 @@
-<script setup>
+<script setup lang="ts">
+// @ts-nocheck W0: 旧代码豁免，W2-W5 重写时逐步移除
 import { ref, onMounted } from 'vue'
 
 const TOKEN_KEY = 'piano-admin-token'
@@ -444,7 +445,7 @@ onMounted(() => {
         <div class="row">
           <input v-model="notes" placeholder="本次发布说明" style="flex:1" />
           <label class="muted" style="display:flex;align-items:center;gap:6px">
-            <input type="checkbox" v-model="forceFull" style="width:auto" />
+            <input v-model="forceFull" type="checkbox" style="width:auto" />
             强制全量
           </label>
           <button :disabled="busy" @click="build">构建曲库包</button>

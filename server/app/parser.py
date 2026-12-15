@@ -6,7 +6,6 @@ App 端已经有一份 Kotlin 解析器；后台这份只负责告诉管理员
 
 import struct
 import xml.etree.ElementTree as ET
-from pathlib import Path
 
 
 class ScoreParseError(Exception):

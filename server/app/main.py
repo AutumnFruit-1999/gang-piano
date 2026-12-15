@@ -24,7 +24,6 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from app.audio import AudioError, normalize_bitrate, probe_audio, transcode_to_m4a
-
 from app.db import (
     DB_PATH,
     FILES_DIR,
@@ -34,7 +33,6 @@ from app.db import (
     PORT,
     SOUNDFONT_DIR,
     UPLOADS_DIR,
-    engine,
     AdminUser,
     ImportJob,
     Release,
@@ -45,6 +43,7 @@ from app.db import (
     SessionLocal,
     Setting,
     ValidationResult,
+    engine,
     init_db,
     now_iso,
 )
@@ -1831,8 +1830,8 @@ init_db()
 # 把 web/dist 挂载为静态文件，访问 / 返回 index.html
 _WEB_DIST = Path(__file__).resolve().parent.parent.parent / "web" / "dist"
 if _WEB_DIST.is_dir():
-    from starlette.staticfiles import StaticFiles as _SF
     from starlette.responses import FileResponse as _FR
+    from starlette.staticfiles import StaticFiles as _SF
 
     app.mount("/assets", _SF(directory=str(_WEB_DIST / "assets")), name="web-assets")
 
