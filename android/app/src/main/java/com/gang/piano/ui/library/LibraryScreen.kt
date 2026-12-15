@@ -70,13 +70,16 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import com.gang.piano.R
 import com.gang.piano.data.LibraryLoadResult
 import com.gang.piano.data.ScoreMeta
+import com.gang.piano.domain.countInLibrary
 import com.gang.piano.ui.AppViewModel
 import com.gang.piano.ui.UserImportState
 import com.gang.piano.ui.formatDuration
@@ -202,12 +205,22 @@ fun LibraryScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 is UserImportState.Success ->
-                    Text(
-                        "已导入「${state.title}」",
-                        modifier = Modifier.padding(horizontal = Space.xl, vertical = Space.sm),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
+                    Column(Modifier.padding(horizontal = Space.xl, vertical = Space.sm)) {
+                        Text(
+                            "已导入「${state.title}」",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                        // 谱面少音必须明说：用户只看得到"导入成功"，
+                        // 不会发现有几个音没进来。
+                        if (state.droppedNotes > 0) {
+                            Text(
+                                stringResource(R.string.import_dropped_notes, state.droppedNotes),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error,
+                            )
+                        }
+                    }
                 is UserImportState.Failed ->
                     Text(
                         "导入失败：${state.reason}",

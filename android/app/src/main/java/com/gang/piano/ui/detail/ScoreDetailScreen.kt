@@ -61,6 +61,8 @@ import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import coil.compose.AsyncImage
 import com.gang.piano.data.ScoreMeta
+import com.gang.piano.domain.AudioSource
+import com.gang.piano.domain.HandMode
 import com.gang.piano.ui.AppViewModel
 import com.gang.piano.ui.PracticePreset
 import com.gang.piano.ui.formatDuration
@@ -391,10 +393,16 @@ private fun ActionPane(
         Text("默认播放", style = MaterialTheme.typography.bodyMedium)
         Spacer(Modifier.height(Space.sm))
         Row {
-            listOf("demo" to "示范", "accompaniment" to "伴奏", "off" to "仅节拍器").forEach { (key, label) ->
+            val audioChoices =
+                listOf(
+                    AudioSource.DEMO to "示范",
+                    AudioSource.ACCOMPANIMENT to "伴奏",
+                    AudioSource.OFF to "仅节拍器",
+                )
+            audioChoices.forEach { (source, label) ->
                 FilterChip(
-                    selected = preset.audioSourceKey == key,
-                    onClick = { onPresetChange(preset.copy(audioSourceKey = key)) },
+                    selected = preset.audioSource == source,
+                    onClick = { onPresetChange(preset.copy(audioSource = source)) },
                     label = { Text(label) },
                     modifier = Modifier.padding(end = Space.sm),
                 )
@@ -405,10 +413,10 @@ private fun ActionPane(
         Text("默认分手", style = MaterialTheme.typography.bodyMedium)
         Spacer(Modifier.height(Space.sm))
         Row {
-            listOf("both" to "双手", "left" to "左手", "right" to "右手").forEach { (key, label) ->
+            listOf(HandMode.BOTH to "双手", HandMode.LEFT to "左手", HandMode.RIGHT to "右手").forEach { (mode, label) ->
                 FilterChip(
-                    selected = preset.handKey == key,
-                    onClick = { onPresetChange(preset.copy(handKey = key)) },
+                    selected = preset.handMode == mode,
+                    onClick = { onPresetChange(preset.copy(handMode = mode)) },
                     label = { Text(label) },
                     modifier = Modifier.padding(end = Space.sm),
                 )

@@ -12,6 +12,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import com.gang.piano.domain.PianoLayout
 import com.gang.piano.ui.midiLabel
 import com.gang.piano.ui.theme.HandColors
 import com.gang.piano.ui.theme.LeftHandColor

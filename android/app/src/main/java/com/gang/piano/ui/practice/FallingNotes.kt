@@ -11,8 +11,9 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.unit.dp
 import com.gang.piano.domain.Hand
+import com.gang.piano.domain.HandMode
+import com.gang.piano.domain.PianoLayout
 import com.gang.piano.domain.ScoreTimeline
-import com.gang.piano.ui.playback.HandMode
 import com.gang.piano.ui.theme.HandColors
 import com.gang.piano.ui.theme.LeftHandColor
 import com.gang.piano.ui.theme.PracticeMetrics
