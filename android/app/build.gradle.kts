@@ -36,19 +36,17 @@ android {
         versionCode = 1
         versionName = "0.1.0"
 
-        val sentryDsn =
+        val localProps =
             run {
                 val f = rootProject.file("local.properties")
                 if (f.exists()) {
-                    @Suppress("UNCHECKED_CAST")
-                    val props = Properties()
-                    f.reader().use { props.load(it) }
-                    props.getProperty("sentry.dsn", "")
+                    Properties().also { p -> f.reader().use { p.load(it) } }
                 } else {
-                    ""
+                    Properties()
                 }
             }
-        buildConfigField("String", "SENTRY_DSN", "\"$sentryDsn\"")
+        buildConfigField("String", "SENTRY_DSN", "\"${localProps.getProperty("sentry.dsn", "")}\"")
+        buildConfigField("String", "DEFAULT_SERVER_URL", "\"${localProps.getProperty("server.url", "")}\"")
 
         externalNativeBuild {
             cmake {
