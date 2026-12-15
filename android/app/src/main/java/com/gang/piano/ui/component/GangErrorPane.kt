@@ -13,8 +13,10 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
+import com.gang.piano.R
 import com.gang.piano.domain.AppError
 import com.gang.piano.ui.theme.GangPianoTheme
 import com.gang.piano.ui.theme.Space
@@ -52,7 +54,10 @@ fun GangErrorPane(
             Spacer(Modifier.height(Space.xl))
             Row(horizontalArrangement = Arrangement.spacedBy(Space.md)) {
                 if (onRetry != null) {
-                    GangButton("重试", onClick = onRetry)
+                    GangButton(
+                        stringResource(R.string.error_pane_retry),
+                        onClick = onRetry,
+                    )
                 }
                 if (secondaryLabel != null && onSecondary != null) {
                     GangOutlinedButton(secondaryLabel, onClick = onSecondary)
@@ -63,17 +68,33 @@ fun GangErrorPane(
 }
 
 /** when 穷举：AppError → (标题, 说明) */
-@Suppress("MaxLineLength")
+@Composable
 private fun errorMessages(error: AppError): Pair<String, String> =
     when (error) {
-        is AppError.Network -> "网络连接失败" to "请检查网络连接后重试"
-        is AppError.Server -> "服务器错误" to "服务器返回了错误（${error.code}），请稍后重试"
-        is AppError.Parse -> "内容解析失败" to "文件格式不正确或已损坏"
-        AppError.CacheMiss -> "没有本地缓存" to "网络不可用时无法加载，请连接网络后重试"
-        is AppError.AudioUnavailable -> "音频输出不可用" to "设备音频被占用或引擎初始化失败"
-        AppError.SoundFontUnavailable -> "音色库不可用" to "音色文件缺失、损坏或加载失败"
-        AppError.ConfigMissing -> "尚未配置" to "请先在设置页配置服务器地址"
-        AppError.StorageInsufficient -> "存储空间不足" to "请清理设备存储后重试"
+        is AppError.Network ->
+            stringResource(R.string.error_pane_network_title) to
+                stringResource(R.string.error_pane_network_body)
+        is AppError.Server ->
+            stringResource(R.string.error_pane_server_title) to
+                stringResource(R.string.error_pane_server_body, error.code)
+        is AppError.Parse ->
+            stringResource(R.string.error_pane_parse_title) to
+                stringResource(R.string.error_pane_parse_body)
+        AppError.CacheMiss ->
+            stringResource(R.string.error_pane_cache_miss_title) to
+                stringResource(R.string.error_pane_cache_miss_body)
+        is AppError.AudioUnavailable ->
+            stringResource(R.string.error_pane_audio_title) to
+                stringResource(R.string.error_pane_audio_body)
+        AppError.SoundFontUnavailable ->
+            stringResource(R.string.error_pane_soundfont_title) to
+                stringResource(R.string.error_pane_soundfont_body)
+        AppError.ConfigMissing ->
+            stringResource(R.string.error_pane_config_title) to
+                stringResource(R.string.error_pane_config_body)
+        AppError.StorageInsufficient ->
+            stringResource(R.string.error_pane_storage_title) to
+                stringResource(R.string.error_pane_storage_body)
     }
 
 @Preview(name = "GangErrorPane 明")

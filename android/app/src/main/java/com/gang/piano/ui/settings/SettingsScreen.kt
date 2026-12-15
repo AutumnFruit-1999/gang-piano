@@ -29,8 +29,10 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.gang.piano.R
 import com.gang.piano.domain.AudioSource
 import com.gang.piano.domain.HandColorScheme
 import com.gang.piano.ui.ImportState
@@ -72,12 +74,27 @@ fun SettingsScreen(
             Section("曲库") {
                 Card(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(Space.lg), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
-                        Text("来源：${libraryVm.sourceLabel}", style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            stringResource(R.string.settings_source_label, libraryVm.sourceLabel),
+                            style = MaterialTheme.typography.titleMedium,
+                        )
                         if (library != null) {
-                            Text("版本：${library.manifest.versionName}（${library.manifest.versionCode}）")
-                            Text("曲目：${library.catalog.scores.size} 首")
-                            Text("校验：${library.verifiedFiles}/${library.manifest.fileCount} 个文件")
-                            Text("读取耗时：${library.elapsedMs} ms")
+                            Text(
+                                stringResource(
+                                    R.string.settings_version_label,
+                                    library.manifest.versionName,
+                                    library.manifest.versionCode,
+                                ),
+                            )
+                            Text(stringResource(R.string.settings_scores_count, library.catalog.scores.size))
+                            Text(
+                                stringResource(
+                                    R.string.settings_verified_files,
+                                    library.verifiedFiles,
+                                    library.manifest.fileCount,
+                                ),
+                            )
+                            Text(stringResource(R.string.settings_load_elapsed, library.elapsedMs))
                         }
                     }
                 }
@@ -90,7 +107,7 @@ fun SettingsScreen(
                     }
                     is ImportState.Success ->
                         Text(
-                            "导入成功：v${state.version}，${state.scoreCount} 首曲目已生效",
+                            stringResource(R.string.settings_import_success, state.version, state.scoreCount),
                             color = MaterialTheme.colorScheme.primary,
                             style = MaterialTheme.typography.bodyMedium,
                         )
@@ -119,7 +136,7 @@ fun SettingsScreen(
                     }
                 }
                 Text(
-                    "导入包需为 full 全量包，逐文件 SHA-256 校验失败会保留当前曲库。",
+                    stringResource(R.string.settings_import_hint),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -137,7 +154,12 @@ fun SettingsScreen(
                 Spacer(Modifier.height(Space.sm))
                 Text("默认播放类型", style = MaterialTheme.typography.bodyMedium)
                 Row(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
-                    val options = listOf("demo" to "示范音频", "accompaniment" to "伴奏", "off" to "仅节拍器")
+                    val options =
+                        listOf(
+                            "demo" to stringResource(R.string.settings_audio_source_demo),
+                            "accompaniment" to stringResource(R.string.settings_audio_source_accompaniment),
+                            "off" to stringResource(R.string.settings_audio_source_off),
+                        )
                     for ((key, label) in options) {
                         FilterChip(
                             selected = settings.defaultAudio.key == key,
@@ -147,7 +169,10 @@ fun SettingsScreen(
                     }
                 }
                 Spacer(Modifier.height(Space.sm))
-                Text("音频延迟校准：${settings.audioOffsetMs} ms", style = MaterialTheme.typography.bodyMedium)
+                Text(
+                    stringResource(R.string.settings_audio_offset, settings.audioOffsetMs),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
                 Slider(
                     value = settings.audioOffsetMs.toFloat(),
                     onValueChange = { vm.updateSettings { s -> s.copy(audioOffsetMs = it.roundToInt()) } },
@@ -179,9 +204,9 @@ fun SettingsScreen(
                 Row(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
                     val colorLabels =
                         mapOf(
-                            "blue_orange" to "蓝/橙",
-                            "green_purple" to "绿/紫",
-                            "red_teal" to "红/青",
+                            "blue_orange" to stringResource(R.string.settings_color_blue_orange),
+                            "green_purple" to stringResource(R.string.settings_color_green_purple),
+                            "red_teal" to stringResource(R.string.settings_color_red_teal),
                         )
                     for ((key, label) in colorLabels) {
                         FilterChip(
@@ -205,7 +230,7 @@ fun SettingsScreen(
                     value = settings.updateUrl,
                     onValueChange = { vm.updateSettings { s -> s.copy(updateUrl = it) } },
                     label = { Text("服务器地址") },
-                    placeholder = { Text("http://192.168.1.10:9999") },
+                    placeholder = { Text(stringResource(R.string.settings_server_placeholder)) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -368,7 +393,7 @@ fun SettingsScreen(
             }
 
             Section("关于") {
-                Text("钢琴谱收录与跟练 App · 0.1.0（切片 8）", style = MaterialTheme.typography.bodyMedium)
+                Text(stringResource(R.string.settings_about), style = MaterialTheme.typography.bodyMedium)
                 Text(
                     "曲谱版权归原作者所有，导入的曲库包与曲谱请自行确认版权，仅限个人使用。",
                     style = MaterialTheme.typography.bodySmall,

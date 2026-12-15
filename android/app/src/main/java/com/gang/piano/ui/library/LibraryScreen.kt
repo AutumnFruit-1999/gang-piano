@@ -105,12 +105,13 @@ private enum class Sort(
     PRACTICE("最近练习"),
 }
 
-private val DIFFICULTIES =
+private val DIFFICULTY_KEYS = listOf("beginner", "elementary", "intermediate", "advanced")
+private val DIFFICULTY_RES =
     listOf(
-        "beginner" to "入门",
-        "elementary" to "初级",
-        "intermediate" to "中级",
-        "advanced" to "高级",
+        R.string.library_difficulty_beginner,
+        R.string.library_difficulty_elementary,
+        R.string.library_difficulty_intermediate,
+        R.string.library_difficulty_advanced,
     )
 
 @Composable
@@ -169,7 +170,7 @@ fun LibraryScreen(
             }
             when (sort) {
                 Sort.TITLE -> list.sortedBy { it.title }
-                Sort.DIFFICULTY -> list.sortedBy { DIFFICULTIES.indexOfFirst { d -> d.first == it.difficulty } }
+                Sort.DIFFICULTY -> list.sortedBy { DIFFICULTY_KEYS.indexOf(it.difficulty) }
                 Sort.PRACTICE ->
                     list.sortedBy { score ->
                         recentIds.indexOf(score.id).let { if (it < 0) Int.MAX_VALUE else it }
@@ -420,7 +421,10 @@ private fun LibraryTopBar(
                 Icon(
                     @Suppress("DEPRECATION")
                     if (listMode) Icons.Filled.GridView else Icons.Filled.ViewList,
-                    contentDescription = if (listMode) "切换到网格" else "切换到列表",
+                    contentDescription =
+                        stringResource(
+                            if (listMode) R.string.library_toggle_grid else R.string.library_toggle_list,
+                        ),
                 )
             }
 
@@ -543,11 +547,11 @@ private fun Sidebar(
         )
         Spacer(Modifier.height(Space.sm))
 
-        DIFFICULTIES.forEach { (key, label) ->
+        DIFFICULTY_KEYS.zip(DIFFICULTY_RES).forEach { (key, resId) ->
             FilterChip(
                 selected = key in difficulties,
                 onClick = { onToggleDifficulty(key) },
-                label = { Text(label) },
+                label = { Text(stringResource(resId)) },
                 modifier = Modifier.fillMaxWidth().padding(vertical = Space.xs),
             )
         }
@@ -776,7 +780,10 @@ private fun CloudBadge(modifier: Modifier = Modifier) {
 private fun FavoriteMark(favorite: Boolean) {
     Icon(
         imageVector = if (favorite) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
-        contentDescription = if (favorite) "取消收藏" else "收藏",
+        contentDescription =
+            stringResource(
+                if (favorite) R.string.library_favorite_remove else R.string.library_favorite_add,
+            ),
         tint = if (favorite) Color(0xFFE23B3B) else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
         modifier = Modifier.size(22.dp),
     )

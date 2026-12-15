@@ -57,12 +57,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.gang.piano.R
 import com.gang.piano.data.ScoreMeta
 import com.gang.piano.domain.AudioSource
 import com.gang.piano.domain.Hand
@@ -384,7 +386,7 @@ private fun TopStatusBar(
             Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
             Spacer(Modifier.width(Space.lg))
             Text(
-                "第 ${currentMeasure + 1} / $totalMeasures 小节",
+                stringResource(R.string.practice_measure_progress, currentMeasure + 1, totalMeasures),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -449,7 +451,10 @@ private fun ControlBar(
             ) {
                 Icon(
                     imageVector = if (engine.playing) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                    contentDescription = if (engine.playing) "暂停" else "播放",
+                    contentDescription =
+                        stringResource(
+                            if (engine.playing) R.string.practice_pause else R.string.practice_play,
+                        ),
                     modifier = Modifier.size(30.dp),
                 )
             }
@@ -552,7 +557,10 @@ private fun ControlBar(
             IconButton(onClick = onToggleFullscreen) {
                 Icon(
                     if (fullscreen) Icons.Filled.FullscreenExit else Icons.Filled.Fullscreen,
-                    contentDescription = if (fullscreen) "退出全屏" else "全屏",
+                    contentDescription =
+                        stringResource(
+                            if (fullscreen) R.string.practice_exit_fullscreen else R.string.practice_fullscreen,
+                        ),
                 )
             }
         }

@@ -54,12 +54,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import coil.compose.AsyncImage
+import com.gang.piano.R
 import com.gang.piano.data.ScoreMeta
 import com.gang.piano.domain.AudioSource
 import com.gang.piano.domain.HandMode
@@ -338,11 +340,32 @@ private fun ActionPane(
             )
         } else {
             Row {
-                PreviewButton("示范音频", "demo", playingKind, score, libraryVm, onPlayPreview)
+                PreviewButton(
+                    stringResource(R.string.detail_preview_demo),
+                    "demo",
+                    playingKind,
+                    score,
+                    libraryVm,
+                    onPlayPreview,
+                )
                 Spacer(Modifier.width(Space.sm))
-                PreviewButton("伴奏", "accompaniment", playingKind, score, libraryVm, onPlayPreview)
+                PreviewButton(
+                    stringResource(R.string.detail_preview_accompaniment),
+                    "accompaniment",
+                    playingKind,
+                    score,
+                    libraryVm,
+                    onPlayPreview,
+                )
                 Spacer(Modifier.width(Space.sm))
-                PreviewButton("节拍器", "metronome", playingKind, score, libraryVm, onPlayPreview)
+                PreviewButton(
+                    stringResource(R.string.detail_preview_metronome),
+                    "metronome",
+                    playingKind,
+                    score,
+                    libraryVm,
+                    onPlayPreview,
+                )
             }
 
             if (libraryVm.settings.audioOnDemand) {
@@ -424,7 +447,11 @@ private fun ActionPane(
         Text("默认分手", style = MaterialTheme.typography.bodyMedium)
         Spacer(Modifier.height(Space.sm))
         Row {
-            listOf(HandMode.BOTH to "双手", HandMode.LEFT to "左手", HandMode.RIGHT to "右手").forEach { (mode, label) ->
+            listOf(
+                HandMode.BOTH to stringResource(R.string.detail_hand_both),
+                HandMode.LEFT to stringResource(R.string.detail_hand_left),
+                HandMode.RIGHT to stringResource(R.string.detail_hand_right),
+            ).forEach { (mode, label) ->
                 FilterChip(
                     selected = preset.handMode == mode,
                     onClick = { onPresetChange(preset.copy(handMode = mode)) },

@@ -24,10 +24,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.viewModelScope
+import com.gang.piano.R
 import com.gang.piano.ui.detail.ScoreDetailScreen
 import com.gang.piano.ui.library.LibraryScreen
 import com.gang.piano.ui.library.LibraryViewModel
@@ -94,7 +96,7 @@ fun AppRoot(
                 Column(Modifier.fillMaxSize()) {
                     Spacer(Modifier.height(Space.xxl))
                     Text(
-                        "正在读取曲库…",
+                        stringResource(R.string.app_loading_library),
                         style = MaterialTheme.typography.bodyLarge,
                         modifier = Modifier.padding(horizontal = Space.xl),
                     )
@@ -104,18 +106,23 @@ fun AppRoot(
 
         libraryVm.error != null ->
             MessagePane(
-                title = "曲库读取失败",
+                title = stringResource(R.string.app_library_load_failed),
                 body = libraryVm.error ?: "",
-                actionLabel = "重试",
+                actionLabel = stringResource(R.string.app_action_retry),
                 onAction = { libraryVm.reload() },
-                secondaryLabel = "去设置页修改地址",
+                secondaryLabel = stringResource(R.string.app_action_go_settings),
                 onSecondary = { route = Route.Settings },
             )
 
         else -> {
             val library = libraryVm.library
             if (library == null) {
-                MessagePane("曲库为空", "安装包里没有找到曲库包", "重试", { libraryVm.reload() })
+                MessagePane(
+                    stringResource(R.string.app_library_empty_title),
+                    stringResource(R.string.app_library_empty_body),
+                    stringResource(R.string.app_action_retry),
+                    { libraryVm.reload() },
+                )
                 return
             }
 
@@ -141,9 +148,12 @@ fun AppRoot(
                 is Route.Detail -> {
                     val score = libraryVm.scoreById(r.scoreId)
                     if (score == null) {
-                        MessagePane("曲目不存在", "可能在更新中被移除", "返回", {
-                            route = Route.Library
-                        })
+                        MessagePane(
+                            stringResource(R.string.app_score_not_found_title),
+                            stringResource(R.string.app_score_not_found_body),
+                            stringResource(R.string.app_action_back),
+                            { route = Route.Library },
+                        )
                     } else {
                         ScoreLoadingGate(libraryVm, score) {
                             ScoreDetailScreen(
@@ -161,9 +171,12 @@ fun AppRoot(
                 is Route.Score -> {
                     val score = libraryVm.scoreById(r.scoreId)
                     if (score == null) {
-                        MessagePane("曲目不存在", "可能在更新中被移除", "返回", {
-                            route = Route.Library
-                        })
+                        MessagePane(
+                            stringResource(R.string.app_score_not_found_title),
+                            stringResource(R.string.app_score_not_found_body),
+                            stringResource(R.string.app_action_back),
+                            { route = Route.Library },
+                        )
                     } else {
                         ScoreLoadingGate(libraryVm, score) {
                             ScoreScreen(
@@ -180,9 +193,12 @@ fun AppRoot(
                 is Route.Practice -> {
                     val score = libraryVm.scoreById(r.scoreId)
                     if (score == null) {
-                        MessagePane("曲目不存在", "可能在更新中被移除", "返回", {
-                            route = Route.Library
-                        })
+                        MessagePane(
+                            stringResource(R.string.app_score_not_found_title),
+                            stringResource(R.string.app_score_not_found_body),
+                            stringResource(R.string.app_action_back),
+                            { route = Route.Library },
+                        )
                     } else {
                         ScoreLoadingGate(libraryVm, score) {
                             PracticeScreen(

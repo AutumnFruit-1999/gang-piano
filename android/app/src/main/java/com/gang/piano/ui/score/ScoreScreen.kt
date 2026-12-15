@@ -45,11 +45,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.gang.piano.R
 import com.gang.piano.data.ScoreMeta
 import com.gang.piano.domain.AudioSource
 import com.gang.piano.domain.HandMode
@@ -228,7 +230,10 @@ fun ScoreScreen(
                         Icon(Icons.Filled.Replay, contentDescription = "重开")
                     }
 
-                    Text("速度 ${"%.1f".format(engine.speed)}x", style = MaterialTheme.typography.bodyMedium)
+                    Text(
+                        stringResource(R.string.score_speed_format, "%.1f".format(engine.speed)),
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
                     Slider(
                         value = engine.speed,
                         onValueChange = { engine.updateSpeed(it) },
@@ -280,7 +285,13 @@ fun ScoreScreen(
                     FilterChip(
                         selected = doublePage,
                         onClick = { doublePage = !doublePage },
-                        label = { Text(if (doublePage) "单页" else "双页") },
+                        label = {
+                            Text(
+                                stringResource(
+                                    if (doublePage) R.string.score_single_page else R.string.score_double_page,
+                                ),
+                            )
+                        },
                     )
 
                     TextButton(onClick = {
@@ -288,7 +299,17 @@ fun ScoreScreen(
                         val b = (a + 4).coerceAtMost(timeline.measures.lastIndex)
                         if (a < b) engine.setLoop(a, b) else engine.setLoop(null, null)
                     }) {
-                        Text(if (engine.loopStartMs != null) "取消 AB" else "设 AB 循环")
+                        Text(
+                            stringResource(
+                                if (engine.loopStartMs !=
+                                    null
+                                ) {
+                                    R.string.score_cancel_loop
+                                } else {
+                                    R.string.score_set_loop
+                                },
+                            ),
+                        )
                     }
                 }
                 // 右侧渐隐指示器：提示可横向滚动
