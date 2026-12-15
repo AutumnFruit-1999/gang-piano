@@ -72,9 +72,12 @@ internal val LightScheme =
         onError = Color.White,
     )
 
+/** 暗色主题的 primary：比 BrandRedAccent 稍亮以满足 WCAG AA 4.5:1 对比度。 */
+private val DarkPrimary = Color(0xFFE54444)
+
 internal val DarkScheme =
     darkColorScheme(
-        primary = BrandRedAccent,
+        primary = DarkPrimary,
         onPrimary = Color(0xFF1A0505),
         secondary = Color(0xFFFF8A8A),
         onSecondary = Color(0xFF340505),

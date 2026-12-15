@@ -37,7 +37,6 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -66,6 +65,7 @@ import com.gang.piano.data.ScoreMeta
 import com.gang.piano.domain.AudioSource
 import com.gang.piano.domain.HandMode
 import com.gang.piano.ui.PracticePreset
+import com.gang.piano.ui.component.GangSlider
 import com.gang.piano.ui.formatDuration
 import com.gang.piano.ui.library.LibraryViewModel
 import com.gang.piano.ui.midiLabel
@@ -129,7 +129,7 @@ fun ScoreDetailScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.cd_back))
                     }
                     Text(
                         score.title,
@@ -146,7 +146,7 @@ fun ScoreDetailScreen(
                             } else {
                                 Icons.Outlined.FavoriteBorder
                             },
-                            contentDescription = "收藏",
+                            contentDescription = stringResource(R.string.cd_favorite),
                             tint =
                                 if (libraryVm.isFavorite(score.id)) {
                                     Color(0xFFE23B3B)
@@ -462,10 +462,10 @@ private fun ActionPane(
         }
 
         Spacer(Modifier.height(Space.sm))
-        Text("初始速度 ${"%.1f".format(preset.speed)}x", style = MaterialTheme.typography.bodyMedium)
-        Slider(
+        GangSlider(
             value = preset.speed,
             onValueChange = { onPresetChange(preset.copy(speed = it.coerceIn(0.5f, 1.0f))) },
+            label = stringResource(R.string.detail_initial_speed, "%.1f".format(preset.speed)),
             valueRange = 0.5f..1.0f,
             steps = 9,
         )

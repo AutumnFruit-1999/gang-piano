@@ -160,4 +160,16 @@
     <string name="label_demo">示范</string>
     <string name="label_accompaniment">伴奏</string>
     <string name="label_metronome">节拍器</string>
+
+    <!-- 无障碍 / contentDescription -->
+    <string name="cd_back">返回</string>
+    <string name="cd_settings">设置</string>
+    <string name="cd_import_score">导入曲谱</string>
+    <string name="cd_replay">重开</string>
+    <string name="cd_zoom_in">放大</string>
+    <string name="cd_zoom_out">缩小</string>
+    <string name="cd_toggle_dark">暗色阅谱</string>
+    <string name="cd_play_pause">播放</string>
+    <string name="cd_favorite">收藏</string>
+    <string name="cd_check_enabled">已开启</string>
 </resources>

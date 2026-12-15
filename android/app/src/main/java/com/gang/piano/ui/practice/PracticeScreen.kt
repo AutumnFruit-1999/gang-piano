@@ -39,7 +39,6 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -72,6 +71,7 @@ import com.gang.piano.domain.HandMode
 import com.gang.piano.domain.KeyboardRange
 import com.gang.piano.domain.PianoLayout
 import com.gang.piano.domain.PracticeState
+import com.gang.piano.ui.component.GangSlider
 import com.gang.piano.ui.formatMs
 import com.gang.piano.ui.library.LibraryViewModel
 import com.gang.piano.ui.playback.PlaybackEngine
@@ -381,7 +381,7 @@ private fun TopStatusBar(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             IconButton(onClick = onBack) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.cd_back))
             }
             Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
             Spacer(Modifier.width(Space.lg))
@@ -396,7 +396,7 @@ private fun TopStatusBar(
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            Slider(
+            GangSlider(
                 value = playheadMs.toFloat(),
                 onValueChange = { onSeek(it.toLong()) },
                 valueRange = 0f..durationMs.toFloat().coerceAtLeast(1f),
@@ -460,13 +460,13 @@ private fun ControlBar(
             }
 
             IconButton(onClick = { engine.restart() }) {
-                Icon(Icons.Filled.Replay, contentDescription = "重开")
+                Icon(Icons.Filled.Replay, contentDescription = stringResource(R.string.cd_replay))
             }
 
-            Text("${"%.1f".format(engine.speed)}x", style = MaterialTheme.typography.bodyMedium)
-            Slider(
+            GangSlider(
                 value = engine.speed,
                 onValueChange = { engine.updateSpeed(it) },
+                label = stringResource(R.string.practice_speed_format, "%.1f".format(engine.speed)),
                 valueRange = 0.5f..1.0f,
                 steps = 9,
                 modifier = Modifier.width(130.dp),
@@ -644,7 +644,13 @@ private fun MenuToggle(
         text = { Text(label) },
         onClick = onClick,
         trailingIcon = {
-            if (checked) Icon(Icons.Filled.Check, contentDescription = "已开启", modifier = Modifier.size(20.dp))
+            if (checked) {
+                Icon(
+                    Icons.Filled.Check,
+                    contentDescription = stringResource(R.string.cd_check_enabled),
+                    modifier = Modifier.size(20.dp),
+                )
+            }
         },
     )
 }

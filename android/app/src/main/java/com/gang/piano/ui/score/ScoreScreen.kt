@@ -27,7 +27,6 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -55,6 +54,7 @@ import com.gang.piano.R
 import com.gang.piano.data.ScoreMeta
 import com.gang.piano.domain.AudioSource
 import com.gang.piano.domain.HandMode
+import com.gang.piano.ui.component.GangSlider
 import com.gang.piano.ui.formatMs
 import com.gang.piano.ui.library.LibraryViewModel
 import com.gang.piano.ui.playback.PlaybackEngine
@@ -138,7 +138,7 @@ fun ScoreScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 IconButton(onClick = onBack) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.cd_back))
                 }
                 Text(
                     score.title,
@@ -155,15 +155,15 @@ fun ScoreScreen(
                 )
                 Spacer(Modifier.weight(1f))
                 IconButton(onClick = { zoom = (zoom - 0.1f).coerceAtLeast(0.5f) }) {
-                    Icon(Icons.Filled.ZoomOut, contentDescription = "缩小")
+                    Icon(Icons.Filled.ZoomOut, contentDescription = stringResource(R.string.cd_zoom_out))
                 }
                 IconButton(onClick = { zoom = (zoom + 0.1f).coerceAtMost(2.0f) }) {
-                    Icon(Icons.Filled.ZoomIn, contentDescription = "放大")
+                    Icon(Icons.Filled.ZoomIn, contentDescription = stringResource(R.string.cd_zoom_in))
                 }
                 IconButton(onClick = { dark = !dark }) {
                     Icon(
                         if (dark) Icons.Filled.LightMode else Icons.Filled.DarkMode,
-                        contentDescription = "暗色阅谱",
+                        contentDescription = stringResource(R.string.cd_toggle_dark),
                     )
                 }
             }
@@ -222,19 +222,19 @@ fun ScoreScreen(
                     IconButton(onClick = { engine.togglePlay() }) {
                         Icon(
                             if (engine.playing) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                            contentDescription = "播放",
+                            contentDescription = stringResource(R.string.cd_play_pause),
                             tint = MaterialTheme.colorScheme.primary,
                         )
                     }
                     IconButton(onClick = { engine.restart() }) {
-                        Icon(Icons.Filled.Replay, contentDescription = "重开")
+                        Icon(Icons.Filled.Replay, contentDescription = stringResource(R.string.cd_replay))
                     }
 
                     Text(
                         stringResource(R.string.score_speed_format, "%.1f".format(engine.speed)),
                         style = MaterialTheme.typography.bodyMedium,
                     )
-                    Slider(
+                    GangSlider(
                         value = engine.speed,
                         onValueChange = { engine.updateSpeed(it) },
                         valueRange = 0.5f..1.0f,

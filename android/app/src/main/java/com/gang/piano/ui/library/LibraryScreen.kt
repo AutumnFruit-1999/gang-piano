@@ -429,11 +429,11 @@ private fun LibraryTopBar(
             }
 
             IconButton(onClick = onImportScore) {
-                Icon(Icons.Filled.Add, contentDescription = "导入曲谱")
+                Icon(Icons.Filled.Add, contentDescription = stringResource(R.string.cd_import_score))
             }
 
             IconButton(onClick = onOpenSettings) {
-                Icon(Icons.Filled.Settings, contentDescription = "设置")
+                Icon(Icons.Filled.Settings, contentDescription = stringResource(R.string.cd_settings))
             }
         }
     }

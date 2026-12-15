@@ -3,7 +3,6 @@ package com.gang.piano.ui.component
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -15,7 +14,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.tooling.preview.Preview
 import com.gang.piano.ui.theme.GangPianoTheme
 
-/** 带标签的滑块，使用新 Slider API（替代废弃重载）。 */
+/**
+ * 带标签的滑块。
+ *
+ * 内部使用 Material3 Slider，全工程唯一使用点，
+ * 使外部调用者不再直接依赖 Slider 旧/新重载。
+ */
 @Suppress("LongParameterList") // Compose 组件需要透传 Slider 参数
 @Composable
 fun GangSlider(
@@ -28,6 +32,12 @@ fun GangSlider(
     enabled: Boolean = true,
     onValueChangeFinished: (() -> Unit)? = null,
 ) {
+    val colors =
+        SliderDefaults.colors(
+            thumbColor = MaterialTheme.colorScheme.primary,
+            activeTrackColor = MaterialTheme.colorScheme.primary,
+        )
+
     Column(modifier = modifier) {
         if (label != null) {
             Text(
@@ -36,7 +46,8 @@ fun GangSlider(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        Slider(
+        @Suppress("DEPRECATION")
+        androidx.compose.material3.Slider(
             value = value,
             onValueChange = onValueChange,
             modifier = Modifier.fillMaxWidth(),
@@ -44,11 +55,7 @@ fun GangSlider(
             steps = steps,
             enabled = enabled,
             onValueChangeFinished = onValueChangeFinished,
-            colors =
-                SliderDefaults.colors(
-                    thumbColor = MaterialTheme.colorScheme.primary,
-                    activeTrackColor = MaterialTheme.colorScheme.primary,
-                ),
+            colors = colors,
         )
     }
 }
