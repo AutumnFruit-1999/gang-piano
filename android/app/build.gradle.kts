@@ -1,10 +1,12 @@
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
+    alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.ksp)
     alias(libs.plugins.detekt)
     alias(libs.plugins.ktlint)
     alias(libs.plugins.paparazzi)
+    id("com.google.dagger.hilt.android")
     jacoco
 }
 
@@ -32,6 +34,12 @@ android {
         targetSdk = 36
         versionCode = 1
         versionName = "0.1.0"
+
+        externalNativeBuild {
+            cmake {
+                arguments("-DANDROID_STL=c++_shared")
+            }
+        }
     }
 
     buildTypes {
@@ -54,6 +62,7 @@ android {
         compose = true
         // PianoApplication 靠 BuildConfig.DEBUG 决定是否种 Timber DebugTree
         buildConfig = true
+        prefab = true
     }
 
     externalNativeBuild {
@@ -95,6 +104,10 @@ dependencies {
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.androidx.datastore.preferences)
     implementation(libs.timber)
+    implementation(libs.oboe)
+    implementation(libs.hilt.android)
+    implementation(libs.hilt.navigation.compose)
+    ksp(libs.hilt.compiler)
 
     // Coil 2 仍在用；B5 迁移到 Coil 3（libs.coil3.compose），届时删除这一行
     implementation("io.coil-kt:coil-compose:2.7.0")
@@ -105,6 +118,7 @@ dependencies {
     testImplementation(libs.kotlinx.coroutines.test)
     testImplementation(libs.mockk)
     testImplementation(libs.turbine)
+    testImplementation(libs.okhttp.mockwebserver)
     // 本地单测里 android.jar 的 org.json 是空壳，补真实实现才能解析 pack.json
     testImplementation(libs.org.json)
 }

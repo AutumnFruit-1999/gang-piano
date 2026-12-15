@@ -6,12 +6,12 @@ import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioTrack
 import android.os.Build
+import com.gang.piano.data.remote.SharedOkHttp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import okhttp3.Request
 import timber.log.Timber
 import java.io.File
-import java.net.HttpURLConnection
-import java.net.URL
 
 /**
  * 基于 SoundFont (SF2) 的钢琴合成器。
@@ -94,7 +94,7 @@ class SoundFontSynth(
      * 加载 SF2 文件。优先从缓存加载，没有则从服务器下载。
      *
      * 注意：此方法可能被用于初始加载或切换音色。切换时如果失败，
-     * 调用方（AppViewModel）负责回退到之前的音色。
+     * 调用方（SettingsViewModel）负责回退到之前的音色。
      *
      * @param serverUrl 服务器地址（如 "http://192.168.1.100:9999"）
      * @param filename  SF2 文件名（默认 "piano.sf2"）
@@ -164,7 +164,7 @@ class SoundFontSynth(
             loadStatus = "音色加载失败"
             // 注意：不在这里设置 sf2Loaded = false。
             // 如果之前有音色加载（且 nativeLoadFile 没被调过），native 层仍可用。
-            // 调用方（AppViewModel）负责判断状态和回退。
+            // 调用方（SettingsViewModel）负责判断状态和回退。
             false
         }
 
@@ -177,85 +177,83 @@ class SoundFontSynth(
         Timber.i("Downloading SF2: $downloadUrl")
         loadStatus = "正在连接服务器..."
         return try {
-            val conn = URL(downloadUrl).openConnection() as HttpURLConnection
-            conn.connectTimeout = 15_000
-            conn.readTimeout = 120_000 // 大文件可能需要较长时间
-            conn.requestMethod = "GET"
-
-            val code = conn.responseCode
-            if (code == 200) {
-                val contentLength = conn.contentLength.toLong()
-                Timber.i("SF2 download started: HTTP 200, contentLength=$contentLength")
-                loadStatus = "正在下载音色..."
-                val tmpFile = File(cacheFile.parentFile, "${cacheFile.name}.tmp")
-                conn.inputStream.use { input ->
-                    tmpFile.outputStream().use { output ->
-                        val buf = ByteArray(32768) // 更大缓冲区加速下载
-                        var totalRead = 0L
-                        while (true) {
-                            val n = input.read(buf)
-                            if (n < 0) break
-                            output.write(buf, 0, n)
-                            totalRead += n
-                            if (totalRead % (256 * 1024) == 0L) {
-                                val mb = "%.1f".format(totalRead / (1024.0 * 1024.0))
-                                val totalMb =
-                                    if (contentLength >
-                                        0
-                                    ) {
-                                        "%.1f".format(contentLength / (1024.0 * 1024.0))
-                                    } else {
-                                        "?"
-                                    }
-                                loadStatus = "下载中 $mb/$totalMb MB"
+            val request =
+                Request
+                    .Builder()
+                    .url(downloadUrl)
+                    .get()
+                    .build()
+            SharedOkHttp.client.newCall(request).execute().use { response ->
+                val code = response.code
+                if (code == SharedOkHttp.HTTP_OK) {
+                    val contentLength = response.body.contentLength()
+                    Timber.i("SF2 download started: HTTP 200, contentLength=$contentLength")
+                    loadStatus = "正在下载音色..."
+                    val tmpFile = File(cacheFile.parentFile, "${cacheFile.name}.tmp")
+                    response.body.byteStream().use { input ->
+                        tmpFile.outputStream().use { output ->
+                            val buf = ByteArray(32768) // 更大缓冲区加速下载
+                            var totalRead = 0L
+                            while (true) {
+                                val n = input.read(buf)
+                                if (n < 0) break
+                                output.write(buf, 0, n)
+                                totalRead += n
+                                if (totalRead % (256 * 1024) == 0L) {
+                                    val mb = "%.1f".format(totalRead / (1024.0 * 1024.0))
+                                    val totalMb =
+                                        if (contentLength >
+                                            0
+                                        ) {
+                                            "%.1f".format(contentLength / (1024.0 * 1024.0))
+                                        } else {
+                                            "?"
+                                        }
+                                    loadStatus = "下载中 $mb/$totalMb MB"
+                                }
                             }
+                            Timber.i("Downloaded SF2: $totalRead bytes to ${tmpFile.absolutePath}")
                         }
-                        Timber.i("Downloaded SF2: $totalRead bytes to ${tmpFile.absolutePath}")
                     }
-                }
-                conn.disconnect()
 
-                if (!tmpFile.exists() || tmpFile.length() < 100) {
-                    Timber.e("Downloaded file is too small or missing: ${tmpFile.length()} bytes")
-                    loadStatus = "下载的文件无效"
-                    tmpFile.delete()
-                    return false
-                }
+                    if (!tmpFile.exists() || tmpFile.length() < 100) {
+                        Timber.e("Downloaded file is too small or missing: ${tmpFile.length()} bytes")
+                        loadStatus = "下载的文件无效"
+                        tmpFile.delete()
+                        return false
+                    }
 
-                tmpFile.renameTo(cacheFile)
-                Timber.i("Renamed to cache: ${cacheFile.absolutePath} (${cacheFile.length()} bytes)")
+                    tmpFile.renameTo(cacheFile)
+                    Timber.i("Renamed to cache: ${cacheFile.absolutePath} (${cacheFile.length()} bytes)")
 
-                loadStatus = "正在加载音色文件..."
-                if (nativeLoadFile(cacheFile.absolutePath, sampleRate)) {
-                    sf2Loaded = true
-                    currentSf2 = cacheFile.name
-                    loadStatus = "音色已加载"
-                    Timber.i("SF2 native load OK: $filename")
-                    true
+                    loadStatus = "正在加载音色文件..."
+                    if (nativeLoadFile(cacheFile.absolutePath, sampleRate)) {
+                        sf2Loaded = true
+                        currentSf2 = cacheFile.name
+                        loadStatus = "音色已加载"
+                        Timber.i("SF2 native load OK: $filename")
+                        true
+                    } else {
+                        Timber.e("nativeLoadFile failed for downloaded SF2: ${cacheFile.absolutePath}")
+                        loadStatus = "音色文件格式错误"
+                        // nativeLoadFile 失败意味着旧的 SF2 也被关闭了
+                        sf2Loaded = false
+                        cacheFile.delete()
+                        false
+                    }
                 } else {
-                    Timber.e("nativeLoadFile failed for downloaded SF2: ${cacheFile.absolutePath}")
-                    loadStatus = "音色文件格式错误"
-                    // nativeLoadFile 失败意味着旧的 SF2 也被关闭了
-                    sf2Loaded = false
-                    cacheFile.delete()
+                    val errorBody =
+                        try {
+                            response.body.string().take(200)
+                        } catch (
+                            _: Exception,
+                        ) {
+                            null
+                        }
+                    Timber.e("SF2 download failed: HTTP $code, body=$errorBody")
+                    loadStatus = "服务器返回错误 (HTTP $code)"
                     false
                 }
-            } else {
-                val errorBody =
-                    try {
-                        conn.errorStream
-                            ?.bufferedReader()
-                            ?.readText()
-                            ?.take(200)
-                    } catch (
-                        _: Exception,
-                    ) {
-                        null
-                    }
-                Timber.e("SF2 download failed: HTTP $code, body=$errorBody")
-                loadStatus = "服务器返回错误 (HTTP $code)"
-                conn.disconnect()
-                false
             }
         } catch (e: java.net.SocketTimeoutException) {
             Timber.e("SF2 download timeout: ${e.message}")
@@ -279,11 +277,19 @@ class SoundFontSynth(
         withContext(Dispatchers.IO) {
             try {
                 val url = "${serverUrl.trimEnd('/')}/app/soundfonts"
-                val conn = URL(url).openConnection() as HttpURLConnection
-                conn.connectTimeout = 5_000
-                conn.readTimeout = 10_000
-                val body = conn.inputStream.use { it.bufferedReader().readText() }
-                conn.disconnect()
+                val request =
+                    Request
+                        .Builder()
+                        .url(url)
+                        .get()
+                        .build()
+                val body =
+                    SharedOkHttp.client.newCall(request).execute().use { response ->
+                        if (response.code != SharedOkHttp.HTTP_OK) {
+                            error("HTTP ${response.code}")
+                        }
+                        response.body.string()
+                    }
                 val json = org.json.JSONObject(body)
                 val arr = json.getJSONArray("soundfonts")
                 (0 until arr.length()).map { i ->
@@ -506,9 +512,5 @@ class SoundFontSynth(
     }
 }
 
-data class SoundFontInfo(
-    val filename: String,
-    val label: String,
-    val description: String,
-    val size: Long,
-)
+/** 已移到 domain，typealias 让现有 ui 调用点无需改。 */
+typealias SoundFontInfo = com.gang.piano.domain.SoundFontInfo

@@ -1,0 +1,131 @@
+package com.gang.piano.data.audio
+
+import com.gang.piano.domain.audio.AudioEvent
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import javax.inject.Inject
+import javax.inject.Singleton
+
+/**
+ * Oboe 音频引擎的 Kotlin 封装。
+ *
+ * 架构（方案 B）：
+ * - Kotlin 侧用 [SampleAccurateScheduler] 预计算当前 buffer 的事件
+ * - 经 [submitEvents] 以 DirectByteBuffer 批量传给 C++
+ * - C++ onAudioReady 回调消费事件、推进帧计数
+ * - Kotlin 读 [framesRendered] 作为时钟源
+ *
+ * 渲染回调内零分配、零加锁、零 JNI 数组拷贝、零日志。
+ */
+@Suppress("TooManyFunctions") // JNI 包装类需要覆盖所有 native 方法
+@Singleton
+class NativeAudioEngine
+    @Inject
+    constructor() {
+        companion object {
+            init {
+                System.loadLibrary("piano_synth")
+            }
+
+            private const val EVENT_SIZE_BYTES = 8
+            private const val EVENT_TYPE_NOTE_ON = 0
+            private const val EVENT_TYPE_NOTE_OFF = 1
+            private const val EVENT_TYPE_CLICK = 2
+            private const val EVENT_TYPE_ALL_NOTES_OFF = 3
+        }
+
+        /** 预分配的 DirectByteBuffer，避免每次提交事件时分配。 */
+        private val eventBuffer: ByteBuffer =
+            ByteBuffer
+                .allocateDirect(1024 * EVENT_SIZE_BYTES)
+                .order(ByteOrder.LITTLE_ENDIAN)
+
+        fun start(): Boolean = nativeStart()
+
+        fun stop() = nativeStop()
+
+        fun destroy() = nativeDestroy()
+
+        /** 已渲染帧数。原子读，线程安全。 */
+        fun framesRendered(): Long = nativeFramesRendered()
+
+        /** 音频流实际采样率（开流后才有效）。审查 B3-5：不预设，运行时读取。 */
+        fun sampleRate(): Int = nativeGetSampleRate()
+
+        /** 音频流实际 framesPerCallback。 */
+        fun framesPerCallback(): Int = nativeGetFramesPerCallback()
+
+        fun isRunning(): Boolean = nativeIsRunning()
+
+        /**
+         * 批量提交事件。将 [AudioEvent] 列表编码到 DirectByteBuffer 一次传入 C++。
+         * 返回成功提交的事件数。
+         */
+        fun submitEvents(events: List<AudioEvent>): Int {
+            if (events.isEmpty()) return 0
+
+            eventBuffer.clear()
+            var count = 0
+            for (event in events) {
+                if (eventBuffer.remaining() < EVENT_SIZE_BYTES) break
+                when (event) {
+                    is AudioEvent.NoteOn -> {
+                        eventBuffer.put(EVENT_TYPE_NOTE_ON.toByte())
+                        eventBuffer.put(event.midi.toByte())
+                        eventBuffer.put(event.velocity.toByte())
+                        eventBuffer.put(0) // reserved
+                        eventBuffer.putInt(event.frameOffset)
+                    }
+                    is AudioEvent.NoteOff -> {
+                        eventBuffer.put(EVENT_TYPE_NOTE_OFF.toByte())
+                        eventBuffer.put(event.midi.toByte())
+                        eventBuffer.put(0) // velocity unused
+                        eventBuffer.put(0)
+                        eventBuffer.putInt(event.frameOffset)
+                    }
+                    is AudioEvent.Click -> {
+                        eventBuffer.put(EVENT_TYPE_CLICK.toByte())
+                        eventBuffer.put(if (event.strong) 1.toByte() else 0.toByte())
+                        eventBuffer.put(0)
+                        eventBuffer.put(0)
+                        eventBuffer.putInt(event.frameOffset)
+                    }
+                }
+                count++
+            }
+            eventBuffer.flip()
+            return nativeSubmitEvents(eventBuffer, count)
+        }
+
+        /** 发送 AllNotesOff 事件。 */
+        fun allNotesOff() {
+            nativeSubmitEvent(EVENT_TYPE_ALL_NOTES_OFF, 0, 0, 0)
+        }
+
+        // --- native 方法 ---
+        private external fun nativeStart(): Boolean
+
+        private external fun nativeStop()
+
+        private external fun nativeFramesRendered(): Long
+
+        private external fun nativeGetSampleRate(): Int
+
+        private external fun nativeGetFramesPerCallback(): Int
+
+        private external fun nativeIsRunning(): Boolean
+
+        private external fun nativeSubmitEvent(
+            type: Int,
+            midi: Int,
+            velocity: Int,
+            frameOffset: Int,
+        ): Boolean
+
+        private external fun nativeSubmitEvents(
+            buffer: ByteBuffer,
+            count: Int,
+        ): Int
+
+        private external fun nativeDestroy()
+    }

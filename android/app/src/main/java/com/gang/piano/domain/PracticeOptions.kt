@@ -17,6 +17,7 @@ enum class AudioSource(
     DEMO("demo"),
     ACCOMPANIMENT("accompaniment"),
     SYNTH("synth"),
+    SF2("sf2"),
     OFF("off"),
     ;
 

@@ -1,0 +1,280 @@
+package com.gang.piano.data.audio
+
+import android.os.SystemClock
+import com.gang.piano.di.IoDispatcher
+import com.gang.piano.domain.AppError
+import com.gang.piano.domain.AudioSource
+import com.gang.piano.domain.ScoreTimeline
+import com.gang.piano.domain.audio.AudioResolver
+import com.gang.piano.domain.audio.PlaybackMode
+import com.gang.piano.domain.audio.PlaybackState
+import com.gang.piano.domain.audio.SampleAccurateScheduler
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import timber.log.Timber
+import javax.inject.Inject
+import javax.inject.Singleton
+
+/**
+ * 播放控制器（@Singleton，跨曲目复用）。
+ *
+ * 核心设计：
+ * 1. 音频线程是唯一时钟源，UI 只读 [playheadMs]。
+ * 2. 时间轴（timeline）运行时 [load]，不放构造参数（审查 F2）。
+ * 3. 任何失败中断功能 + 报错，不降级（零兜底铁律）。
+ * 4. 变速 0.25–1.5x，越界抛异常。
+ * 5. 预备拍保留（审查 B3-9）。
+ *
+ * 架构（方案 B）：
+ * - Kotlin 侧用 [SampleAccurateScheduler] 预计算当前 buffer 的事件
+ * - 经 [NativeAudioEngine.submitEvents] 提交到 C++ SPSC 队列
+ * - C++ onAudioReady 消费事件、推进帧计数
+ * - Kotlin 读 framesRendered 换算 playheadMs
+ */
+@Suppress("TooManyFunctions") // 播放控制器需要完整的播放状态管理接口
+@Singleton
+class PlaybackController
+    @Inject
+    constructor(
+        private val audioEngine: NativeAudioEngine,
+        @IoDispatcher private val ioDispatcher: CoroutineDispatcher,
+    ) {
+        val state: StateFlow<PlaybackState> get() = _state.asStateFlow()
+        val playheadMs: StateFlow<Long> get() = _playheadMs.asStateFlow()
+        val practicedMs: StateFlow<Long> get() = _practicedMs.asStateFlow()
+        val speed: StateFlow<Float> get() = _speed.asStateFlow()
+        val audioSource: StateFlow<AudioSource> get() = _audioSource.asStateFlow()
+        val metronomeEnabled: StateFlow<Boolean> get() = _metronomeEnabled.asStateFlow()
+        val countInEnabled: StateFlow<Boolean> get() = _countInEnabled.asStateFlow()
+        val mode: StateFlow<PlaybackMode> get() = _mode.asStateFlow()
+
+        private val _state = MutableStateFlow<PlaybackState>(PlaybackState.Idle)
+        private val _playheadMs = MutableStateFlow(0L)
+        private val _practicedMs = MutableStateFlow(0L)
+        private val _speed = MutableStateFlow(1.0f)
+        private val _audioSource = MutableStateFlow(AudioSource.DEMO)
+        private val _metronomeEnabled = MutableStateFlow(false)
+        private val _countInEnabled = MutableStateFlow(false)
+        private val _mode = MutableStateFlow(PlaybackMode.PRACTICE)
+
+        private var timeline: ScoreTimeline? = null
+        private var audioResolver: AudioResolver? = null
+        private var scheduler: SampleAccurateScheduler? = null
+        private var controllerScope: CoroutineScope? = null
+        private var tickJob: Job? = null
+        private var practiceStartRealtime: Long = 0L
+        private var loopStartMs: Long? = null
+        private var loopEndMs: Long? = null
+        private var framesAtPlayStart: Long = 0L
+
+        /** 加载一首曲子。卸载旧时间轴、停音频、装新时间轴。 */
+        fun load(
+            newTimeline: ScoreTimeline,
+            resolver: AudioResolver,
+        ) {
+            release()
+            timeline = newTimeline
+            audioResolver = resolver
+            controllerScope = CoroutineScope(ioDispatcher + SupervisorJob())
+            _playheadMs.value = 0L
+            _practicedMs.value = 0L
+            _state.value = PlaybackState.Paused
+            Timber.i("PlaybackController: loaded timeline, duration=${newTimeline.durationMs}ms")
+        }
+
+        /** 释放当前曲目的所有资源。 */
+        fun release() {
+            tickJob?.cancel()
+            tickJob = null
+            controllerScope?.cancel()
+            controllerScope = null
+            if (audioEngine.isRunning()) {
+                audioEngine.allNotesOff()
+                audioEngine.stop()
+            }
+            scheduler = null
+            timeline = null
+            audioResolver = null
+            loopStartMs = null
+            loopEndMs = null
+            _state.value = PlaybackState.Idle
+            _playheadMs.value = 0L
+        }
+
+        fun play() {
+            val tl = timeline ?: return
+            if (_state.value is PlaybackState.Playing) return
+            if (_countInEnabled.value && _state.value !is PlaybackState.CountingIn) {
+                startCountIn(tl)
+            } else {
+                startPlayback(tl)
+            }
+        }
+
+        fun pause() {
+            if (_state.value !is PlaybackState.Playing) return
+            tickJob?.cancel()
+            tickJob = null
+            audioEngine.allNotesOff()
+            accumulatePracticedTime()
+            _state.value = PlaybackState.Paused
+        }
+
+        fun seekTo(ms: Long) {
+            val tl = timeline ?: return
+            val clampedMs = ms.coerceIn(0, tl.durationMs)
+            scheduler?.seekTo(clampedMs)
+            _playheadMs.value = clampedMs
+        }
+
+        fun setSpeed(v: Float) {
+            require(v in SampleAccurateScheduler.MIN_SPEED..SampleAccurateScheduler.MAX_SPEED) {
+                "变速范围 ${SampleAccurateScheduler.MIN_SPEED}–${SampleAccurateScheduler.MAX_SPEED}，收到 $v"
+            }
+            _speed.value = v
+        }
+
+        fun setAudioSource(source: AudioSource) {
+            _audioSource.value = source
+        }
+
+        fun setMode(newMode: PlaybackMode) {
+            _mode.value = newMode
+        }
+
+        fun setMetronome(on: Boolean) {
+            _metronomeEnabled.value = on
+        }
+
+        fun setCountIn(on: Boolean) {
+            _countInEnabled.value = on
+        }
+
+        fun setLoop(
+            startMs: Long?,
+            endMs: Long?,
+        ) {
+            loopStartMs = startMs
+            loopEndMs = endMs
+        }
+
+        // --- 内部实现 ---
+
+        @Suppress("ReturnCount") // 多个提前返回是错误检查链
+        private fun startPlayback(tl: ScoreTimeline) {
+            val scope = controllerScope ?: return
+            val engineReady = ensureEngineRunning()
+            if (!engineReady) return
+
+            val sr = audioEngine.sampleRate()
+            if (sr <= 0) {
+                _state.value =
+                    PlaybackState.Failed(
+                        AppError.AudioUnavailable(RuntimeException("无法获取采样率")),
+                    )
+                return
+            }
+
+            val metroEnabled = _metronomeEnabled.value && _mode.value == PlaybackMode.PRACTICE
+            scheduler =
+                SampleAccurateScheduler(
+                    sampleRate = sr,
+                    notes = tl.notes,
+                    measures = tl.measures,
+                    bpm = tl.bpm,
+                    metronomeEnabled = metroEnabled,
+                ).also { it.seekTo(_playheadMs.value) }
+
+            framesAtPlayStart = audioEngine.framesRendered()
+            practiceStartRealtime = SystemClock.elapsedRealtime()
+            _state.value = PlaybackState.Playing
+            tickJob = scope.launch { runPlaybackLoop(tl) }
+        }
+
+        @Suppress("ReturnCount")
+        private fun ensureEngineRunning(): Boolean {
+            if (audioEngine.isRunning()) return true
+            if (!audioEngine.start()) {
+                _state.value =
+                    PlaybackState.Failed(
+                        AppError.AudioUnavailable(RuntimeException("Oboe 音频流启动失败")),
+                    )
+                return false
+            }
+            return true
+        }
+
+        private suspend fun runPlaybackLoop(tl: ScoreTimeline) {
+            val sched = scheduler ?: return
+            val fpc = audioEngine.framesPerCallback().coerceAtLeast(MIN_FRAMES_PER_CALLBACK)
+
+            while (controllerScope?.isActive == true && _state.value is PlaybackState.Playing) {
+                val events = sched.advance(fpc, _speed.value)
+                if (events.isNotEmpty()) audioEngine.submitEvents(events)
+
+                val posMs = sched.positionMs
+                _playheadMs.value = posMs
+
+                handleLoopIfNeeded(sched, posMs)
+
+                if (posMs >= tl.durationMs) {
+                    delay(TAIL_DECAY_MS)
+                    _state.value = PlaybackState.Finished
+                    audioEngine.allNotesOff()
+                    accumulatePracticedTime()
+                    return
+                }
+                delay(POLL_INTERVAL_MS)
+            }
+        }
+
+        private fun handleLoopIfNeeded(
+            sched: SampleAccurateScheduler,
+            posMs: Long,
+        ) {
+            val loopEnd = loopEndMs ?: return
+            if (posMs < loopEnd) return
+            val loopStart = loopStartMs ?: 0L
+            val offs = sched.loopBack(loopStart)
+            if (offs.isNotEmpty()) audioEngine.submitEvents(offs)
+            _playheadMs.value = loopStart
+        }
+
+        private fun startCountIn(tl: ScoreTimeline) {
+            val scope = controllerScope ?: return
+            val beats = tl.measures.firstOrNull()?.beats ?: DEFAULT_COUNT_IN_BEATS
+            _state.value = PlaybackState.CountingIn(0, beats)
+            scope.launch {
+                val beatMs = (MS_PER_MINUTE / (tl.bpm * _speed.value)).toLong()
+                for (beat in 0 until beats) {
+                    _state.value = PlaybackState.CountingIn(beat + 1, beats)
+                    delay(beatMs)
+                }
+                startPlayback(tl)
+            }
+        }
+
+        private fun accumulatePracticedTime() {
+            if (practiceStartRealtime > 0) {
+                _practicedMs.value += SystemClock.elapsedRealtime() - practiceStartRealtime
+                practiceStartRealtime = 0L
+            }
+        }
+
+        companion object {
+            private const val POLL_INTERVAL_MS = 4L
+            private const val TAIL_DECAY_MS = 1500L
+            private const val MIN_FRAMES_PER_CALLBACK = 192
+            private const val DEFAULT_COUNT_IN_BEATS = 4
+            private const val MS_PER_MINUTE = 60_000.0
+        }
+    }

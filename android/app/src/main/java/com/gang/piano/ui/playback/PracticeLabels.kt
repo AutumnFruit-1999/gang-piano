@@ -16,6 +16,7 @@ val AudioSource.label: String
             AudioSource.DEMO -> "示范"
             AudioSource.ACCOMPANIMENT -> "伴奏"
             AudioSource.SYNTH -> "合成"
+            AudioSource.SF2 -> "钢琴音色"
             AudioSource.OFF -> "节拍器"
         }
 

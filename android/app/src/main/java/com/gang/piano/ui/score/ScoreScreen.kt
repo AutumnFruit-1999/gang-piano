@@ -53,26 +53,30 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.gang.piano.data.ScoreMeta
 import com.gang.piano.domain.AudioSource
 import com.gang.piano.domain.HandMode
-import com.gang.piano.ui.AppViewModel
 import com.gang.piano.ui.formatMs
+import com.gang.piano.ui.library.LibraryViewModel
 import com.gang.piano.ui.playback.PlaybackEngine
 import com.gang.piano.ui.playback.label
+import com.gang.piano.ui.practice.PracticeViewModel
+import com.gang.piano.ui.settings.SettingsViewModel
 import com.gang.piano.ui.theme.Space
 
 @Composable
 fun ScoreScreen(
-    vm: AppViewModel,
+    libraryVm: LibraryViewModel,
+    practiceVm: PracticeViewModel,
+    settingsVm: SettingsViewModel,
     score: ScoreMeta,
     onBack: () -> Unit,
 ) {
-    val timeline = vm.timelineOf(score.id)
+    val timeline = libraryVm.timelineOf(score.id)
     if (timeline == null) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text("谱面无法渲染", style = MaterialTheme.typography.titleLarge)
                 Spacer(Modifier.width(Space.sm))
                 Text(
-                    vm.parseErrorOf(score.id) ?: "解析失败",
+                    libraryVm.parseErrorOf(score.id) ?: "解析失败",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -89,9 +93,9 @@ fun ScoreScreen(
             PlaybackEngine(
                 context = context,
                 timeline = timeline,
-                uriForKind = { kind -> vm.audioUriOf(score, kind) },
+                uriForKind = { kind -> libraryVm.audioUriOf(score, kind) },
                 scope = scope,
-                soundFontSynth = vm.soundFontSynth,
+                soundFontSynth = settingsVm.soundFontSynth,
             )
         }
     DisposableEffect(engine) { onDispose { engine.release() } }
@@ -109,16 +113,16 @@ fun ScoreScreen(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    LaunchedEffect(engine) { engine.applyAudioOffset(vm.settings.audioOffsetMs) }
+    LaunchedEffect(engine) { engine.applyAudioOffset(settingsVm.settings.audioOffsetMs) }
 
     var dark by remember { mutableStateOf(false) }
     var zoom by remember { mutableFloatStateOf(0.9f) }
-    val saved = remember(score.id) { vm.practiceStateOf(score.id) }
+    val saved = remember(score.id) { practiceVm.practiceStateOf(score.id) }
     var fingeringVisible by remember {
-        mutableStateOf(if (saved.hasRecord) saved.fingering else vm.settings.fingeringDefault)
+        mutableStateOf(if (saved.hasRecord) saved.fingering else settingsVm.settings.fingeringDefault)
     }
     var pedalVisible by remember {
-        mutableStateOf(if (saved.hasRecord) saved.pedal else vm.settings.pedalDefault)
+        mutableStateOf(if (saved.hasRecord) saved.pedal else settingsVm.settings.pedalDefault)
     }
     var handMode by remember { mutableStateOf(saved.handMode) }
     var doublePage by remember { mutableStateOf(false) }
@@ -165,7 +169,7 @@ fun ScoreScreen(
 
         Box(Modifier.weight(1f).fillMaxWidth()) {
             ScoreWebView(
-                xml = vm.scoreXmlOf(score),
+                xml = libraryVm.scoreXmlOf(score),
                 currentMeasure = engine.currentMeasureIndex,
                 fingeringVisible = fingeringVisible,
                 pedalVisible = pedalVisible,
@@ -259,7 +263,7 @@ fun ScoreScreen(
                         selected = fingeringVisible,
                         onClick = {
                             fingeringVisible = !fingeringVisible
-                            vm.saveViewPrefs(score.id, fingeringVisible, pedalVisible)
+                            practiceVm.saveViewPrefs(score.id, fingeringVisible, pedalVisible)
                         },
                         label = { Text("指法") },
                     )
@@ -268,7 +272,7 @@ fun ScoreScreen(
                         selected = pedalVisible,
                         onClick = {
                             pedalVisible = !pedalVisible
-                            vm.saveViewPrefs(score.id, fingeringVisible, pedalVisible)
+                            practiceVm.saveViewPrefs(score.id, fingeringVisible, pedalVisible)
                         },
                         label = { Text("踏板") },
                     )

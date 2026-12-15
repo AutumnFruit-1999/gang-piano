@@ -70,10 +70,11 @@ import com.gang.piano.domain.HandMode
 import com.gang.piano.domain.KeyboardRange
 import com.gang.piano.domain.PianoLayout
 import com.gang.piano.domain.PracticeState
-import com.gang.piano.ui.AppViewModel
 import com.gang.piano.ui.formatMs
+import com.gang.piano.ui.library.LibraryViewModel
 import com.gang.piano.ui.playback.PlaybackEngine
 import com.gang.piano.ui.playback.label
+import com.gang.piano.ui.settings.SettingsViewModel
 import com.gang.piano.ui.theme.PracticeMetrics
 import com.gang.piano.ui.theme.Space
 import com.gang.piano.ui.theme.handColorsOf
@@ -81,15 +82,17 @@ import timber.log.Timber
 
 @Composable
 fun PracticeScreen(
-    vm: AppViewModel,
+    libraryVm: LibraryViewModel,
+    practiceVm: PracticeViewModel,
+    settingsVm: SettingsViewModel,
     score: ScoreMeta,
     onBack: () -> Unit,
     onOpenScore: () -> Unit,
 ) {
-    val timeline = vm.timelineOf(score.id)
+    val timeline = libraryVm.timelineOf(score.id)
     if (timeline == null) {
         PracticeErrorPane(
-            message = vm.parseErrorOf(score.id) ?: "谱面未就绪",
+            message = libraryVm.parseErrorOf(score.id) ?: "谱面未就绪",
             onBack = onBack,
             onOpenScore = onOpenScore,
         )
@@ -99,7 +102,7 @@ fun PracticeScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     // 进入时先取一次本地记录：设置按上次的样子恢复，进度只用于展示
-    val saved = remember(score.id) { vm.practiceStateOf(score.id) }
+    val saved = remember(score.id) { libraryVm.practiceStateOf(score.id) }
     val practicedBase = saved.practicedMs
 
     val engine =
@@ -107,9 +110,9 @@ fun PracticeScreen(
             PlaybackEngine(
                 context = context,
                 timeline = timeline,
-                uriForKind = { kind -> vm.audioUriOf(score, kind) },
+                uriForKind = { kind -> libraryVm.audioUriOf(score, kind) },
                 scope = scope,
-                soundFontSynth = vm.soundFontSynth,
+                soundFontSynth = settingsVm.soundFontSynth,
             )
         }
 
@@ -118,12 +121,13 @@ fun PracticeScreen(
     var customLow by remember { mutableStateOf(timeline.lowestMidi - 2) }
     var customHigh by remember { mutableStateOf(timeline.highestMidi + 2) }
     var fingeringVisible by remember {
-        mutableStateOf(if (saved.hasRecord) saved.fingering else vm.settings.fingeringDefault)
+        mutableStateOf(if (saved.hasRecord) saved.fingering else settingsVm.settings.fingeringDefault)
     }
     var pedalVisible by remember {
-        mutableStateOf(if (saved.hasRecord) saved.pedal else vm.settings.pedalDefault)
+        mutableStateOf(if (saved.hasRecord) saved.pedal else settingsVm.settings.pedalDefault)
     }
-    val handColors = remember(vm.settings.handColorScheme) { handColorsOf(vm.settings.handColorScheme) }
+    val handColors =
+        remember(settingsVm.settings.handColorScheme) { handColorsOf(settingsVm.settings.handColorScheme.key) }
     // 谱面默认收起：跟练时视线主要在落键区，需要核对时再展开
     var panelExpanded by remember { mutableStateOf(false) }
     var fullscreen by remember { mutableStateOf(false) }
@@ -136,7 +140,7 @@ fun PracticeScreen(
      */
     val saveNow = remember { mutableStateOf<() -> Unit>({}) }
     saveNow.value = {
-        vm.savePracticeState(
+        practiceVm.savePracticeState(
             score.id,
             PracticeState(
                 lastMeasure = engine.currentMeasureIndex,
@@ -188,13 +192,12 @@ fun PracticeScreen(
 
     LaunchedEffect(engine) {
         engine.updateSpeed(saved.speed)
-        // 没练过时用全局默认。默认音源在设置里存的是字符串，认不出来就失败，
-        // 不悄悄退回示范音源——那会让用户以为设置没生效。
+        // 没练过时用全局默认；设置层已枚举化，这里直接用，不再 ofKey。
         val audioSource =
-            if (saved.hasRecord) saved.audioSource else AudioSource.ofKey(vm.settings.defaultAudio)
+            if (saved.hasRecord) saved.audioSource else settingsVm.settings.defaultAudio
         engine.switchAudioSource(audioSource)
         engine.setMetronome(saved.metronome)
-        engine.applyAudioOffset(vm.settings.audioOffsetMs)
+        engine.applyAudioOffset(settingsVm.settings.audioOffsetMs)
         if (saved.hasLoop) engine.setLoop(saved.loopStart, saved.loopEnd)
     }
 
@@ -264,7 +267,7 @@ fun PracticeScreen(
                     modifier = Modifier.fillMaxWidth().height(PracticeMetrics.ScorePanel),
                 ) {
                     com.gang.piano.ui.score.ScoreWebView(
-                        xml = vm.scoreXmlOf(score),
+                        xml = libraryVm.scoreXmlOf(score),
                         currentMeasure = currentMeasure,
                         fingeringVisible = fingeringVisible,
                         pedalVisible = pedalVisible,

@@ -5,4 +5,5 @@ plugins {
     alias(libs.plugins.detekt) apply false
     alias(libs.plugins.ktlint) apply false
     alias(libs.plugins.paparazzi) apply false
+    id("com.google.dagger.hilt.android") version "2.61" apply false
 }

@@ -31,17 +31,20 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.gang.piano.ui.AppViewModel
+import com.gang.piano.domain.AudioSource
+import com.gang.piano.domain.HandColorScheme
 import com.gang.piano.ui.ImportState
+import com.gang.piano.ui.library.LibraryViewModel
 import com.gang.piano.ui.theme.Space
 import kotlin.math.roundToInt
 
 @Composable
 fun SettingsScreen(
-    vm: AppViewModel,
+    vm: SettingsViewModel,
+    libraryVm: LibraryViewModel,
     onBack: () -> Unit,
 ) {
-    val library = vm.library
+    val library = libraryVm.library
     val settings = vm.settings
     val pickZip =
         rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
@@ -69,7 +72,7 @@ fun SettingsScreen(
             Section("曲库") {
                 Card(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(Space.lg), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
-                        Text("来源：${vm.sourceLabel}", style = MaterialTheme.typography.titleMedium)
+                        Text("来源：${libraryVm.sourceLabel}", style = MaterialTheme.typography.titleMedium)
                         if (library != null) {
                             Text("版本：${library.manifest.versionName}（${library.manifest.versionCode}）")
                             Text("曲目：${library.catalog.scores.size} 首")
@@ -137,8 +140,8 @@ fun SettingsScreen(
                     val options = listOf("demo" to "示范音频", "accompaniment" to "伴奏", "off" to "仅节拍器")
                     for ((key, label) in options) {
                         FilterChip(
-                            selected = settings.defaultAudio == key,
-                            onClick = { vm.updateSettings { it.copy(defaultAudio = key) } },
+                            selected = settings.defaultAudio.key == key,
+                            onClick = { vm.updateSettings { it.copy(defaultAudio = AudioSource.ofKey(key)) } },
                             label = { Text(label) },
                         )
                     }
@@ -182,8 +185,10 @@ fun SettingsScreen(
                         )
                     for ((key, label) in colorLabels) {
                         FilterChip(
-                            selected = settings.handColorScheme == key,
-                            onClick = { vm.updateSettings { s -> s.copy(handColorScheme = key) } },
+                            selected = settings.handColorScheme.key == key,
+                            onClick = {
+                                vm.updateSettings { s -> s.copy(handColorScheme = HandColorScheme.ofKey(key)) }
+                            },
                             label = { Text(label) },
                         )
                     }
@@ -226,9 +231,9 @@ fun SettingsScreen(
                 }
                 Spacer(Modifier.height(Space.xs))
                 // 显示连接状态
-                val onlineError = vm.onlineSource?.lastError
-                val errText = vm.error
-                if (vm.isOnlineMode && (onlineError != null || errText != null)) {
+                val onlineError = libraryVm.onlineSource?.lastError
+                val errText = libraryVm.error
+                if (libraryVm.isOnlineMode && (onlineError != null || errText != null)) {
                     Text(
                         "❌ ${onlineError ?: errText}",
                         style = MaterialTheme.typography.bodySmall,
@@ -236,14 +241,14 @@ fun SettingsScreen(
                     )
                 } else {
                     Text(
-                        if (vm.isOnlineMode) {
+                        if (libraryVm.isOnlineMode) {
                             "✅ 在线模式已启用。返回曲库页下拉刷新获取最新曲目。"
                         } else {
                             "填写服务器地址后，曲目将从服务器在线获取。"
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color =
-                            if (vm.isOnlineMode) {
+                            if (libraryVm.isOnlineMode) {
                                 MaterialTheme.colorScheme.primary
                             } else {
                                 MaterialTheme.colorScheme.onSurfaceVariant
@@ -343,12 +348,12 @@ fun SettingsScreen(
                     )
                 }
 
-                if (fonts.isEmpty() && vm.isOnlineMode) {
+                if (fonts.isEmpty() && libraryVm.isOnlineMode) {
                     OutlinedButton(onClick = { vm.refreshSoundFontList() }) {
                         Text("刷新音色列表")
                     }
                 }
-                if (fonts.isEmpty() && !vm.isOnlineMode) {
+                if (fonts.isEmpty() && !libraryVm.isOnlineMode) {
                     Text(
                         "配置服务器地址后，可从服务器下载高品质钢琴音色",
                         style = MaterialTheme.typography.bodySmall,

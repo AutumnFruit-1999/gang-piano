@@ -29,7 +29,8 @@ class PackReader(
                 try {
                     readBytes("$root/$path")
                 } catch (e: Exception) {
-                    null
+                    Timber.w(e, "校验：$root/$path 读取失败")
+                    null // PackVerifier 将此记为校验失败
                 }
             }
         val failures = result.failures.toMutableList()

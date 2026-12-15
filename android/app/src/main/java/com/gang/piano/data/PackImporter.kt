@@ -18,18 +18,39 @@ object PackImporter {
         currentVersion: Int = Int.MAX_VALUE,
     ): PackCheckResult {
         val reasons = mutableListOf<String>()
+
+        val manifest = checkStructure(entries, reasons) ?: return PackCheckResult(false, reasons, null, null)
+        checkManifest(manifest, entries, currentVersion, reasons)
+        val catalog = checkCatalog(manifest, entries, reasons)
+
+        return PackCheckResult(reasons.isEmpty(), reasons, manifest, catalog)
+    }
+
+    /** 解析 pack.json，解析失败立即返回 null 以中止后续检查。 */
+    private fun checkStructure(
+        entries: Map<String, ByteArray>,
+        reasons: MutableList<String>,
+    ): PackManifest? {
         val packBytes = entries["pack.json"]
         if (packBytes == null) {
-            return PackCheckResult(false, listOf("包里缺少 pack.json"), null, null)
+            reasons.add("包里缺少 pack.json")
+            return null
         }
+        return try {
+            PackManifest.fromJson(String(packBytes, Charsets.UTF_8))
+        } catch (e: Exception) {
+            reasons.add("pack.json 格式错误：${e.message ?: "无法解析"}")
+            null
+        }
+    }
 
-        val manifest =
-            try {
-                PackManifest.fromJson(String(packBytes, Charsets.UTF_8))
-            } catch (e: Exception) {
-                return PackCheckResult(false, listOf("pack.json 格式错误：${e.message ?: "无法解析"}"), null, null)
-            }
-
+    /** 校验清单的版本号、类型、路径安全、文件完整性。 */
+    private fun checkManifest(
+        manifest: PackManifest,
+        entries: Map<String, ByteArray>,
+        currentVersion: Int,
+        reasons: MutableList<String>,
+    ) {
         if (manifest.schemaVersion != 1) {
             reasons.add("不支持的曲库包版本：schemaVersion=${manifest.schemaVersion}")
         }
@@ -62,27 +83,30 @@ object PackImporter {
 
         val verified = PackVerifier.verifyFiles(manifest) { entries[it] }
         reasons.addAll(verified.failures)
+    }
 
+    /** 解析 catalog.json 并校验曲目 ID 唯一性。 */
+    private fun checkCatalog(
+        manifest: PackManifest,
+        entries: Map<String, ByteArray>,
+        reasons: MutableList<String>,
+    ): Catalog? {
         val catalogBytes = entries[manifest.catalogPath]
-        val catalog =
-            if (catalogBytes == null) {
-                reasons.add("清单指定的 ${manifest.catalogPath} 不在包里")
-                null
-            } else {
-                try {
-                    val c = Catalog.fromJson(String(catalogBytes, Charsets.UTF_8))
-                    val ids = c.scores.map { it.id }
-                    if (ids.size != ids.toSet().size) {
-                        reasons.add("catalog 中存在重复的曲目 ID")
-                    }
-                    c
-                } catch (e: Exception) {
-                    reasons.add("catalog.json 格式错误：${e.message ?: "无法解析"}")
-                    null
-                }
+        if (catalogBytes == null) {
+            reasons.add("清单指定的 ${manifest.catalogPath} 不在包里")
+            return null
+        }
+        return try {
+            val c = Catalog.fromJson(String(catalogBytes, Charsets.UTF_8))
+            val ids = c.scores.map { it.id }
+            if (ids.size != ids.toSet().size) {
+                reasons.add("catalog 中存在重复的曲目 ID")
             }
-
-        return PackCheckResult(reasons.isEmpty(), reasons, manifest, catalog)
+            c
+        } catch (e: Exception) {
+            reasons.add("catalog.json 格式错误：${e.message ?: "无法解析"}")
+            null
+        }
     }
 }
 
