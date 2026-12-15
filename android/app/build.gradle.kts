@@ -15,7 +15,6 @@ plugins {
 detekt {
     buildUponDefaultConfig = true
     config.setFrom(files("$rootDir/config/detekt/detekt.yml"))
-    // 存量违规由 baseline 冻结，后续批次逐个清掉；新增违规会直接让 CI 失败
     baseline = file("$rootDir/config/detekt/baseline.xml")
     source.setFrom(files("src/main/java", "src/test/java"))
 }
