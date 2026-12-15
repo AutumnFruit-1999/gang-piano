@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -35,6 +36,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Search
@@ -77,9 +79,13 @@ import com.gang.piano.R
 import com.gang.piano.data.LibraryLoadResult
 import com.gang.piano.data.ScoreMeta
 import com.gang.piano.domain.countInLibrary
+import com.gang.piano.domain.search.PinyinIndex
+import com.gang.piano.domain.search.SearchMatcher
 import com.gang.piano.ui.UserImportState
 import com.gang.piano.ui.formatDuration
+import com.gang.piano.ui.theme.BrandRedAccent
 import com.gang.piano.ui.theme.LeftHandColor
+import com.gang.piano.ui.theme.Radius
 import com.gang.piano.ui.theme.RightHandColor
 import com.gang.piano.ui.theme.Space
 
@@ -131,10 +137,11 @@ fun LibraryScreen(
                     }
             }
             if (query.isNotBlank()) {
-                val q = query.trim()
+                val keywords = SearchMatcher.parseKeywords(query)
                 list =
-                    list.filter {
-                        it.title.contains(q, ignoreCase = true) || it.composer.contains(q, ignoreCase = true)
+                    list.filter { score ->
+                        val pinyin = PinyinIndex.initials(score.title).lowercase()
+                        SearchMatcher.matches(score, keywords, pinyin)
                     }
             }
             when (sort) {
@@ -299,13 +306,13 @@ fun LibraryScreen(
                                     cached = vm.isScoreCached(score.id),
                                     isOnline = vm.isOnlineMode,
                                     onClick = { onOpenScore(score) },
-                                    onLongClick = {
+                                    onToggleFavorite = { vm.toggleFavorite(score.id) },
+                                    onLongClick =
                                         if (score.id.startsWith("user-")) {
-                                            pendingDelete = score
+                                            { pendingDelete = score }
                                         } else {
-                                            vm.toggleFavorite(score.id)
-                                        }
-                                    },
+                                            null
+                                        },
                                 )
                             }
                         }
@@ -368,8 +375,15 @@ private fun LibraryTopBar(
                 onValueChange = onQueryChange,
                 modifier = Modifier.weight(1f),
                 singleLine = true,
-                placeholder = { Text("搜曲名或作曲家") },
+                placeholder = { Text(stringResource(R.string.library_search_placeholder)) },
                 leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+                trailingIcon = {
+                    if (query.isNotEmpty()) {
+                        IconButton(onClick = { onQueryChange("") }) {
+                            Icon(Icons.Filled.Clear, contentDescription = stringResource(R.string.library_search_clear))
+                        }
+                    }
+                },
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 shape = RoundedCornerShape(14.dp),
             )
@@ -432,6 +446,7 @@ private fun SortMenu(
     }
 }
 
+@Suppress("LongParameterList", "LongMethod") // Compose card 展示参数
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ScoreCard(
@@ -443,7 +458,8 @@ private fun ScoreCard(
     cached: Boolean = true,
     isOnline: Boolean = false,
     onClick: () -> Unit,
-    onLongClick: () -> Unit,
+    onToggleFavorite: () -> Unit,
+    onLongClick: (() -> Unit)?,
 ) {
     val isImported = score.id.startsWith("user-")
     val interactionSource = remember { MutableInteractionSource() }
@@ -454,7 +470,7 @@ private fun ScoreCard(
     )
 
     Surface(
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(Radius.md),
         color = MaterialTheme.colorScheme.surface,
         tonalElevation = 2.dp,
         modifier =
@@ -463,7 +479,7 @@ private fun ScoreCard(
                 .graphicsLayer {
                     scaleX = scale
                     scaleY = scale
-                }.clip(RoundedCornerShape(18.dp))
+                }.clip(RoundedCornerShape(Radius.md))
                 .combinedClickable(
                     interactionSource = interactionSource,
                     indication = androidx.compose.material3.ripple(),
@@ -473,7 +489,7 @@ private fun ScoreCard(
     ) {
         if (listMode) {
             Row(Modifier.padding(Space.md), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(88.dp).clip(RoundedCornerShape(12.dp))) {
+                Box(Modifier.size(88.dp).clip(RoundedCornerShape(Radius.md))) {
                     Cover(coverUri)
                     Column(Modifier.align(Alignment.TopStart).padding(Space.xs)) {
                         if (isImported) ImportedBadge()
@@ -498,7 +514,7 @@ private fun ScoreCard(
                     Spacer(Modifier.height(Space.sm))
                     MetaRow(score, progress)
                 }
-                FavoriteMark(favorite)
+                FavoriteButton(favorite = favorite, onClick = onToggleFavorite)
             }
         } else {
             Column {
@@ -512,10 +528,9 @@ private fun ScoreCard(
                             if (isImported) ImportedBadge()
                             if (isOnline && !cached) CloudBadge()
                         }
-                        FavoriteMark(favorite)
+                        FavoriteButton(favorite = favorite, onClick = onToggleFavorite)
                     }
                 }
-                // 卡片内容用 12 而不是 16：4 列布局下多 4dp 内边距就会把「小星星（MIDI 测试）」这类长标题挤成省略号
                 Column(Modifier.padding(Space.md)) {
                     Text(
                         score.title,
@@ -632,16 +647,29 @@ private fun CloudBadge(modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun FavoriteMark(favorite: Boolean) {
-    Icon(
-        imageVector = if (favorite) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
-        contentDescription =
-            stringResource(
-                if (favorite) R.string.library_favorite_remove else R.string.library_favorite_add,
-            ),
-        tint = if (favorite) Color(0xFFE23B3B) else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-        modifier = Modifier.size(22.dp),
-    )
+private fun FavoriteButton(
+    favorite: Boolean,
+    onClick: () -> Unit,
+) {
+    IconButton(
+        onClick = onClick,
+        modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+    ) {
+        Icon(
+            imageVector = if (favorite) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
+            contentDescription =
+                stringResource(
+                    if (favorite) R.string.library_favorite_remove else R.string.library_favorite_add,
+                ),
+            tint =
+                if (favorite) {
+                    BrandRedAccent
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
+                },
+            modifier = Modifier.size(22.dp),
+        )
+    }
 }
 
 @Composable
