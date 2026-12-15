@@ -130,6 +130,21 @@ Java_com_gang_piano_data_audio_NativeAudioEngine_nativeActiveVoiceCount(JNIEnv*,
     return gEngine ? gEngine->activeVoiceCount() : 0;
 }
 
+/** 设置合成器模式: 0=FluidSynth(SF2), 1=ModalSynth(SYNTH) */
+JNIEXPORT void JNICALL
+Java_com_gang_piano_data_audio_NativeAudioEngine_nativeSetSynthMode(
+    JNIEnv*, jobject, jint mode) {
+    if (gEngine) {
+        gEngine->setSynthMode(mode);
+    }
+}
+
+/** 获取当前合成器模式 */
+JNIEXPORT jint JNICALL
+Java_com_gang_piano_data_audio_NativeAudioEngine_nativeGetSynthMode(JNIEnv*, jobject) {
+    return gEngine ? gEngine->synthMode() : 0;
+}
+
 JNIEXPORT void JNICALL
 Java_com_gang_piano_data_audio_NativeAudioEngine_nativeDestroy(JNIEnv*, jobject) {
     if (gEngine) {

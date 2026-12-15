@@ -89,8 +89,15 @@ void AudioEngine::unloadSoundFonts() {
 }
 
 int AudioEngine::activeVoiceCount() const {
+    if (synthMode_.load(std::memory_order_acquire) == 1) {
+        return modalSynth_.activeVoiceCount();
+    }
     if (!synth_) return 0;
     return fluid_synth_get_active_voice_count(synth_);
+}
+
+void AudioEngine::setSynthMode(int mode) {
+    synthMode_.store(mode, std::memory_order_release);
 }
 
 bool AudioEngine::start() {
@@ -120,6 +127,8 @@ bool AudioEngine::start() {
     if (!synth_) {
         initFluidSynth(sampleRate_);
     }
+
+    modalSynth_.setSampleRate(sampleRate_);
 
     LOGI("Stream opened: sampleRate=%d framesPerCallback=%d sharingMode=%s",
          sampleRate_,
@@ -163,19 +172,31 @@ bool AudioEngine::submitEvent(const AudioEventData& event) {
 }
 
 void AudioEngine::processEvent(const AudioEventData& event) {
-    if (!synth_) return;
+    int mode = synthMode_.load(std::memory_order_acquire);
 
     switch (event.type) {
         case 0: // NoteOn
-            fluid_synth_noteon(synth_, 0, event.midi, event.velocity);
+            if (mode == 1) {
+                modalSynth_.noteOn(event.midi, event.velocity);
+            } else if (synth_) {
+                fluid_synth_noteon(synth_, 0, event.midi, event.velocity);
+            }
             break;
         case 1: // NoteOff
-            fluid_synth_noteoff(synth_, 0, event.midi);
+            if (mode == 1) {
+                modalSynth_.noteOff(event.midi);
+            } else if (synth_) {
+                fluid_synth_noteoff(synth_, 0, event.midi);
+            }
             break;
-        case 2: // Click — handled by Kotlin side ClickPcm, no FluidSynth action
+        case 2: // Click — handled by Kotlin side ClickPcm
             break;
         case 3: // AllNotesOff
-            fluid_synth_all_notes_off(synth_, -1);
+            if (mode == 1) {
+                modalSynth_.allNotesOff();
+            } else if (synth_) {
+                fluid_synth_all_notes_off(synth_, -1);
+            }
             break;
         default:
             break;
@@ -190,7 +211,12 @@ oboe::DataCallbackResult AudioEngine::onAudioReady(
 
     auto* output = static_cast<float*>(audioData);
 
-    if (synth_) {
+    int mode = synthMode_.load(std::memory_order_acquire);
+
+    if (mode == 1) {
+        // ModalSynth 渲染（物理模型钢琴）
+        modalSynth_.render(output, numFrames);
+    } else if (synth_) {
         // FluidSynth 渲染立体声浮点 PCM
         // fluid_synth_write_float 是渲染线程唯一的 FluidSynth 调用点
         fluid_synth_write_float(synth_, numFrames,

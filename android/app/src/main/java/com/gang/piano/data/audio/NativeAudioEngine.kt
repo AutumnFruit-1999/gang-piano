@@ -111,8 +111,18 @@ class NativeAudioEngine
         /** 卸载所有 SoundFont。必须在 [stop] 之后调用。 */
         fun unloadSoundFonts() = nativeUnloadSoundFonts()
 
-        /** FluidSynth 当前活跃音符数。 */
+        /** 当前活跃音符数（根据 synthMode 返回对应合成器的值）。 */
         fun activeVoiceCount(): Int = nativeActiveVoiceCount()
+
+        /**
+         * 设置合成器模式。
+         * 0 = FluidSynth (SF2 音色)
+         * 1 = ModalSynth (物理模型钢琴合成)
+         */
+        fun setSynthMode(mode: Int) = nativeSetSynthMode(mode)
+
+        /** 获取当前合成器模式 (0=SF2, 1=SYNTH)。 */
+        fun synthMode(): Int = nativeGetSynthMode()
 
         // --- native 方法 ---
         private external fun nativeStart(): Boolean
@@ -144,6 +154,10 @@ class NativeAudioEngine
         private external fun nativeUnloadSoundFonts()
 
         private external fun nativeActiveVoiceCount(): Int
+
+        private external fun nativeSetSynthMode(mode: Int)
+
+        private external fun nativeGetSynthMode(): Int
 
         private external fun nativeDestroy()
     }

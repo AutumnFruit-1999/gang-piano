@@ -5,15 +5,20 @@
 #include <atomic>
 #include <cstdint>
 #include "spsc_queue.h"
+#include "modal_synth.h"
 
 /**
- * Oboe + FluidSynth 音频引擎。
+ * Oboe + FluidSynth / ModalSynth 音频引擎。
  *
  * 核心契约：onAudioReady 回调内零内存分配、零加锁、零 JNI 调用、零日志。
  * UI 线程通过 SPSC 队列提交事件，音频线程消费。
  *
  * 架构（方案 B）：Kotlin 侧预计算本 buffer 内的事件，经 submitEvents() 提交；
- * C++ onAudioReady 消费队列事件、调 FluidSynth 合成、推进帧计数。
+ * C++ onAudioReady 消费队列事件、合成音频、推进帧计数。
+ *
+ * 双合成器模式：
+ * - SF2 模式 (synthMode=0): FluidSynth 渲染 SoundFont 音色
+ * - SYNTH 模式 (synthMode=1): ModalSynth 物理模型钢琴合成
  *
  * FluidSynth 线程安全说明：fluid_synth_write_float() 内部持有 fluid_rec_mutex，
  * 因此 UI 线程绝不能直接调任何 fluid_synth_* 函数。所有指令（noteOn/noteOff/
@@ -55,8 +60,12 @@ public:
     /** 卸载所有 SoundFont。在渲染线程外调用。 */
     void unloadSoundFonts();
 
-    /** FluidSynth 当前活跃音符数。 */
+    /** 当前活跃音符数（根据 synthMode 返回对应合成器的值）。 */
     int activeVoiceCount() const;
+
+    /** 合成器模式: 0=FluidSynth(SF2), 1=ModalSynth(SYNTH) */
+    void setSynthMode(int mode);
+    int synthMode() const { return synthMode_.load(std::memory_order_acquire); }
 
     // oboe::AudioStreamDataCallback
     oboe::DataCallbackResult onAudioReady(
@@ -89,6 +98,10 @@ private:
     fluid_settings_t* settings_ = nullptr;
     fluid_synth_t* synth_ = nullptr;
     int fontId_ = -1;
+
+    // ModalSynth (物理模型钢琴)
+    ModalSynth modalSynth_;
+    std::atomic<int> synthMode_{0}; // 0=FluidSynth, 1=ModalSynth
 
     // 1024 slots should be more than enough for one buffer's events
     SpscQueue<1024> eventQueue_;

@@ -24,6 +24,7 @@ set_target_properties(fluidsynth PROPERTIES
 
 add_library(piano_synth SHARED
     audio_engine.cpp
+    modal_synth.cpp
     jni_bridge.cpp
 )
 

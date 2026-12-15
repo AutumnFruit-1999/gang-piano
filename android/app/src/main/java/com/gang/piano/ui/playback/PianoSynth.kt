@@ -15,17 +15,16 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 
 /**
- * 实时钢琴合成器。
+ * 实时钢琴合成器（旧版，已废弃）。
  *
- * 多谐波加法合成 + 指数衰减，支持 16 声复音。
- * 使用独立线程 + PCM 16-bit 立体声输出。
+ * **B3 已用 C++ ModalSynth 替代**（物理模型合成 + Oboe 回调渲染）。
+ * 新路径走 [com.gang.piano.data.audio.NativeAudioEngine] 的 synthMode=1。
+ * B5/B6 完成 UI 迁移后整个文件删除。
  *
- * 兼容措施：
- * - 请求音频焦点（华为 EMUI 等 ROM 需要）
- * - 立体声输出（部分设备不支持单声道 AudioTrack）
- * - 启动时播放测试音验证音频通路
- * - 自动检测设备最佳采样率
+ * 旧实现：多谐波加法合成 + 指数衰减，16 声复音，
+ * Kotlin 渲染线程 + AudioTrack.write() 阻塞写。
  */
+@Deprecated("B3: 被 C++ ModalSynth 替代 (NativeAudioEngine synthMode=1)，B5/B6 删除")
 class PianoSynth(
     private val context: Context,
 ) : SynthEngine {
