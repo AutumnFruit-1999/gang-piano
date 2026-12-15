@@ -37,7 +37,6 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -54,16 +53,19 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import coil.compose.AsyncImage
+import com.gang.piano.R
 import com.gang.piano.data.ScoreMeta
 import com.gang.piano.domain.AudioSource
 import com.gang.piano.domain.HandMode
 import com.gang.piano.ui.PracticePreset
+import com.gang.piano.ui.component.GangSlider
 import com.gang.piano.ui.formatDuration
 import com.gang.piano.ui.library.LibraryViewModel
 import com.gang.piano.ui.midiLabel
@@ -127,7 +129,7 @@ fun ScoreDetailScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.cd_back))
                     }
                     Text(
                         score.title,
@@ -144,7 +146,7 @@ fun ScoreDetailScreen(
                             } else {
                                 Icons.Outlined.FavoriteBorder
                             },
-                            contentDescription = "收藏",
+                            contentDescription = stringResource(R.string.cd_favorite),
                             tint =
                                 if (libraryVm.isFavorite(score.id)) {
                                     Color(0xFFE23B3B)
@@ -338,11 +340,32 @@ private fun ActionPane(
             )
         } else {
             Row {
-                PreviewButton("示范音频", "demo", playingKind, score, libraryVm, onPlayPreview)
+                PreviewButton(
+                    stringResource(R.string.detail_preview_demo),
+                    "demo",
+                    playingKind,
+                    score,
+                    libraryVm,
+                    onPlayPreview,
+                )
                 Spacer(Modifier.width(Space.sm))
-                PreviewButton("伴奏", "accompaniment", playingKind, score, libraryVm, onPlayPreview)
+                PreviewButton(
+                    stringResource(R.string.detail_preview_accompaniment),
+                    "accompaniment",
+                    playingKind,
+                    score,
+                    libraryVm,
+                    onPlayPreview,
+                )
                 Spacer(Modifier.width(Space.sm))
-                PreviewButton("节拍器", "metronome", playingKind, score, libraryVm, onPlayPreview)
+                PreviewButton(
+                    stringResource(R.string.detail_preview_metronome),
+                    "metronome",
+                    playingKind,
+                    score,
+                    libraryVm,
+                    onPlayPreview,
+                )
             }
 
             if (libraryVm.settings.audioOnDemand) {
@@ -424,7 +447,11 @@ private fun ActionPane(
         Text("默认分手", style = MaterialTheme.typography.bodyMedium)
         Spacer(Modifier.height(Space.sm))
         Row {
-            listOf(HandMode.BOTH to "双手", HandMode.LEFT to "左手", HandMode.RIGHT to "右手").forEach { (mode, label) ->
+            listOf(
+                HandMode.BOTH to stringResource(R.string.detail_hand_both),
+                HandMode.LEFT to stringResource(R.string.detail_hand_left),
+                HandMode.RIGHT to stringResource(R.string.detail_hand_right),
+            ).forEach { (mode, label) ->
                 FilterChip(
                     selected = preset.handMode == mode,
                     onClick = { onPresetChange(preset.copy(handMode = mode)) },
@@ -435,10 +462,10 @@ private fun ActionPane(
         }
 
         Spacer(Modifier.height(Space.sm))
-        Text("初始速度 ${"%.1f".format(preset.speed)}x", style = MaterialTheme.typography.bodyMedium)
-        Slider(
+        GangSlider(
             value = preset.speed,
             onValueChange = { onPresetChange(preset.copy(speed = it.coerceIn(0.5f, 1.0f))) },
+            label = stringResource(R.string.detail_initial_speed, "%.1f".format(preset.speed)),
             valueRange = 0.5f..1.0f,
             steps = 9,
         )

@@ -13,7 +13,7 @@ enum class HandColorScheme(
     ;
 
     companion object {
-        /** 认不出来就失败，不静默退回默认配色（B4 会删掉 handColorsOf 的 !! 兜底）。 */
+        /** 认不出来就失败，不静默退回默认配色。 */
         fun ofKey(key: String): HandColorScheme =
             entries.firstOrNull { it.key == key }
                 ?: throw IllegalArgumentException("未知的配色 key：$key")

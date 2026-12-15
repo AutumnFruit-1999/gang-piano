@@ -107,6 +107,7 @@ dependencies {
     implementation(libs.oboe)
     implementation(libs.hilt.android)
     implementation(libs.hilt.navigation.compose)
+    implementation(libs.androidx.navigation.compose)
     ksp(libs.hilt.compiler)
 
     // Coil 2 仍在用；B5 迁移到 Coil 3（libs.coil3.compose），届时删除这一行

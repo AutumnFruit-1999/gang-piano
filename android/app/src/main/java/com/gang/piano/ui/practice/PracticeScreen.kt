@@ -39,7 +39,6 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -57,12 +56,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.gang.piano.R
 import com.gang.piano.data.ScoreMeta
 import com.gang.piano.domain.AudioSource
 import com.gang.piano.domain.Hand
@@ -70,6 +71,7 @@ import com.gang.piano.domain.HandMode
 import com.gang.piano.domain.KeyboardRange
 import com.gang.piano.domain.PianoLayout
 import com.gang.piano.domain.PracticeState
+import com.gang.piano.ui.component.GangSlider
 import com.gang.piano.ui.formatMs
 import com.gang.piano.ui.library.LibraryViewModel
 import com.gang.piano.ui.playback.PlaybackEngine
@@ -77,7 +79,7 @@ import com.gang.piano.ui.playback.label
 import com.gang.piano.ui.settings.SettingsViewModel
 import com.gang.piano.ui.theme.PracticeMetrics
 import com.gang.piano.ui.theme.Space
-import com.gang.piano.ui.theme.handColorsOf
+import com.gang.piano.ui.theme.colors
 import timber.log.Timber
 
 @Composable
@@ -127,7 +129,7 @@ fun PracticeScreen(
         mutableStateOf(if (saved.hasRecord) saved.pedal else settingsVm.settings.pedalDefault)
     }
     val handColors =
-        remember(settingsVm.settings.handColorScheme) { handColorsOf(settingsVm.settings.handColorScheme.key) }
+        remember(settingsVm.settings.handColorScheme) { settingsVm.settings.handColorScheme.colors }
     // 谱面默认收起：跟练时视线主要在落键区，需要核对时再展开
     var panelExpanded by remember { mutableStateOf(false) }
     var fullscreen by remember { mutableStateOf(false) }
@@ -379,12 +381,12 @@ private fun TopStatusBar(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             IconButton(onClick = onBack) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.cd_back))
             }
             Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
             Spacer(Modifier.width(Space.lg))
             Text(
-                "第 ${currentMeasure + 1} / $totalMeasures 小节",
+                stringResource(R.string.practice_measure_progress, currentMeasure + 1, totalMeasures),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -394,7 +396,7 @@ private fun TopStatusBar(
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            Slider(
+            GangSlider(
                 value = playheadMs.toFloat(),
                 onValueChange = { onSeek(it.toLong()) },
                 valueRange = 0f..durationMs.toFloat().coerceAtLeast(1f),
@@ -449,19 +451,22 @@ private fun ControlBar(
             ) {
                 Icon(
                     imageVector = if (engine.playing) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                    contentDescription = if (engine.playing) "暂停" else "播放",
+                    contentDescription =
+                        stringResource(
+                            if (engine.playing) R.string.practice_pause else R.string.practice_play,
+                        ),
                     modifier = Modifier.size(30.dp),
                 )
             }
 
             IconButton(onClick = { engine.restart() }) {
-                Icon(Icons.Filled.Replay, contentDescription = "重开")
+                Icon(Icons.Filled.Replay, contentDescription = stringResource(R.string.cd_replay))
             }
 
-            Text("${"%.1f".format(engine.speed)}x", style = MaterialTheme.typography.bodyMedium)
-            Slider(
+            GangSlider(
                 value = engine.speed,
                 onValueChange = { engine.updateSpeed(it) },
+                label = stringResource(R.string.practice_speed_format, "%.1f".format(engine.speed)),
                 valueRange = 0.5f..1.0f,
                 steps = 9,
                 modifier = Modifier.width(130.dp),
@@ -552,7 +557,10 @@ private fun ControlBar(
             IconButton(onClick = onToggleFullscreen) {
                 Icon(
                     if (fullscreen) Icons.Filled.FullscreenExit else Icons.Filled.Fullscreen,
-                    contentDescription = if (fullscreen) "退出全屏" else "全屏",
+                    contentDescription =
+                        stringResource(
+                            if (fullscreen) R.string.practice_exit_fullscreen else R.string.practice_fullscreen,
+                        ),
                 )
             }
         }
@@ -636,7 +644,13 @@ private fun MenuToggle(
         text = { Text(label) },
         onClick = onClick,
         trailingIcon = {
-            if (checked) Icon(Icons.Filled.Check, contentDescription = "已开启", modifier = Modifier.size(20.dp))
+            if (checked) {
+                Icon(
+                    Icons.Filled.Check,
+                    contentDescription = stringResource(R.string.cd_check_enabled),
+                    modifier = Modifier.size(20.dp),
+                )
+            }
         },
     )
 }
