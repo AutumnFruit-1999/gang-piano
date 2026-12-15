@@ -8,6 +8,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.gang.piano.data.remote.SharedOkHttp
 import com.gang.piano.domain.AppError
@@ -108,6 +109,11 @@ class SettingsRepositoryImpl
                         updateUrl = prefs[K_URL] ?: base.updateUrl,
                         importedVersion = prefs[K_IMPORTED] ?: base.importedVersion,
                         sf2Filename = prefs[K_SF2] ?: base.sf2Filename,
+                        libraryEntry = prefs[K_LIB_ENTRY] ?: base.libraryEntry,
+                        libraryDifficulties = prefs[K_LIB_DIFFICULTIES] ?: base.libraryDifficulties,
+                        libraryTags = prefs[K_LIB_TAGS] ?: base.libraryTags,
+                        librarySort = prefs[K_LIB_SORT] ?: base.librarySort,
+                        libraryListMode = prefs[K_LIB_LIST_MODE] ?: base.libraryListMode,
                     )
                 }
 
@@ -122,6 +128,11 @@ class SettingsRepositoryImpl
                 prefs[K_URL] = settings.updateUrl
                 prefs[K_IMPORTED] = settings.importedVersion
                 prefs[K_SF2] = settings.sf2Filename
+                prefs[K_LIB_ENTRY] = settings.libraryEntry
+                prefs[K_LIB_DIFFICULTIES] = settings.libraryDifficulties
+                prefs[K_LIB_TAGS] = settings.libraryTags
+                prefs[K_LIB_SORT] = settings.librarySort
+                prefs[K_LIB_LIST_MODE] = settings.libraryListMode
             }
         }
 
@@ -184,5 +195,11 @@ class SettingsRepositoryImpl
             val K_URL = stringPreferencesKey(LEGACY_URL)
             val K_IMPORTED = intPreferencesKey(LEGACY_IMPORTED)
             val K_SF2 = stringPreferencesKey(LEGACY_SF2)
+
+            val K_LIB_ENTRY = stringPreferencesKey("library_entry")
+            val K_LIB_DIFFICULTIES = stringSetPreferencesKey("library_difficulties")
+            val K_LIB_TAGS = stringSetPreferencesKey("library_tags")
+            val K_LIB_SORT = stringPreferencesKey("library_sort")
+            val K_LIB_LIST_MODE = booleanPreferencesKey("library_list_mode")
         }
     }

@@ -1,6 +1,7 @@
 package com.gang.piano.data
 
 import com.gang.piano.domain.AppError
+import com.gang.piano.domain.Difficulty
 import com.gang.piano.domain.Outcome
 import com.gang.piano.domain.ParseReason
 import com.gang.piano.domain.ScoreTimeline
@@ -111,7 +112,7 @@ object UserScoreImporter {
                 title = rawTitle.ifBlank { fallbackTitle },
                 composer = rawComposer,
                 arranger = null,
-                difficulty = "custom",
+                difficulty = Difficulty.CUSTOM,
                 keySignature = "",
                 timeSignature = "",
                 bpm = timeline.bpm.roundToInt().coerceAtLeast(1),

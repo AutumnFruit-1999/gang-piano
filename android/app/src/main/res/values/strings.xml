@@ -101,12 +101,15 @@
     <string name="library_difficulty_elementary">初级</string>
     <string name="library_difficulty_intermediate">中级</string>
     <string name="library_difficulty_advanced">高级</string>
+    <string name="library_difficulty_custom">自定义</string>
     <string name="library_import_success">已导入「%1$s」</string>
     <string name="library_import_failed">导入失败：%1$s</string>
     <string name="library_delete_confirm">「%1$s」会从曲库移除，练习记录一并清空。内置曲谱不受影响。</string>
     <string name="library_result_count">%1$d 首</string>
     <string name="library_toggle_grid">切换到网格</string>
     <string name="library_toggle_list">切换到列表</string>
+    <string name="library_search_placeholder">搜曲名、作曲家或拼音首字母</string>
+    <string name="library_search_clear">清除搜索</string>
     <string name="library_sort_label">排序：%1$s</string>
     <string name="library_bpm_duration">%1$d BPM · %2$s</string>
     <string name="library_last_progress">上次练到第 %1$d 小节</string>

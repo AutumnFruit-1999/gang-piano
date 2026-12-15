@@ -20,4 +20,10 @@ data class Settings(
     val importedVersion: Int = 0,
     // ---- 音色 ----
     val sf2Filename: String = "",
+    // ---- 曲库偏好 ----
+    val libraryEntry: String = "all",
+    val libraryDifficulties: Set<String> = emptySet(),
+    val libraryTags: Set<String> = emptySet(),
+    val librarySort: String = "default",
+    val libraryListMode: Boolean = false,
 )

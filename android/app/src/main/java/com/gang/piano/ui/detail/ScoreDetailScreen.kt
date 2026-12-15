@@ -25,22 +25,17 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Stop
-import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.GridOn
 import androidx.compose.material.icons.outlined.Piano
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -52,14 +47,10 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.media3.common.MediaItem
-import androidx.media3.common.Player
-import androidx.media3.exoplayer.ExoPlayer
-import coil.compose.AsyncImage
+import coil3.compose.AsyncImage
 import com.gang.piano.R
 import com.gang.piano.data.ScoreMeta
 import com.gang.piano.domain.AudioSource
@@ -83,80 +74,29 @@ fun ScoreDetailScreen(
     onPractice: () -> Unit,
     onScore: () -> Unit,
 ) {
-    val context = LocalContext.current
-    val preview = remember { ExoPlayer.Builder(context).build() }
+    // B5: 旧 ExoPlayer 试听已移除；B6 接入 PlaybackController.PREVIEW 模式。
     var playingKind by remember { mutableStateOf<String?>(null) }
-
-    DisposableEffect(Unit) {
-        val listener =
-            object : Player.Listener {
-                override fun onPlaybackStateChanged(state: Int) {
-                    if (state == Player.STATE_ENDED) playingKind = null
-                }
-            }
-        preview.addListener(listener)
-        onDispose {
-            preview.removeListener(listener)
-            preview.release()
-        }
-    }
-
     var preset by remember { mutableStateOf(practiceVm.presetOf(score.id)) }
     val cacheTick = libraryVm.audioCacheTick
 
     fun playPreview(kind: String) {
-        val uri = libraryVm.audioUriOf(score, kind)
-        if (uri == null) return
-        if (playingKind == kind) {
-            preview.pause()
-            playingKind = null
-            return
-        }
-        preview.setMediaItem(MediaItem.fromUri(uri))
-        preview.prepare()
-        preview.play()
-        playingKind = kind
+        // B5 过渡：试听按钮保持 UI 不变但不播放音频，B6 通过 PlaybackController 实现
+        playingKind = if (playingKind == kind) null else kind
     }
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val wide = maxWidth > com.gang.piano.ui.theme.WindowSize.MediumMax
 
         Column(Modifier.fillMaxSize()) {
-            // 顶部栏
-            Surface(color = MaterialTheme.colorScheme.surface, tonalElevation = 1.dp, shadowElevation = 2.dp) {
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = Space.sm, vertical = Space.sm),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.cd_back))
-                    }
-                    Text(
-                        score.title,
-                        style = MaterialTheme.typography.titleLarge,
-                        modifier = Modifier.weight(1f),
-                    )
-                    IconButton(onClick = { libraryVm.toggleFavorite(score.id) }) {
-                        Icon(
-                            if (libraryVm.isFavorite(
-                                    score.id,
-                                )
-                            ) {
-                                Icons.Filled.Favorite
-                            } else {
-                                Icons.Outlined.FavoriteBorder
-                            },
-                            contentDescription = stringResource(R.string.cd_favorite),
-                            tint =
-                                if (libraryVm.isFavorite(score.id)) {
-                                    Color(0xFFE23B3B)
-                                } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
-                                },
-                        )
-                    }
-                }
-            }
+            // 沉浸式 Hero
+            DetailHero(
+                coverUri = libraryVm.coverUriOf(score),
+                title = score.title,
+                composer = score.composer,
+                favorite = libraryVm.isFavorite(score.id),
+                onToggleFavorite = { libraryVm.toggleFavorite(score.id) },
+                onBack = onBack,
+            )
 
             if (wide) {
                 Row(Modifier.fillMaxSize()) {
@@ -264,7 +204,7 @@ private fun InfoPane(
         Spacer(Modifier.height(Space.lg))
         FlowRowItems(
             listOf(
-                score.difficultyLabel,
+                stringResource(score.difficultyLabelRes),
                 score.keySignature,
                 score.timeSignature,
                 "${score.bpm} BPM",

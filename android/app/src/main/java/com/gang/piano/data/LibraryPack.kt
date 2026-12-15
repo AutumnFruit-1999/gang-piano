@@ -1,5 +1,6 @@
 package com.gang.piano.data
 
+import com.gang.piano.domain.Difficulty
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -82,7 +83,7 @@ data class ScoreMeta(
     val title: String,
     val composer: String = "",
     val arranger: String? = null,
-    val difficulty: String = "beginner",
+    val difficulty: Difficulty = Difficulty.BEGINNER,
     val keySignature: String = "",
     val timeSignature: String = "",
     val bpm: Int = 120,
@@ -100,16 +101,9 @@ data class ScoreMeta(
     /** JSON 里音高范围是嵌套对象；解码时展平到 pitchLow/pitchHigh。 */
     @SerialName("pitchRange") val pitchRangeDto: PitchRange? = null,
 ) {
-    val difficultyLabel: String
-        get() =
-            when (difficulty) {
-                "beginner" -> "入门"
-                "elementary" -> "初级"
-                "intermediate" -> "中级"
-                "advanced" -> "高级"
-                "custom" -> "我的导入"
-                else -> difficulty
-            }
+    /** 难度的显示文案资源 ID。 */
+    @get:androidx.annotation.StringRes
+    val difficultyLabelRes: Int get() = difficulty.labelRes
 
     /** 音源在包内的相对路径，assets 与导入目录共用。 */
     fun audioPath(kind: String): String? =

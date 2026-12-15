@@ -110,8 +110,7 @@ dependencies {
     implementation(libs.androidx.navigation.compose)
     ksp(libs.hilt.compiler)
 
-    // Coil 2 仍在用；B5 迁移到 Coil 3（libs.coil3.compose），届时删除这一行
-    implementation("io.coil-kt:coil-compose:2.7.0")
+    implementation(libs.coil3.compose)
 
     debugImplementation(libs.compose.ui.tooling)
 
