@@ -77,7 +77,7 @@ import com.gang.piano.ui.playback.label
 import com.gang.piano.ui.settings.SettingsViewModel
 import com.gang.piano.ui.theme.PracticeMetrics
 import com.gang.piano.ui.theme.Space
-import com.gang.piano.ui.theme.handColorsOf
+import com.gang.piano.ui.theme.colors
 import timber.log.Timber
 
 @Composable
@@ -127,7 +127,7 @@ fun PracticeScreen(
         mutableStateOf(if (saved.hasRecord) saved.pedal else settingsVm.settings.pedalDefault)
     }
     val handColors =
-        remember(settingsVm.settings.handColorScheme) { handColorsOf(settingsVm.settings.handColorScheme.key) }
+        remember(settingsVm.settings.handColorScheme) { settingsVm.settings.handColorScheme.colors }
     // 谱面默认收起：跟练时视线主要在落键区，需要核对时再展开
     var panelExpanded by remember { mutableStateOf(false) }
     var fullscreen by remember { mutableStateOf(false) }
