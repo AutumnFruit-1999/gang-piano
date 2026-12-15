@@ -18,8 +18,14 @@ sealed interface SoundFontState {
         val totalBytes: Long,
     ) : SoundFontState
 
+    data class Verifying(
+        val filename: String,
+    ) : SoundFontState
+
     data class Ready(
         val filename: String,
+        val file: String = "",
+        val sha256: String = "",
     ) : SoundFontState
 
     data class Failed(
