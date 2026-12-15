@@ -1,6 +1,9 @@
 <script setup lang="ts">
+import { NConfigProvider, NMessageProvider, NDialogProvider, NLayout, NLayoutHeader } from 'naive-ui'
 import { useAuthStore } from '@/stores/auth'
 import { useRouter } from 'vue-router'
+import { themeOverrides } from '@/theme'
+import '@/theme/variables.css'
 
 const auth = useAuthStore()
 const router = useRouter()
@@ -12,23 +15,29 @@ async function handleLogout() {
 </script>
 
 <template>
-  <div class="app">
-    <nav v-if="auth.isLoggedIn" class="top-nav">
-      <div class="nav-brand">🎹 钢琴曲库后台</div>
-      <div class="nav-links">
-        <RouterLink to="/scores">曲目</RouterLink>
-        <RouterLink to="/import">导入</RouterLink>
-        <RouterLink to="/releases">发布</RouterLink>
-      </div>
-      <div class="nav-user">
-        <span>{{ auth.username }}</span>
-        <button class="btn-logout" @click="handleLogout">退出</button>
-      </div>
-    </nav>
-    <main class="main-content">
-      <RouterView />
-    </main>
-  </div>
+  <NConfigProvider :theme-overrides="themeOverrides">
+    <NMessageProvider>
+      <NDialogProvider>
+        <NLayout class="app">
+          <NLayoutHeader v-if="auth.isLoggedIn" class="top-nav">
+            <div class="nav-brand">🎹 钢琴曲库后台</div>
+            <div class="nav-links">
+              <RouterLink to="/scores">曲目</RouterLink>
+              <RouterLink to="/import">导入</RouterLink>
+              <RouterLink to="/releases">发布</RouterLink>
+            </div>
+            <div class="nav-user">
+              <span>{{ auth.username }}</span>
+              <button class="btn-logout" @click="handleLogout">退出</button>
+            </div>
+          </NLayoutHeader>
+          <main class="main-content">
+            <RouterView />
+          </main>
+        </NLayout>
+      </NDialogProvider>
+    </NMessageProvider>
+  </NConfigProvider>
 </template>
 
 <style>
@@ -45,8 +54,8 @@ body {
     'Segoe UI',
     Roboto,
     sans-serif;
-  background: #f5f5f5;
-  color: #333;
+  background: var(--color-bg);
+  color: var(--color-text);
 }
 
 .app {
@@ -58,7 +67,7 @@ body {
   align-items: center;
   padding: 0 1.5rem;
   height: 56px;
-  background: #c20c0c;
+  background: var(--brand-primary);
   color: white;
 }
 
@@ -78,7 +87,7 @@ body {
   color: rgba(255, 255, 255, 0.85);
   text-decoration: none;
   padding: 0.25rem 0.5rem;
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
 }
 
 .nav-links a:hover,
@@ -99,7 +108,7 @@ body {
   color: white;
   border: none;
   padding: 0.25rem 0.75rem;
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
   cursor: pointer;
   font-size: 0.875rem;
 }
