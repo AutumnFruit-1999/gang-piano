@@ -147,6 +147,7 @@
     <string name="practice_set_loop">设 AB 循环…</string>
     <string name="practice_exit_fullscreen">退出全屏</string>
     <string name="practice_fullscreen">全屏</string>
+    <string name="practice_more">更多</string>
     <string name="practice_loop_hint">选择循环的起始和结束小节（1-%1$d）</string>
     <string name="practice_summary">练习时长 %1$s · 到达第 %2$d 小节</string>
 

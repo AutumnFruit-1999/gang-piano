@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -19,30 +18,15 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Fullscreen
-import androidx.compose.material.icons.filled.FullscreenExit
-import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Replay
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FilledIconButton
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -61,7 +45,6 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.gang.piano.R
 import com.gang.piano.data.ScoreMeta
-import com.gang.piano.domain.AudioSource
 import com.gang.piano.domain.Hand
 import com.gang.piano.domain.HandMode
 import com.gang.piano.domain.KeyboardRange
@@ -78,7 +61,6 @@ import com.gang.piano.ui.theme.PracticeMetrics
 import com.gang.piano.ui.theme.Space
 import com.gang.piano.ui.theme.colors
 import timber.log.Timber
-import java.util.Locale
 
 @Suppress("LongMethod", "CyclomaticComplexMethod", "LongParameterList")
 @Composable
@@ -253,6 +235,13 @@ fun PracticeScreen(
                     onBack = onBack,
                     onSeek = { practiceVm.controller.seekTo(it) },
                 )
+                PracticeProgress(
+                    playheadMs = playhead,
+                    durationMs = timeline.durationMs,
+                    totalMeasures = timeline.measures.size,
+                    lastPracticedMeasure = saved.lastMeasure,
+                    onSeek = { practiceVm.controller.seekTo(it) },
+                )
             }
 
             if (panelExpanded) {
@@ -321,16 +310,43 @@ fun PracticeScreen(
                 modifier = Modifier.fillMaxWidth().height(KeyboardHeight),
             )
 
+            var morePanelOpen by remember { mutableStateOf(false) }
+            var loopPickerOpen by remember { mutableStateOf(false) }
+
             if (!fullscreen) {
-                ControlBar(
+                PracticeControlBar(
                     playing = playing,
                     speed = speed,
-                    audioSource = audioSource,
-                    handMode = handMode,
                     onTogglePlay = { practiceVm.togglePlay() },
                     onRestart = { practiceVm.restart() },
                     onSpeedChange = { practiceVm.controller.setSpeed(it) },
+                    onMoreClick = { morePanelOpen = true },
+                )
+                if (loopPickerOpen) {
+                    LoopRangePicker(
+                        loopA = loopA,
+                        loopB = loopB,
+                        measureCount = timeline.measures.size,
+                        onLoopChange = { a, b ->
+                            loopA = a
+                            loopB = b
+                            practiceVm.setLoop(timeline, a, b)
+                        },
+                    )
+                }
+            } else {
+                FloatingPlayButton(
+                    playing = playing,
+                    onToggle = { practiceVm.togglePlay() },
+                    onExitFullscreen = { fullscreen = false },
+                )
+            }
+
+            if (morePanelOpen) {
+                PracticeMorePanel(
+                    audioSource = audioSource,
                     onAudioSource = { practiceVm.controller.setAudioSource(it) },
+                    handMode = handMode,
                     onHandMode = { handMode = it },
                     rangeMode = rangeMode,
                     onRangeMode = { rangeMode = it },
@@ -342,21 +358,11 @@ fun PracticeScreen(
                     onTogglePanel = { panelExpanded = !panelExpanded },
                     loopA = loopA,
                     loopB = loopB,
-                    onLoopChange = { a, b ->
-                        loopA = a
-                        loopB = b
-                        practiceVm.setLoop(timeline, a, b)
-                    },
-                    onOpenScore = onOpenScore,
+                    onLoopPickerToggle = { loopPickerOpen = !loopPickerOpen },
                     fullscreen = fullscreen,
                     onToggleFullscreen = { fullscreen = !fullscreen },
-                    measureCount = timeline.measures.size,
-                )
-            } else {
-                FloatingPlayButton(
-                    playing = playing,
-                    onToggle = { practiceVm.togglePlay() },
-                    onExitFullscreen = { fullscreen = false },
+                    onOpenScore = onOpenScore,
+                    onDismiss = { morePanelOpen = false },
                 )
             }
         }
@@ -402,258 +408,6 @@ private fun TopStatusBar(
             )
         }
     }
-}
-
-@Suppress("LongParameterList", "LongMethod")
-@Composable
-private fun ControlBar(
-    playing: Boolean,
-    speed: Float,
-    audioSource: AudioSource,
-    handMode: HandMode,
-    onTogglePlay: () -> Unit,
-    onRestart: () -> Unit,
-    onSpeedChange: (Float) -> Unit,
-    onAudioSource: (AudioSource) -> Unit,
-    onHandMode: (HandMode) -> Unit,
-    rangeMode: KeyboardRange,
-    onRangeMode: (KeyboardRange) -> Unit,
-    fingeringVisible: Boolean,
-    onFingering: (Boolean) -> Unit,
-    pedalVisible: Boolean,
-    onPedal: (Boolean) -> Unit,
-    panelExpanded: Boolean,
-    onTogglePanel: () -> Unit,
-    loopA: Int?,
-    loopB: Int?,
-    onLoopChange: (Int?, Int?) -> Unit,
-    onOpenScore: () -> Unit,
-    fullscreen: Boolean,
-    onToggleFullscreen: () -> Unit,
-    measureCount: Int,
-) {
-    var moreOpen by remember { mutableStateOf(false) }
-    var loopDialogOpen by remember { mutableStateOf(false) }
-
-    Surface(color = MaterialTheme.colorScheme.surface, tonalElevation = 2.dp, shadowElevation = 2.dp) {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .height(PracticeMetrics.ControlBar)
-                .padding(horizontal = Space.lg),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(Space.sm),
-        ) {
-            FilledIconButton(
-                onClick = onTogglePlay,
-                modifier = Modifier.size(PracticeMetrics.PlayButton),
-                colors =
-                    IconButtonDefaults.filledIconButtonColors(
-                        containerColor = MaterialTheme.colorScheme.primary,
-                        contentColor = MaterialTheme.colorScheme.onPrimary,
-                    ),
-            ) {
-                Icon(
-                    imageVector = if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                    contentDescription =
-                        stringResource(
-                            if (playing) R.string.practice_pause else R.string.practice_play,
-                        ),
-                    modifier = Modifier.size(30.dp),
-                )
-            }
-
-            IconButton(onClick = onRestart) {
-                Icon(Icons.Filled.Replay, contentDescription = stringResource(R.string.cd_replay))
-            }
-
-            GangSlider(
-                value = speed,
-                onValueChange = onSpeedChange,
-                label = stringResource(R.string.practice_speed_format, String.format(Locale.US, "%.1f", speed)),
-                valueRange = 0.5f..1.0f,
-                steps = 9,
-                modifier = Modifier.width(130.dp),
-            )
-
-            ControlDivider()
-
-            HandMode.entries.forEach { mode ->
-                FilterChip(
-                    selected = handMode == mode,
-                    onClick = { onHandMode(mode) },
-                    label = { Text(mode.label) },
-                )
-            }
-
-            Spacer(Modifier.weight(1f))
-
-            Box {
-                OutlinedButton(
-                    onClick = { moreOpen = true },
-                    contentPadding = PaddingValues(horizontal = Space.md, vertical = 0.dp),
-                    modifier = Modifier.height(40.dp),
-                ) {
-                    Icon(Icons.Filled.MoreVert, contentDescription = null, modifier = Modifier.size(20.dp))
-                    Spacer(Modifier.width(Space.xs))
-                    Text("更多")
-                }
-
-                DropdownMenu(
-                    expanded = moreOpen,
-                    onDismissRequest = { moreOpen = false },
-                    containerColor = MaterialTheme.colorScheme.surface,
-                ) {
-                    Text(
-                        "音源",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = Space.lg, vertical = Space.xs),
-                    )
-                    AudioSource.entries.forEach { source ->
-                        MenuToggle(source.label, audioSource == source) {
-                            onAudioSource(source)
-                            moreOpen = false
-                        }
-                    }
-                    HorizontalDivider(Modifier.padding(vertical = Space.xs))
-                    MenuToggle("指法", fingeringVisible) { onFingering(!fingeringVisible) }
-                    MenuToggle("踏板", pedalVisible) { onPedal(!pedalVisible) }
-                    MenuToggle("谱面", panelExpanded) {
-                        onTogglePanel()
-                        moreOpen = false
-                    }
-                    HorizontalDivider(Modifier.padding(vertical = Space.xs))
-                    if (loopA != null && loopB != null) {
-                        MenuToggle("取消 AB 循环 ${loopA + 1}-${loopB + 1}", true) {
-                            onLoopChange(null, null)
-                            moreOpen = false
-                        }
-                    }
-                    DropdownMenuItem(
-                        text = { Text(if (loopA != null) "修改 AB 循环范围…" else "设 AB 循环…") },
-                        onClick = {
-                            moreOpen = false
-                            loopDialogOpen = true
-                        },
-                    )
-                    HorizontalDivider(Modifier.padding(vertical = Space.xs))
-                    KeyboardRange.entries.forEach { mode ->
-                        MenuToggle(mode.label, rangeMode == mode) {
-                            onRangeMode(mode)
-                            moreOpen = false
-                        }
-                    }
-                    HorizontalDivider(Modifier.padding(vertical = Space.xs))
-                    DropdownMenuItem(
-                        text = { Text("五线谱页") },
-                        onClick = {
-                            moreOpen = false
-                            onOpenScore()
-                        },
-                    )
-                }
-            }
-
-            IconButton(onClick = onToggleFullscreen) {
-                Icon(
-                    if (fullscreen) Icons.Filled.FullscreenExit else Icons.Filled.Fullscreen,
-                    contentDescription =
-                        stringResource(
-                            if (fullscreen) R.string.practice_exit_fullscreen else R.string.practice_fullscreen,
-                        ),
-                )
-            }
-        }
-    }
-
-    if (loopDialogOpen) {
-        LoopRangeDialog(
-            currentA = loopA,
-            currentB = loopB,
-            measureCount = measureCount,
-            onConfirm = { a, b ->
-                onLoopChange(a, b)
-                loopDialogOpen = false
-            },
-            onDismiss = { loopDialogOpen = false },
-        )
-    }
-}
-
-@Composable
-private fun ControlDivider() {
-    VerticalDivider(
-        Modifier.height(26.dp).padding(horizontal = Space.xs),
-        color = MaterialTheme.colorScheme.outlineVariant,
-    )
-}
-
-@Composable
-private fun LoopRangeDialog(
-    currentA: Int?,
-    currentB: Int?,
-    measureCount: Int,
-    onConfirm: (Int, Int) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    var startText by remember { mutableStateOf((currentA?.plus(1) ?: 1).toString()) }
-    var endText by remember { mutableStateOf((currentB?.plus(1) ?: measureCount.coerceAtLeast(2)).toString()) }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("AB 循环范围") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(Space.sm)) {
-                Text("选择循环的起始和结束小节（1-$measureCount）", style = MaterialTheme.typography.bodyMedium)
-                Row(horizontalArrangement = Arrangement.spacedBy(Space.md)) {
-                    OutlinedTextField(
-                        value = startText,
-                        onValueChange = { startText = it.filter(Char::isDigit).take(4) },
-                        label = { Text("起始") },
-                        singleLine = true,
-                        modifier = Modifier.weight(1f),
-                    )
-                    OutlinedTextField(
-                        value = endText,
-                        onValueChange = { endText = it.filter(Char::isDigit).take(4) },
-                        label = { Text("结束") },
-                        singleLine = true,
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = {
-                val a = (startText.toIntOrNull() ?: 1).coerceIn(1, measureCount) - 1
-                val b = (endText.toIntOrNull() ?: measureCount).coerceIn(1, measureCount) - 1
-                if (a < b) onConfirm(a, b)
-            }) { Text("确定") }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } },
-    )
-}
-
-@Composable
-private fun MenuToggle(
-    label: String,
-    checked: Boolean,
-    onClick: () -> Unit,
-) {
-    DropdownMenuItem(
-        text = { Text(label) },
-        onClick = onClick,
-        trailingIcon = {
-            if (checked) {
-                Icon(
-                    Icons.Filled.Check,
-                    contentDescription = stringResource(R.string.cd_check_enabled),
-                    modifier = Modifier.size(20.dp),
-                )
-            }
-        },
-    )
 }
 
 @Composable
