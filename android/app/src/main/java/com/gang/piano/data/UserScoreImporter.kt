@@ -150,7 +150,8 @@ object UserScoreImporter {
                 null
             }
         } catch (e: Exception) {
-            null
+            timber.log.Timber.d(e, "extractText($tag) 解析失败，使用默认值")
+            null // 提取失败不阻止导入，标题/作曲者使用默认值
         }
 
     private fun extractComposer(xml: String): String? =
@@ -171,6 +172,7 @@ object UserScoreImporter {
             }
             found
         } catch (e: Exception) {
-            null
+            timber.log.Timber.d(e, "extractComposer 解析失败，使用默认值")
+            null // 提取失败不阻止导入
         }
 }

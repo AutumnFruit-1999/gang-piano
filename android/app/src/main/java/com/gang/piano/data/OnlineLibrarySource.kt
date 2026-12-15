@@ -168,28 +168,38 @@ class OnlineLibrarySource(
     ): Boolean = File(audioCacheDir, "$scoreId-$kind.m4a").isFile
 
     /** 预下载谱面到本地（后台调用）*/
-    fun downloadScore(scoreId: String): Boolean =
+    fun downloadScore(scoreId: String): com.gang.piano.domain.Outcome<Unit> =
         try {
             val xml = httpGet("$serverUrl/app/scores/$scoreId/xml")
             File(xmlCacheDir, "$scoreId.musicxml").writeText(xml)
-            true
+            com.gang.piano.domain.Outcome
+                .Success(Unit)
         } catch (e: Exception) {
             Timber.e(e, "下载谱面失败: $scoreId")
-            false
+            com.gang.piano.domain.Outcome
+                .Failure(
+                    com.gang.piano.domain.AppError
+                        .Network(e),
+                )
         }
 
     /** 预下载音频到本地 */
     fun downloadAudio(
         scoreId: String,
         kind: String,
-    ): Boolean =
+    ): com.gang.piano.domain.Outcome<Unit> =
         try {
             val bytes = httpGetBytes("$serverUrl/app/scores/$scoreId/audio/$kind")
             File(audioCacheDir, "$scoreId-$kind.m4a").writeBytes(bytes)
-            true
+            com.gang.piano.domain.Outcome
+                .Success(Unit)
         } catch (e: Exception) {
             Timber.e(e, "下载音频失败: $scoreId/$kind")
-            false
+            com.gang.piano.domain.Outcome
+                .Failure(
+                    com.gang.piano.domain.AppError
+                        .Network(e),
+                )
         }
 
     /** 清除某首曲的缓存 */

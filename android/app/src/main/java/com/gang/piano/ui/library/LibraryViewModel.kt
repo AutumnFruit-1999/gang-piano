@@ -238,10 +238,12 @@ class LibraryViewModel
             kind: String,
         ): Boolean {
             val path = score.audioPath(kind) ?: return false
+            val currentSource = source ?: return false
             val bytes =
                 try {
-                    source?.fileBytes(path) ?: return false
-                } catch (_: Exception) {
+                    currentSource.fileBytes(path)
+                } catch (e: Exception) {
+                    Timber.e(e, "下载音频失败: ${score.id}/$kind")
                     return false
                 }
             val ok = audioCache.save(path, bytes)
