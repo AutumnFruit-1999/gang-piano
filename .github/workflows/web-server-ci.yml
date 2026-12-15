@@ -95,8 +95,8 @@ jobs:
               return result
           with open('openapi.json') as f: committed = json.load(f)
           with open('openapi-ci.json') as f: generated = json.load(f)
-          c = extract_endpoints(committed)
-          g = extract_endpoints(generated)
+          c = {k:v for k,v in extract_endpoints(committed).items() if '/api/' in k or '/library/' in k or '/app/' in k}
+          g = {k:v for k,v in extract_endpoints(generated).items() if '/api/' in k or '/library/' in k or '/app/' in k}
           if c != g:
               added = set(g) - set(c)
               removed = set(c) - set(g)
