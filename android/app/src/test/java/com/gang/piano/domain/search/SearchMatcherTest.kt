@@ -1,6 +1,7 @@
 package com.gang.piano.domain.search
 
 import com.gang.piano.data.ScoreMeta
+import com.gang.piano.domain.Difficulty
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -16,7 +17,7 @@ class SearchMatcherTest {
             id = "test-1",
             title = title,
             composer = composer,
-            difficulty = "beginner",
+            difficulty = Difficulty.BEGINNER,
             bpm = 120,
             durationSec = 60,
             tags = tags,

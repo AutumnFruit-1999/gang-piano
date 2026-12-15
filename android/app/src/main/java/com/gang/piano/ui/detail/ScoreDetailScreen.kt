@@ -264,7 +264,7 @@ private fun InfoPane(
         Spacer(Modifier.height(Space.lg))
         FlowRowItems(
             listOf(
-                score.difficultyLabel,
+                stringResource(score.difficultyLabelRes),
                 score.keySignature,
                 score.timeSignature,
                 "${score.bpm} BPM",

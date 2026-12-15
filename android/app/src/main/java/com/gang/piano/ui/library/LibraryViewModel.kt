@@ -93,6 +93,29 @@ class LibraryViewModel
         val settings: com.gang.piano.domain.Settings
             get() = settingsStore.load()
 
+        /** 曲库偏好的初始值（首次读取后缓存，避免重复 IO）。 */
+        val initialLibraryPrefs: com.gang.piano.domain.Settings by lazy { settingsStore.load() }
+
+        /** 保存曲库偏好变更。 */
+        internal fun saveLibraryPrefs(
+            entry: Entry,
+            difficulties: Set<com.gang.piano.domain.Difficulty>,
+            tags: Set<String>,
+            sort: Sort,
+            listMode: Boolean,
+        ) {
+            val current = settingsStore.load()
+            settingsStore.save(
+                current.copy(
+                    libraryEntry = entry.key,
+                    libraryDifficulties = difficulties.mapTo(mutableSetOf()) { it.key },
+                    libraryTags = tags,
+                    librarySort = sort.key,
+                    libraryListMode = listMode,
+                ),
+            )
+        }
+
         val favorites = mutableStateListOf<String>()
 
         var userImportState by mutableStateOf<UserImportState>(UserImportState.Idle)

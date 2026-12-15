@@ -101,6 +101,7 @@
     <string name="library_difficulty_elementary">初级</string>
     <string name="library_difficulty_intermediate">中级</string>
     <string name="library_difficulty_advanced">高级</string>
+    <string name="library_difficulty_custom">自定义</string>
     <string name="library_import_success">已导入「%1$s」</string>
     <string name="library_import_failed">导入失败：%1$s</string>
     <string name="library_delete_confirm">「%1$s」会从曲库移除，练习记录一并清空。内置曲谱不受影响。</string>

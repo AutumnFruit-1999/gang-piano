@@ -1,5 +1,6 @@
 package com.gang.piano.data
 
+import com.gang.piano.domain.Difficulty
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -16,7 +17,7 @@ class UserLibraryTest {
             title = title,
             composer = "测试",
             arranger = null,
-            difficulty = "custom",
+            difficulty = Difficulty.CUSTOM,
             keySignature = "",
             timeSignature = "",
             bpm = 100,

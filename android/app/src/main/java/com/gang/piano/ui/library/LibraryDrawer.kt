@@ -31,6 +31,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import com.gang.piano.domain.Difficulty
 import com.gang.piano.ui.theme.Radius
 import com.gang.piano.ui.theme.Space
 
@@ -47,8 +48,8 @@ internal fun LibraryDrawer(
     wide: Boolean,
     entry: Entry,
     onEntryChange: (Entry) -> Unit,
-    difficulties: Set<String>,
-    onToggleDifficulty: (String) -> Unit,
+    difficulties: Set<Difficulty>,
+    onToggleDifficulty: (Difficulty) -> Unit,
     allTags: List<String>,
     selectedTags: Set<String>,
     onToggleTag: (String) -> Unit,
@@ -109,8 +110,8 @@ data class DrawerCounts(
 private fun DrawerContent(
     entry: Entry,
     onEntryChange: (Entry) -> Unit,
-    difficulties: Set<String>,
-    onToggleDifficulty: (String) -> Unit,
+    difficulties: Set<Difficulty>,
+    onToggleDifficulty: (Difficulty) -> Unit,
     allTags: List<String>,
     selectedTags: Set<String>,
     onToggleTag: (String) -> Unit,
@@ -187,11 +188,11 @@ private fun DrawerContent(
         )
         Spacer(Modifier.height(Space.sm))
 
-        DIFFICULTY_KEYS.zip(DIFFICULTY_RES).forEach { (key, resId) ->
+        Difficulty.entries.filter { it != Difficulty.CUSTOM }.forEach { d ->
             FilterChip(
-                selected = key in difficulties,
-                onClick = { onToggleDifficulty(key) },
-                label = { Text(stringResource(resId)) },
+                selected = d in difficulties,
+                onClick = { onToggleDifficulty(d) },
+                label = { Text(stringResource(d.labelRes)) },
                 modifier = Modifier.fillMaxWidth().padding(vertical = Space.xs),
             )
         }

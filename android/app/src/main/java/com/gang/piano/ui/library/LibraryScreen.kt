@@ -58,6 +58,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -78,6 +79,7 @@ import coil.compose.AsyncImage
 import com.gang.piano.R
 import com.gang.piano.data.LibraryLoadResult
 import com.gang.piano.data.ScoreMeta
+import com.gang.piano.domain.Difficulty
 import com.gang.piano.domain.countInLibrary
 import com.gang.piano.domain.search.PinyinIndex
 import com.gang.piano.domain.search.SearchMatcher
@@ -96,12 +98,19 @@ fun LibraryScreen(
     onOpenScore: (ScoreMeta) -> Unit,
     onOpenSettings: () -> Unit,
 ) {
+    val prefs = vm.initialLibraryPrefs
     var query by remember { mutableStateOf("") }
-    var entry by remember { mutableStateOf(Entry.ALL) }
-    var difficulties by remember { mutableStateOf(setOf<String>()) }
-    var selectedTags by remember { mutableStateOf(setOf<String>()) }
-    var sort by remember { mutableStateOf(Sort.DEFAULT) }
-    var listMode by remember { mutableStateOf(false) }
+    var entry by remember { mutableStateOf(Entry.ofKey(prefs.libraryEntry)) }
+    var difficulties by remember {
+        mutableStateOf(prefs.libraryDifficulties.mapNotNull { Difficulty.ofKeyOrNull(it) }.toSet())
+    }
+    var selectedTags by remember { mutableStateOf(prefs.libraryTags) }
+    var sort by remember { mutableStateOf(Sort.ofKey(prefs.librarySort)) }
+    var listMode by remember { mutableStateOf(prefs.libraryListMode) }
+    // 偏好变更时自动保存（query 不持久化）
+    LaunchedEffect(entry, difficulties, selectedTags, sort, listMode) {
+        vm.saveLibraryPrefs(entry, difficulties, selectedTags, sort, listMode)
+    }
     // 长按导入曲谱不直接删，先弹确认——误触代价是整首曲子连同练习记录
     var pendingDelete by remember { mutableStateOf<ScoreMeta?>(null) }
     val pickScore =
@@ -146,7 +155,7 @@ fun LibraryScreen(
             }
             when (sort) {
                 Sort.TITLE -> list.sortedBy { it.title }
-                Sort.DIFFICULTY -> list.sortedBy { DIFFICULTY_KEYS.indexOf(it.difficulty) }
+                Sort.DIFFICULTY -> list.sortedBy { it.difficulty.ordinal }
                 Sort.PRACTICE ->
                     list.sortedBy { score ->
                         recentIds.indexOf(score.id).let { if (it < 0) Int.MAX_VALUE else it }
@@ -562,7 +571,7 @@ private fun MetaRow(
 ) {
     Column {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Badge(score.difficultyLabel, MaterialTheme.colorScheme.primary)
+            Badge(stringResource(score.difficultyLabelRes), MaterialTheme.colorScheme.primary)
             Spacer(Modifier.width(Space.sm))
             Text(
                 "${score.bpm} BPM · ${formatDuration(score.durationSec)}",
@@ -768,30 +777,33 @@ fun SkeletonGrid(
 
 internal enum class Entry(
     val label: String,
+    val key: String,
 ) {
-    ALL("全部曲谱"),
-    FAVORITES("我的收藏"),
-    RECENT("最近练习"),
-    IMPORTED("我的导入"),
+    ALL("全部曲谱", "all"),
+    FAVORITES("我的收藏", "favorites"),
+    RECENT("最近练习", "recent"),
+    IMPORTED("我的导入", "imported"),
+    ;
+
+    companion object {
+        fun ofKey(key: String): Entry = entries.firstOrNull { it.key == key } ?: ALL
+    }
 }
 
-private enum class Sort(
+internal enum class Sort(
     val label: String,
+    val key: String,
 ) {
-    DEFAULT("默认"),
-    TITLE("曲名"),
-    DIFFICULTY("难度"),
-    RECENT("最近添加"),
-    PRACTICE("最近练习"),
-}
+    DEFAULT("默认", "default"),
+    TITLE("曲名", "title"),
+    DIFFICULTY("难度", "difficulty"),
+    RECENT("最近添加", "recent"),
+    PRACTICE("最近练习", "practice"),
+    ;
 
-internal val DIFFICULTY_KEYS = listOf("beginner", "elementary", "intermediate", "advanced")
-internal val DIFFICULTY_RES =
-    listOf(
-        R.string.library_difficulty_beginner,
-        R.string.library_difficulty_elementary,
-        R.string.library_difficulty_intermediate,
-        R.string.library_difficulty_advanced,
-    )
+    companion object {
+        fun ofKey(key: String): Sort = entries.firstOrNull { it.key == key } ?: DEFAULT
+    }
+}
 
 // endregion
