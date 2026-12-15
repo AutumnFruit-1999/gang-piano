@@ -119,8 +119,6 @@ dependencies {
     testImplementation(libs.mockk)
     testImplementation(libs.turbine)
     testImplementation(libs.okhttp.mockwebserver)
-    // 本地单测里 android.jar 的 org.json 是空壳，补真实实现才能解析 pack.json
-    testImplementation(libs.org.json)
 }
 
 /**

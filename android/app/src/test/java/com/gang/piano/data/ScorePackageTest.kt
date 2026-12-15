@@ -1,6 +1,5 @@
 package com.gang.piano.data
 
-import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -96,10 +95,10 @@ class ScorePackageTest {
                 baseVersionCode = 104,
                 notes = "两首",
             )
-        val obj = JSONObject(merged)
-        assertEquals("patch", obj.getString("type"))
-        assertEquals(105, obj.getInt("versionCode"))
-        assertEquals(2, obj.getJSONArray("files").length())
-        assertEquals(30, obj.getInt("totalSize"))
+        val obj = PackManifest.fromJson(merged)
+        assertEquals("patch", obj.type)
+        assertEquals(105, obj.versionCode)
+        assertEquals(2, obj.files.size)
+        assertEquals(30L, obj.totalSize)
     }
 }

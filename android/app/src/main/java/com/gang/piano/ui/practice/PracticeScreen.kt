@@ -210,22 +210,9 @@ fun PracticeScreen(
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val isPortrait = maxHeight > maxWidth
+        val keyboardHeight = if (isPortrait) PracticeMetrics.KeyboardPortrait else KeyboardHeight
         Column(Modifier.fillMaxSize()) {
             if (!fullscreen) {
-                if (isPortrait) {
-                    Surface(
-                        color = MaterialTheme.colorScheme.secondaryContainer,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Text(
-                            "建议横屏使用，以获得更好的跟练体验",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSecondaryContainer,
-                            modifier = Modifier.padding(horizontal = Space.lg, vertical = Space.xs),
-                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                        )
-                    }
-                }
                 TopStatusBar(
                     title = score.title,
                     currentMeasure = currentMeasure,
@@ -307,7 +294,7 @@ fun PracticeScreen(
                 activeLeft = activeLeft,
                 activeRight = activeRight,
                 handColors = handColors,
-                modifier = Modifier.fillMaxWidth().height(KeyboardHeight),
+                modifier = Modifier.fillMaxWidth().height(keyboardHeight),
             )
 
             var morePanelOpen by remember { mutableStateOf(false) }

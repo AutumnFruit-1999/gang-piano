@@ -8,6 +8,9 @@ object PracticeMetrics {
     val ScorePanel = 160.dp
     val Keyboard = 116.dp
 
+    /** 竖屏下键盘高度：压缩以腾出更多下落区空间 */
+    val KeyboardPortrait = 96.dp
+
     /** 白键宽度上限，超出后键盘收窄居中，别把 16 个键拉满整屏 */
     val KeyMaxWidth = 56.dp
 

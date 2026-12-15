@@ -14,7 +14,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
-import org.json.JSONObject
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
 
 /**
  * OSMD 跑在 WebView 里，资源全部来自 assets，离线可用。
@@ -79,7 +80,7 @@ fun ScoreWebView(
             "AndroidBridge",
         )
         webView.loadUrl("file:///android_asset/osmd/viewer.html")
-        onDispose { runCatching { webView.destroy() } }
+        onDispose { webView.destroy() }
     }
 
     AndroidView(factory = { webView }, modifier = modifier)
@@ -89,13 +90,12 @@ fun ScoreWebView(
         // zoom 一起带进去：否则 loadScoreXml 会先按默认缩放排一版，
         // 紧接着 setZoom 又排一版，白白多渲染一次
         val options =
-            JSONObject()
-                .put("fingering", fingeringVisible)
-                .put("pedal", pedalVisible)
-                .put("zoom", zoom.toDouble())
-                .toString()
+            Json.encodeToString(
+                ScoreOptions.serializer(),
+                ScoreOptions(fingering = fingeringVisible, pedal = pedalVisible, zoom = zoom.toDouble()),
+            )
         webView.evaluateJavascript(
-            "loadScoreXml(${JSONObject.quote(xml)}, ${JSONObject.quote(options)})",
+            "loadScoreXml(${jsQuote(xml)}, ${jsQuote(options)})",
             null,
         )
     }
@@ -105,15 +105,15 @@ fun ScoreWebView(
         webView.evaluateJavascript("highlightMeasure($currentMeasure)", null)
     }
 
-    // 指纹/踏板这类显示开关只重排，不重新加载谱面
+    // 指法/踏板这类显示开关只重排，不重新加载谱面
     LaunchedEffect(pageReady, fingeringVisible, pedalVisible) {
         if (!pageReady) return@LaunchedEffect
         val options =
-            JSONObject()
-                .put("fingering", fingeringVisible)
-                .put("pedal", pedalVisible)
-                .toString()
-        webView.evaluateJavascript("applyOptions(${JSONObject.quote(options)})", null)
+            Json.encodeToString(
+                ScoreOptions.serializer(),
+                ScoreOptions(fingering = fingeringVisible, pedal = pedalVisible),
+            )
+        webView.evaluateJavascript("applyOptions(${jsQuote(options)})", null)
     }
 
     LaunchedEffect(pageReady, dark) {
@@ -146,4 +146,23 @@ private class AndroidBridge(
     fun onScoreLoading() {
         // 开始排版，暂不处理
     }
+}
+
+/** OSMD 桥传递的选项。字段名即 JS 侧约定。 */
+@Serializable
+private data class ScoreOptions(
+    val fingering: Boolean,
+    val pedal: Boolean,
+    val zoom: Double = 1.0,
+)
+
+/** 把字符串转义成合法的 JS 字符串字面量（含外层引号）。 */
+private fun jsQuote(value: String): String {
+    val escaped =
+        value
+            .replace("\\", "\\\\")
+            .replace("\"", "\\\"")
+            .replace("\n", "\\n")
+            .replace("\r", "\\r")
+    return "\"$escaped\""
 }
