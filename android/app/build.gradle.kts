@@ -34,6 +34,12 @@ android {
         targetSdk = 36
         versionCode = 1
         versionName = "0.1.0"
+
+        externalNativeBuild {
+            cmake {
+                arguments("-DANDROID_STL=c++_shared")
+            }
+        }
     }
 
     buildTypes {
@@ -56,6 +62,7 @@ android {
         compose = true
         // PianoApplication 靠 BuildConfig.DEBUG 决定是否种 Timber DebugTree
         buildConfig = true
+        prefab = true
     }
 
     externalNativeBuild {
@@ -97,6 +104,7 @@ dependencies {
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.androidx.datastore.preferences)
     implementation(libs.timber)
+    implementation(libs.oboe)
     implementation(libs.hilt.android)
     implementation(libs.hilt.navigation.compose)
     ksp(libs.hilt.compiler)
