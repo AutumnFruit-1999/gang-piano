@@ -12,6 +12,9 @@
         android:usesCleartextTraffic="true"
         android:theme="@style/Theme.GangPiano">
 
+        <!-- 禁用 Sentry 自动初始化，改由 PianoApplication.onCreate() 手动初始化 -->
+        <meta-data android:name="io.sentry.auto-init" android:value="false" />
+
         <activity
             android:name=".MainActivity"
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|uiMode"

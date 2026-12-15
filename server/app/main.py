@@ -1993,6 +1993,14 @@ if _WEB_DIST.is_dir():
 
     app.mount("/assets", _SF(directory=str(_WEB_DIST / "assets")), name="web-assets")
 
+    @app.get("/download/apk")
+    def _download_apk():
+        apk = Path(__file__).resolve().parent.parent.parent / "android" / "app" / "build" / "outputs" / "apk" / "debug" / "app-debug.apk"
+        if not apk.is_file():
+            from fastapi.responses import JSONResponse
+            return JSONResponse({"detail": "APK 未构建"}, status_code=404)
+        return _FR(str(apk), filename="gang-piano.apk", media_type="application/vnd.android.package-archive")
+
     @app.get("/")
     def _web_index():
         return _FR(str(_WEB_DIST / "index.html"))
