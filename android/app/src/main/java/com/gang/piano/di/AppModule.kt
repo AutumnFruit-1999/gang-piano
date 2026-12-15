@@ -3,13 +3,13 @@ package com.gang.piano.di
 import android.content.Context
 import com.gang.piano.data.SettingsStore
 import com.gang.piano.data.remote.SharedOkHttp
+import com.gang.piano.ui.playback.SoundFontSynth
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
 import kotlinx.serialization.json.Json
-import com.gang.piano.ui.playback.SoundFontSynth
 import okhttp3.OkHttpClient
 import javax.inject.Singleton
 
@@ -18,9 +18,24 @@ import javax.inject.Singleton
 object AppModule {
     @Provides
     @Singleton
+    fun settingsStore(
+        @ApplicationContext context: Context,
+    ): SettingsStore = SettingsStore(context)
+
+    @Provides
+    @Singleton
+    fun appDatabase(
+        @ApplicationContext context: Context,
+    ): com.gang.piano.data.local.AppDatabase =
+        com.gang.piano.data.local.AppDatabase
+            .get(context)
+
+    @Provides
+    @Singleton
     fun soundFontSynth(
         @ApplicationContext context: Context,
     ): SoundFontSynth = SoundFontSynth(context)
+
     /** 与未纳入 Hilt 的同步调用方共用同一个实例，避免两套连接池。 */
     @Provides
     @Singleton

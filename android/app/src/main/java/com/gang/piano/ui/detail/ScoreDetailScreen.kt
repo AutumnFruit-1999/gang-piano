@@ -64,10 +64,10 @@ import com.gang.piano.data.ScoreMeta
 import com.gang.piano.domain.AudioSource
 import com.gang.piano.domain.HandMode
 import com.gang.piano.ui.PracticePreset
-import com.gang.piano.ui.library.LibraryViewModel
-import com.gang.piano.ui.practice.PracticeViewModel
 import com.gang.piano.ui.formatDuration
+import com.gang.piano.ui.library.LibraryViewModel
 import com.gang.piano.ui.midiLabel
+import com.gang.piano.ui.practice.PracticeViewModel
 import com.gang.piano.ui.theme.LeftHandColor
 import com.gang.piano.ui.theme.RightHandColor
 import com.gang.piano.ui.theme.Space
@@ -136,7 +136,14 @@ fun ScoreDetailScreen(
                     )
                     IconButton(onClick = { libraryVm.toggleFavorite(score.id) }) {
                         Icon(
-                            if (libraryVm.isFavorite(score.id)) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
+                            if (libraryVm.isFavorite(
+                                    score.id,
+                                )
+                            ) {
+                                Icons.Filled.Favorite
+                            } else {
+                                Icons.Outlined.FavoriteBorder
+                            },
                             contentDescription = "收藏",
                             tint =
                                 if (libraryVm.isFavorite(score.id)) {

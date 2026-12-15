@@ -6,6 +6,7 @@ import com.gang.piano.domain.HandMode
 /** 用户曲谱导入状态。 */
 sealed interface UserImportState {
     data object Idle : UserImportState
+
     data object Running : UserImportState
 
     data class Success(
@@ -21,6 +22,7 @@ sealed interface UserImportState {
 /** 手动导入的状态，设置页据此显示进度或错误原因。 */
 sealed interface ImportState {
     data object Idle : ImportState
+
     data object Running : ImportState
 
     data class Success(

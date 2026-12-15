@@ -40,19 +40,28 @@ class PracticeViewModel
             }
         }
 
-        fun practiceStateOf(id: String): PracticeState =
-            practiceStates[id] ?: PracticeState()
+        fun practiceStateOf(id: String): PracticeState = practiceStates[id] ?: PracticeState()
 
-        private fun persist(id: String, state: PracticeState) {
+        private fun persist(
+            id: String,
+            state: PracticeState,
+        ) {
             practiceStates[id] = state
             viewModelScope.launch(Dispatchers.IO) { practiceDao.upsert(state.toEntity(id)) }
         }
 
-        fun savePracticeState(id: String, state: PracticeState) {
+        fun savePracticeState(
+            id: String,
+            state: PracticeState,
+        ) {
             persist(id, state.copy(updatedAt = System.currentTimeMillis()))
         }
 
-        fun saveViewPrefs(scoreId: String, fingering: Boolean, pedal: Boolean) {
+        fun saveViewPrefs(
+            scoreId: String,
+            fingering: Boolean,
+            pedal: Boolean,
+        ) {
             persist(
                 scoreId,
                 practiceStateOf(scoreId).copy(
@@ -72,7 +81,10 @@ class PracticeViewModel
             )
         }
 
-        fun savePreset(scoreId: String, preset: com.gang.piano.ui.PracticePreset) {
+        fun savePreset(
+            scoreId: String,
+            preset: com.gang.piano.ui.PracticePreset,
+        ) {
             persist(
                 scoreId,
                 practiceStateOf(scoreId).copy(

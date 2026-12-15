@@ -16,7 +16,6 @@ import com.gang.piano.data.LibrarySourceFactory
 import com.gang.piano.data.MissingServerConfig
 import com.gang.piano.data.ScoreMeta
 import com.gang.piano.data.UserScoreStore
-import com.gang.piano.domain.ImportSource
 import com.gang.piano.domain.Outcome
 import com.gang.piano.domain.PracticeState
 import com.gang.piano.domain.ScoreTimeline
@@ -52,11 +51,14 @@ class LibraryViewModel
         private val sourceFactory: LibrarySourceFactory,
         private val practiceRepo: PracticeRepository,
         private val userScoreRepo: UserScoreRepository,
+        private val settingsStore: com.gang.piano.data.SettingsStore,
+        @com.gang.piano.di.IoDispatcher
+        private val ioDispatcher: kotlinx.coroutines.CoroutineDispatcher =
+            kotlinx.coroutines.Dispatchers.IO,
     ) : ViewModel() {
         private val parser = MusicXmlParser()
         private val userScoreStore = UserScoreStore(File(context.filesDir, "user-scores-data"))
         private val audioCache = AudioCache(File(context.filesDir, "audio-cache"))
-        private val settingsStore = com.gang.piano.data.SettingsStore(context)
 
         internal var source: LibrarySource? = null
             private set
@@ -80,7 +82,12 @@ class LibraryViewModel
 
         /** 是否需要配置服务器地址。 */
         val needsServerConfig: Boolean
-            get() = settingsStore.load().updateUrl.trim().isEmpty()
+            get() =
+                settingsStore
+                    .load()
+                    .updateUrl
+                    .trim()
+                    .isEmpty()
 
         /** 当前设置快照，供 UI 层读取 audioOnDemand 等设置。 */
         val settings: com.gang.piano.domain.Settings
@@ -134,16 +141,17 @@ class LibraryViewModel
 
             viewModelScope.launch {
                 try {
-                    val currentSource = withContext(Dispatchers.IO) {
-                        val base = sourceFactory.create(settings)
-                        CompositeLibrarySource(base, userScoreStore).also { source = it }
-                    }
+                    val currentSource =
+                        withContext(ioDispatcher) {
+                            val base = sourceFactory.create(settings)
+                            CompositeLibrarySource(base, userScoreStore).also { source = it }
+                        }
 
                     Timber.i("reload: 开始加载...")
-                    val result = withContext(Dispatchers.IO) { currentSource.load() }
+                    val result = withContext(ioDispatcher) { currentSource.load() }
                     Timber.i("reload: 成功, ${result.catalog.scores.size} 首曲目")
 
-                    withContext(Dispatchers.IO) {
+                    withContext(ioDispatcher) {
                         for (score in result.catalog.scores) {
                             if (isOnlineMode && !isScoreCachedInternal(score) && !score.id.startsWith("user-")) {
                                 continue
@@ -187,8 +195,7 @@ class LibraryViewModel
             viewModelScope.launch { practiceRepo.toggleFavorite(id) }
         }
 
-        fun practiceStateOf(id: String): PracticeState =
-            practiceStatesCache[id] ?: PracticeState()
+        fun practiceStateOf(id: String): PracticeState = practiceStatesCache[id] ?: PracticeState()
 
         fun loadPracticeStates() {
             viewModelScope.launch {
@@ -208,25 +215,35 @@ class LibraryViewModel
             return timelines.containsKey(scoreId)
         }
 
-        fun audioUriOf(score: ScoreMeta, kind: String): String? {
+        fun audioUriOf(
+            score: ScoreMeta,
+            kind: String,
+        ): String? {
             val path = score.audioPath(kind) ?: return null
             val settings = settingsStore.load()
             if (!settings.audioOnDemand) return source?.audioUri(score, kind)
             return audioCache.cachedFile(path)?.let { "file://${it.absolutePath}" }
         }
 
-        fun audioCached(score: ScoreMeta, kind: String): Boolean {
+        fun audioCached(
+            score: ScoreMeta,
+            kind: String,
+        ): Boolean {
             val path = score.audioPath(kind) ?: return false
             return audioCache.has(path)
         }
 
-        fun downloadAudio(score: ScoreMeta, kind: String): Boolean {
+        fun downloadAudio(
+            score: ScoreMeta,
+            kind: String,
+        ): Boolean {
             val path = score.audioPath(kind) ?: return false
-            val bytes = try {
-                source?.fileBytes(path) ?: return false
-            } catch (_: Exception) {
-                return false
-            }
+            val bytes =
+                try {
+                    source?.fileBytes(path) ?: return false
+                } catch (_: Exception) {
+                    return false
+                }
             val ok = audioCache.save(path, bytes)
             if (ok) audioCacheTick++
             return ok
@@ -236,15 +253,14 @@ class LibraryViewModel
 
         val sourceLabel: String get() = source?.label ?: "未知"
 
-        fun scoreById(id: String): ScoreMeta? =
-            library?.catalog?.scores?.firstOrNull { it.id == id }
+        fun scoreById(id: String): ScoreMeta? = library?.catalog?.scores?.firstOrNull { it.id == id }
 
         suspend fun ensureTimeline(score: ScoreMeta): Boolean {
             if (timelines.containsKey(score.id)) return true
             if (parseErrors.containsKey(score.id)) return false
             scoreDownloading = score.id
             return try {
-                val xml = withContext(Dispatchers.IO) { source?.scoreXml(score) ?: "" }
+                val xml = withContext(ioDispatcher) { source?.scoreXml(score) ?: "" }
                 if (xml.isEmpty()) {
                     parseErrors[score.id] = context.getString(R.string.error_network)
                     return false
@@ -275,7 +291,7 @@ class LibraryViewModel
 
         fun importUserScore(uri: android.net.Uri) {
             userImportState = UserImportState.Running
-            viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            viewModelScope.launch(ioDispatcher) {
                 try {
                     val bytes =
                         context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
@@ -286,13 +302,17 @@ class LibraryViewModel
                             if (idx >= 0 && cursor.moveToFirst()) cursor.getString(idx) else "imported.musicxml"
                         } ?: "imported.musicxml"
 
-                    val result = com.gang.piano.data.UserScoreImporter.inspect(name, bytes)
+                    val result =
+                        com.gang.piano.data.UserScoreImporter
+                            .inspect(name, bytes)
                     if (!result.ok || result.score == null) {
                         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
                             val reason = result.reason
-                            userImportState = UserImportState.Failed(
-                                reason?.toUserMessage(context) ?: context.getString(com.gang.piano.R.string.import_failed),
-                            )
+                            userImportState =
+                                UserImportState.Failed(
+                                    reason?.toUserMessage(context)
+                                        ?: context.getString(com.gang.piano.R.string.import_failed),
+                                )
                         }
                         return@launch
                     }
@@ -305,14 +325,15 @@ class LibraryViewModel
                 } catch (e: Exception) {
                     timber.log.Timber.e(e, "导入失败")
                     kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
-                        userImportState = UserImportState.Failed(context.getString(com.gang.piano.R.string.import_failed))
+                        userImportState =
+                            UserImportState.Failed(context.getString(com.gang.piano.R.string.import_failed))
                     }
                 }
             }
         }
 
         fun removeUserScore(id: String) {
-            viewModelScope.launch(Dispatchers.IO) {
+            viewModelScope.launch(ioDispatcher) {
                 userScoreStore.remove(id)
                 practiceRepo.removeAllFor(id)
                 withContext(Dispatchers.Main) { reload() }

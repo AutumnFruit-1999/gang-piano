@@ -7,14 +7,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.gang.piano.data.CompositeLibrarySource
-import com.gang.piano.data.ImportedLibrarySource
-import com.gang.piano.data.LibrarySourceFactory
 import com.gang.piano.data.PackImporter
 import com.gang.piano.data.PackVerifier
-import com.gang.piano.data.UserScoreStore
 import com.gang.piano.data.ZipReader
-import com.gang.piano.domain.ConnectionReport
 import com.gang.piano.domain.Outcome
 import com.gang.piano.domain.Settings
 import com.gang.piano.domain.SoundFontInfo
@@ -103,11 +98,12 @@ class SettingsViewModel
 
             if (prev.updateUrl.trim() != next.updateUrl.trim()) {
                 urlReloadJob?.cancel()
-                urlReloadJob = viewModelScope.launch {
-                    delay(1000)
-                    onLibraryNeedsReload?.invoke()
-                    if (!soundFontSynth.sf2Loaded) preloadSoundFont()
-                }
+                urlReloadJob =
+                    viewModelScope.launch {
+                        delay(1000)
+                        onLibraryNeedsReload?.invoke()
+                        if (!soundFontSynth.sf2Loaded) preloadSoundFont()
+                    }
             }
         }
 
@@ -233,9 +229,10 @@ class SettingsViewModel
                         f.writeBytes(data)
                     }
 
-                    val disk = PackVerifier.verifyFiles(check.manifest) { path ->
-                        File(tmp, path).takeIf { it.isFile }?.readBytes()
-                    }
+                    val disk =
+                        PackVerifier.verifyFiles(check.manifest) { path ->
+                            File(tmp, path).takeIf { it.isFile }?.readBytes()
+                        }
                     if (!disk.ok) {
                         withContext(Dispatchers.Main) { importState = ImportState.Failed(disk.failures) }
                         return@launch
@@ -264,7 +261,10 @@ class SettingsViewModel
             }
         }
 
-        private fun checkDiskSpace(dir: File, requiredBytes: Long): String? =
+        private fun checkDiskSpace(
+            dir: File,
+            requiredBytes: Long,
+        ): String? =
             try {
                 val stat = StatFs(dir.absolutePath)
                 val available = stat.availableBytes

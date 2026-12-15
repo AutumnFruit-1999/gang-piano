@@ -53,12 +53,12 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.gang.piano.data.ScoreMeta
 import com.gang.piano.domain.AudioSource
 import com.gang.piano.domain.HandMode
-import com.gang.piano.ui.library.LibraryViewModel
-import com.gang.piano.ui.practice.PracticeViewModel
-import com.gang.piano.ui.settings.SettingsViewModel
 import com.gang.piano.ui.formatMs
+import com.gang.piano.ui.library.LibraryViewModel
 import com.gang.piano.ui.playback.PlaybackEngine
 import com.gang.piano.ui.playback.label
+import com.gang.piano.ui.practice.PracticeViewModel
+import com.gang.piano.ui.settings.SettingsViewModel
 import com.gang.piano.ui.theme.Space
 
 @Composable
