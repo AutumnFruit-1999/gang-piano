@@ -31,38 +31,37 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.gang.piano.R
 import com.gang.piano.data.ScoreMeta
 import com.gang.piano.domain.AudioSource
 import com.gang.piano.domain.HandMode
+import com.gang.piano.domain.audio.PlaybackState
 import com.gang.piano.ui.component.GangSlider
 import com.gang.piano.ui.formatMs
 import com.gang.piano.ui.library.LibraryViewModel
-import com.gang.piano.ui.playback.PlaybackEngine
+import com.gang.piano.ui.playback.LibraryAudioResolver
 import com.gang.piano.ui.playback.label
 import com.gang.piano.ui.practice.PracticeViewModel
 import com.gang.piano.ui.settings.SettingsViewModel
 import com.gang.piano.ui.theme.Space
+import java.util.Locale
 
+@Suppress("LongMethod", "CyclomaticComplexMethod")
 @Composable
 fun ScoreScreen(
     libraryVm: LibraryViewModel,
@@ -88,34 +87,27 @@ fun ScoreScreen(
         return
     }
 
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val engine =
-        remember(score.id) {
-            PlaybackEngine(
-                context = context,
-                timeline = timeline,
-                uriForKind = { kind -> libraryVm.audioUriOf(score, kind) },
-                scope = scope,
-                soundFontSynth = settingsVm.soundFontSynth,
-            )
-        }
-    DisposableEffect(engine) { onDispose { engine.release() } }
-
-    // 应用进后台自动暂停（需求 6.4.3）
-    val lifecycleOwner = LocalLifecycleOwner.current
-    DisposableEffect(lifecycleOwner, engine) {
-        val observer =
-            LifecycleEventObserver { _, event ->
-                if (event == Lifecycle.Event.ON_STOP && engine.playing) {
-                    engine.pause()
-                }
-            }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    // 加载曲目到 PlaybackController（同一首曲重复进入只切模式）
+    val audioResolver = remember(score.id) { LibraryAudioResolver(libraryVm, score) }
+    LaunchedEffect(score.id) {
+        practiceVm.loadForScore(score.id, timeline, audioResolver)
     }
 
-    LaunchedEffect(engine) { engine.applyAudioOffset(settingsVm.settings.audioOffsetMs) }
+    // 注册生命周期观察者
+    val lifecycleOwner = LocalLifecycleOwner.current
+    LaunchedEffect(lifecycleOwner) {
+        practiceVm.observeLifecycle(lifecycleOwner)
+    }
+
+    // 收集 PlaybackController 状态
+    val playbackState by practiceVm.controller.state.collectAsState()
+    val playhead by practiceVm.controller.playheadMs.collectAsState()
+    val speed by practiceVm.controller.speed.collectAsState()
+    val audioSource by practiceVm.controller.audioSource.collectAsState()
+    val metronomeEnabled by practiceVm.controller.metronomeEnabled.collectAsState()
+
+    val playing = playbackState is PlaybackState.Playing
+    val currentMeasure = timeline.measureIndexAt(playhead)
 
     var dark by remember { mutableStateOf(false) }
     var zoom by remember { mutableFloatStateOf(0.9f) }
@@ -147,9 +139,7 @@ fun ScoreScreen(
                 )
                 Spacer(Modifier.width(Space.lg))
                 Text(
-                    "第 ${engine.currentMeasureIndex + 1} / ${timeline.measures.size} 小节 · ${formatMs(
-                        engine.playheadMs,
-                    )}",
+                    "第 ${currentMeasure + 1} / ${timeline.measures.size} 小节 · ${formatMs(playhead)}",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -172,7 +162,7 @@ fun ScoreScreen(
         Box(Modifier.weight(1f).fillMaxWidth()) {
             ScoreWebView(
                 xml = libraryVm.scoreXmlOf(score),
-                currentMeasure = engine.currentMeasureIndex,
+                currentMeasure = currentMeasure,
                 fingeringVisible = fingeringVisible,
                 pedalVisible = pedalVisible,
                 dark = dark,
@@ -219,32 +209,32 @@ fun ScoreScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(Space.sm),
                 ) {
-                    IconButton(onClick = { engine.togglePlay() }) {
+                    IconButton(onClick = { practiceVm.togglePlay() }) {
                         Icon(
-                            if (engine.playing) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                            if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow,
                             contentDescription = stringResource(R.string.cd_play_pause),
                             tint = MaterialTheme.colorScheme.primary,
                         )
                     }
-                    IconButton(onClick = { engine.restart() }) {
+                    IconButton(onClick = { practiceVm.restart() }) {
                         Icon(Icons.Filled.Replay, contentDescription = stringResource(R.string.cd_replay))
                     }
 
                     Text(
-                        stringResource(R.string.score_speed_format, "%.1f".format(engine.speed)),
+                        stringResource(R.string.score_speed_format, String.format(Locale.US, "%.1f", speed)),
                         style = MaterialTheme.typography.bodyMedium,
                     )
                     GangSlider(
-                        value = engine.speed,
-                        onValueChange = { engine.updateSpeed(it) },
+                        value = speed,
+                        onValueChange = { practiceVm.controller.setSpeed(it) },
                         valueRange = 0.5f..1.0f,
                         steps = 9,
                         modifier = Modifier.width(150.dp),
                     )
 
                     FilterChip(
-                        selected = engine.metronomeEnabled,
-                        onClick = { engine.setMetronome(!engine.metronomeEnabled) },
+                        selected = metronomeEnabled,
+                        onClick = { practiceVm.controller.setMetronome(!metronomeEnabled) },
                         label = { Text("节拍器") },
                     )
 
@@ -258,8 +248,8 @@ fun ScoreScreen(
 
                     AudioSource.entries.forEach { source ->
                         FilterChip(
-                            selected = engine.audioSource == source,
-                            onClick = { engine.switchAudioSource(source) },
+                            selected = audioSource == source,
+                            onClick = { practiceVm.controller.setAudioSource(source) },
                             label = { Text(source.label) },
                         )
                     }
@@ -295,24 +285,19 @@ fun ScoreScreen(
                     )
 
                     TextButton(onClick = {
-                        val a = engine.currentMeasureIndex
+                        val a = currentMeasure
                         val b = (a + 4).coerceAtMost(timeline.measures.lastIndex)
-                        if (a < b) engine.setLoop(a, b) else engine.setLoop(null, null)
+                        if (a < b) {
+                            practiceVm.setLoop(timeline, a, b)
+                        } else {
+                            practiceVm.controller.setLoop(null, null)
+                        }
                     }) {
                         Text(
-                            stringResource(
-                                if (engine.loopStartMs !=
-                                    null
-                                ) {
-                                    R.string.score_cancel_loop
-                                } else {
-                                    R.string.score_set_loop
-                                },
-                            ),
+                            stringResource(R.string.score_set_loop),
                         )
                     }
                 }
-                // 右侧渐隐指示器：提示可横向滚动
                 if (scrollState.maxValue > 0 && scrollState.value < scrollState.maxValue) {
                     Box(
                         Modifier

@@ -44,24 +44,20 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.gang.piano.R
 import com.gang.piano.data.ScoreMeta
@@ -71,17 +67,20 @@ import com.gang.piano.domain.HandMode
 import com.gang.piano.domain.KeyboardRange
 import com.gang.piano.domain.PianoLayout
 import com.gang.piano.domain.PracticeState
+import com.gang.piano.domain.audio.PlaybackState
 import com.gang.piano.ui.component.GangSlider
 import com.gang.piano.ui.formatMs
 import com.gang.piano.ui.library.LibraryViewModel
-import com.gang.piano.ui.playback.PlaybackEngine
+import com.gang.piano.ui.playback.LibraryAudioResolver
 import com.gang.piano.ui.playback.label
 import com.gang.piano.ui.settings.SettingsViewModel
 import com.gang.piano.ui.theme.PracticeMetrics
 import com.gang.piano.ui.theme.Space
 import com.gang.piano.ui.theme.colors
 import timber.log.Timber
+import java.util.Locale
 
+@Suppress("LongMethod", "CyclomaticComplexMethod", "LongParameterList")
 @Composable
 fun PracticeScreen(
     libraryVm: LibraryViewModel,
@@ -101,22 +100,34 @@ fun PracticeScreen(
         return
     }
 
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    // 进入时先取一次本地记录：设置按上次的样子恢复，进度只用于展示
-    val saved = remember(score.id) { libraryVm.practiceStateOf(score.id) }
+    // 进入时加载曲目到 PlaybackController（同一首曲重复进入只切模式）
+    val audioResolver = remember(score.id) { LibraryAudioResolver(libraryVm, score) }
+    LaunchedEffect(score.id) {
+        practiceVm.loadForPractice(score.id, timeline, audioResolver)
+    }
+
+    // 注册生命周期观察者：后台自动暂停 + 保存
+    val lifecycleOwner = LocalLifecycleOwner.current
+    LaunchedEffect(lifecycleOwner) {
+        practiceVm.observeLifecycle(lifecycleOwner)
+    }
+
+    val saved = remember(score.id) { practiceVm.practiceStateOf(score.id) }
     val practicedBase = saved.practicedMs
 
-    val engine =
-        remember(score.id) {
-            PlaybackEngine(
-                context = context,
-                timeline = timeline,
-                uriForKind = { kind -> libraryVm.audioUriOf(score, kind) },
-                scope = scope,
-                soundFontSynth = settingsVm.soundFontSynth,
-            )
-        }
+    // 收集 PlaybackController 状态
+    val playbackState by practiceVm.controller.state.collectAsState()
+    val playhead by practiceVm.controller.playheadMs.collectAsState()
+    val speed by practiceVm.controller.speed.collectAsState()
+    val audioSource by practiceVm.controller.audioSource.collectAsState()
+    val metronomeEnabled by practiceVm.controller.metronomeEnabled.collectAsState()
+    val practicedMs by practiceVm.controller.practicedMs.collectAsState()
+
+    val playing = playbackState is PlaybackState.Playing
+    val finished = playbackState is PlaybackState.Finished
+    val countingIn = playbackState is PlaybackState.CountingIn
+    val countInBeat = (playbackState as? PlaybackState.CountingIn)?.beat ?: 0
+    val currentMeasure = timeline.measureIndexAt(playhead)
 
     var handMode by remember { mutableStateOf(saved.handMode) }
     var rangeMode by remember { mutableStateOf(saved.keyboardRange) }
@@ -130,28 +141,43 @@ fun PracticeScreen(
     }
     val handColors =
         remember(settingsVm.settings.handColorScheme) { settingsVm.settings.handColorScheme.colors }
-    // 谱面默认收起：跟练时视线主要在落键区，需要核对时再展开
     var panelExpanded by remember { mutableStateOf(false) }
     var fullscreen by remember { mutableStateOf(false) }
     var loopA by remember { mutableStateOf(saved.loopStart.takeIf { it >= 0 }) }
     var loopB by remember { mutableStateOf(saved.loopEnd.takeIf { it >= 0 }) }
 
-    /**
-     * 保存闭包每次重组都刷新，onDispose 里读到的才是最新值——
-     * 如果直接把变量写进 DisposableEffect 的闭包，拿到的会是首次组合的旧值。
-     */
-    val saveNow = remember { mutableStateOf<() -> Unit>({}) }
-    saveNow.value = {
-        practiceVm.savePracticeState(
+    // 应用保存的设置到 controller
+    LaunchedEffect(score.id) {
+        practiceVm.controller.setSpeed(saved.speed)
+        val source = if (saved.hasRecord) saved.audioSource else settingsVm.settings.defaultAudio
+        practiceVm.controller.setAudioSource(source)
+        practiceVm.controller.setMetronome(saved.metronome)
+        if (saved.hasLoop) practiceVm.setLoop(timeline, saved.loopStart, saved.loopEnd)
+    }
+
+    // 每次状态变化更新 VM 快照（落盘由 VM 在三个触发点统一处理）
+    LaunchedEffect(
+        currentMeasure,
+        playhead,
+        speed,
+        handMode,
+        audioSource,
+        rangeMode,
+        fingeringVisible,
+        pedalVisible,
+        loopA,
+        loopB,
+    ) {
+        practiceVm.updateSnapshot(
             score.id,
             PracticeState(
-                lastMeasure = engine.currentMeasureIndex,
-                playheadMs = engine.playheadMs,
-                practicedMs = practicedBase + engine.practicedMs,
-                speed = engine.speed,
+                lastMeasure = currentMeasure,
+                playheadMs = playhead,
+                practicedMs = practicedBase + practicedMs,
+                speed = speed,
                 handMode = handMode,
-                audioSource = engine.audioSource,
-                metronome = engine.metronomeEnabled,
+                audioSource = audioSource,
+                metronome = metronomeEnabled,
                 keyboardRange = rangeMode,
                 fingering = fingeringVisible,
                 pedal = pedalVisible,
@@ -161,46 +187,14 @@ fun PracticeScreen(
         )
     }
 
-    DisposableEffect(engine) {
-        onDispose {
-            saveNow.value()
-            engine.release()
-        }
-    }
-
-    // 应用进后台自动暂停，回前台保持 Paused，不自动恢复（需求 6.4.3）
-    val lifecycleOwner = LocalLifecycleOwner.current
-    DisposableEffect(lifecycleOwner, engine) {
-        val observer =
-            LifecycleEventObserver { _, event ->
-                if (event == Lifecycle.Event.ON_STOP && engine.playing) {
-                    engine.pause()
-                    saveNow.value()
-                }
-            }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
-    }
-
-    // 暂停时也落一次盘：用户可能直接清后台，不能只等 onDispose
+    // 暂停时也落一次盘
     var playedOnce by remember { mutableStateOf(false) }
-    LaunchedEffect(engine.playing) {
-        if (engine.playing) {
+    LaunchedEffect(playing) {
+        if (playing) {
             playedOnce = true
         } else if (playedOnce) {
-            saveNow.value()
+            practiceVm.persistLatestSnapshot()
         }
-    }
-
-    LaunchedEffect(engine) {
-        engine.updateSpeed(saved.speed)
-        // 没练过时用全局默认；设置层已枚举化，这里直接用，不再 ofKey。
-        val audioSource =
-            if (saved.hasRecord) saved.audioSource else settingsVm.settings.defaultAudio
-        engine.switchAudioSource(audioSource)
-        engine.setMetronome(saved.metronome)
-        engine.applyAudioOffset(settingsVm.settings.audioOffsetMs)
-        if (saved.hasLoop) engine.setLoop(saved.loopStart, saved.loopEnd)
     }
 
     val low =
@@ -217,10 +211,7 @@ fun PracticeScreen(
             KeyboardRange.CUSTOM -> customHigh
         }.coerceIn(low + 6, 108)
 
-    val playhead = engine.playheadMs
-    val currentMeasure = engine.currentMeasureIndex
     val sounding = timeline.notesSoundingAt(playhead)
-    // 分手模式下，非当前手的琴键也不再高亮，和下落区的淡出保持一致
     val activeLeft =
         if (handMode == HandMode.RIGHT) {
             emptySet()
@@ -259,7 +250,7 @@ fun PracticeScreen(
                     playheadMs = playhead,
                     durationMs = timeline.durationMs,
                     onBack = onBack,
-                    onSeek = { engine.seekTo(it) },
+                    onSeek = { practiceVm.controller.seekTo(it) },
                 )
             }
 
@@ -295,14 +286,14 @@ fun PracticeScreen(
                     handColors = handColors,
                     modifier = Modifier.fillMaxSize(),
                 )
-                if (engine.countingIn && engine.countInBeat > 0) {
-                    CountInOverlay(beat = engine.countInBeat)
+                if (countingIn && countInBeat > 0) {
+                    CountInOverlay(beat = countInBeat)
                 }
-                if (engine.finished) {
+                if (finished) {
                     FinishedOverlay(
                         durationMs = timeline.durationMs,
                         reachedMeasure = currentMeasure + 1,
-                        onAgain = { engine.restart() },
+                        onAgain = { practiceVm.restart() },
                         onBack = onBack,
                     )
                 }
@@ -331,8 +322,14 @@ fun PracticeScreen(
 
             if (!fullscreen) {
                 ControlBar(
-                    engine = engine,
+                    playing = playing,
+                    speed = speed,
+                    audioSource = audioSource,
                     handMode = handMode,
+                    onTogglePlay = { practiceVm.togglePlay() },
+                    onRestart = { practiceVm.restart() },
+                    onSpeedChange = { practiceVm.controller.setSpeed(it) },
+                    onAudioSource = { practiceVm.controller.setAudioSource(it) },
                     onHandMode = { handMode = it },
                     rangeMode = rangeMode,
                     onRangeMode = { rangeMode = it },
@@ -347,7 +344,7 @@ fun PracticeScreen(
                     onLoopChange = { a, b ->
                         loopA = a
                         loopB = b
-                        engine.setLoop(a, b)
+                        practiceVm.setLoop(timeline, a, b)
                     },
                     onOpenScore = onOpenScore,
                     fullscreen = fullscreen,
@@ -356,8 +353,8 @@ fun PracticeScreen(
                 )
             } else {
                 FloatingPlayButton(
-                    playing = engine.playing,
-                    onToggle = { engine.togglePlay() },
+                    playing = playing,
+                    onToggle = { practiceVm.togglePlay() },
                     onExitFullscreen = { fullscreen = false },
                 )
             }
@@ -406,10 +403,17 @@ private fun TopStatusBar(
     }
 }
 
+@Suppress("LongParameterList", "LongMethod")
 @Composable
 private fun ControlBar(
-    engine: PlaybackEngine,
+    playing: Boolean,
+    speed: Float,
+    audioSource: AudioSource,
     handMode: HandMode,
+    onTogglePlay: () -> Unit,
+    onRestart: () -> Unit,
+    onSpeedChange: (Float) -> Unit,
+    onAudioSource: (AudioSource) -> Unit,
     onHandMode: (HandMode) -> Unit,
     rangeMode: KeyboardRange,
     onRangeMode: (KeyboardRange) -> Unit,
@@ -439,9 +443,8 @@ private fun ControlBar(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(Space.sm),
         ) {
-            // 演奏：最高频的操作给最大的视觉重量
             FilledIconButton(
-                onClick = { engine.togglePlay() },
+                onClick = onTogglePlay,
                 modifier = Modifier.size(PracticeMetrics.PlayButton),
                 colors =
                     IconButtonDefaults.filledIconButtonColors(
@@ -450,23 +453,23 @@ private fun ControlBar(
                     ),
             ) {
                 Icon(
-                    imageVector = if (engine.playing) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                    imageVector = if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow,
                     contentDescription =
                         stringResource(
-                            if (engine.playing) R.string.practice_pause else R.string.practice_play,
+                            if (playing) R.string.practice_pause else R.string.practice_play,
                         ),
                     modifier = Modifier.size(30.dp),
                 )
             }
 
-            IconButton(onClick = { engine.restart() }) {
+            IconButton(onClick = onRestart) {
                 Icon(Icons.Filled.Replay, contentDescription = stringResource(R.string.cd_replay))
             }
 
             GangSlider(
-                value = engine.speed,
-                onValueChange = { engine.updateSpeed(it) },
-                label = stringResource(R.string.practice_speed_format, "%.1f".format(engine.speed)),
+                value = speed,
+                onValueChange = onSpeedChange,
+                label = stringResource(R.string.practice_speed_format, String.format(Locale.US, "%.1f", speed)),
                 valueRange = 0.5f..1.0f,
                 steps = 9,
                 modifier = Modifier.width(130.dp),
@@ -484,7 +487,6 @@ private fun ControlBar(
 
             Spacer(Modifier.weight(1f))
 
-            // 音源 + 显示 + 循环等低频设置收入菜单
             Box {
                 OutlinedButton(
                     onClick = { moreOpen = true },
@@ -501,7 +503,6 @@ private fun ControlBar(
                     onDismissRequest = { moreOpen = false },
                     containerColor = MaterialTheme.colorScheme.surface,
                 ) {
-                    // 音源切换
                     Text(
                         "音源",
                         style = MaterialTheme.typography.labelMedium,
@@ -509,13 +510,12 @@ private fun ControlBar(
                         modifier = Modifier.padding(horizontal = Space.lg, vertical = Space.xs),
                     )
                     AudioSource.entries.forEach { source ->
-                        MenuToggle(source.label, engine.audioSource == source) {
-                            engine.switchAudioSource(source)
+                        MenuToggle(source.label, audioSource == source) {
+                            onAudioSource(source)
                             moreOpen = false
                         }
                     }
                     HorizontalDivider(Modifier.padding(vertical = Space.xs))
-                    // 显示设置
                     MenuToggle("指法", fingeringVisible) { onFingering(!fingeringVisible) }
                     MenuToggle("踏板", pedalVisible) { onPedal(!pedalVisible) }
                     MenuToggle("谱面", panelExpanded) {

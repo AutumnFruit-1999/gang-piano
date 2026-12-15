@@ -138,6 +138,43 @@ data class ScoreTimeline(
     }
 
     /**
+     * 落在 [fromMs, toMs) 区间内会发声的音符（含提前起音、尾部还在响的）。
+     *
+     * 二分定位起点 + 向后扫到 dur 允许的最远处。用于 FallingNotes 每帧只绘制可见窗口，
+     * 替代对全表 `for (note in notes)` 的线性扫描。
+     *
+     * "会发声" = startMs < toMs && endMs > fromMs（即区间有交集）。
+     * 回扫边界用 [longestNoteMs]：起音早于 fromMs - longestNoteMs 的音一定已结束。
+     */
+    fun notesInWindow(
+        fromMs: Long,
+        toMs: Long,
+    ): List<NoteEvent> {
+        if (fromMs >= toMs) return emptyList()
+
+        // 1. 二分找第一个 startMs >= fromMs - longestNoteMs 的位置
+        val scanStart = fromMs - longestNoteMs
+        var lo = 0
+        var hi = notes.size
+        while (lo < hi) {
+            val mid = (lo + hi) ushr 1
+            if (notes[mid].startMs < scanStart) lo = mid + 1 else hi = mid
+        }
+
+        // 2. 从 lo 开始向后扫，收集与 [fromMs, toMs) 有交集的音
+        val out = mutableListOf<NoteEvent>()
+        var i = lo
+        while (i < notes.size && notes[i].startMs < toMs) {
+            val note = notes[i]
+            if (note.endMs > fromMs) {
+                out.add(note)
+            }
+            i++
+        }
+        return out
+    }
+
+    /**
      * 给定时刻踏板是否踩下。没有踏板标记时始终为 false。
      *
      * 踏板区间一首曲子通常只有几十段，且调用方是跟着 UI 刷新走而非逐帧渲染，
