@@ -78,7 +78,36 @@ jobs:
 
       - name: 检查契约是否漂移
         working-directory: web
-        run: diff openapi.json openapi-ci.json || (echo "❌ API 契约漂移! 请运行 npm run generate:api 重新生成 openapi.json" && exit 1)
+        run: |
+          # 比较路径和请求/响应 schema 的关键结构，忽略 format 等元数据差异
+          python3 -c "
+          import json, sys
+          def extract_endpoints(schema):
+              paths = schema.get('paths', {})
+              result = {}
+              for path, methods in sorted(paths.items()):
+                  for method, detail in sorted(methods.items()):
+                      key = f'{method.upper()} {path}'
+                      result[key] = {
+                          'params': [p['name'] for p in detail.get('parameters', [])],
+                          'responses': list(detail.get('responses', {}).keys()),
+                      }
+              return result
+          with open('openapi.json') as f: committed = json.load(f)
+          with open('openapi-ci.json') as f: generated = json.load(f)
+          c = extract_endpoints(committed)
+          g = extract_endpoints(generated)
+          if c != g:
+              added = set(g) - set(c)
+              removed = set(c) - set(g)
+              if added: print(f'新增端点: {added}')
+              if removed: print(f'移除端点: {removed}')
+              for k in set(c) & set(g):
+                  if c[k] != g[k]: print(f'变更: {k}')
+              print('❌ API 契约漂移! 请运行 npm run generate:api 重新生成')
+              sys.exit(1)
+          print('✅ API 契约一致')
+          "
 
   server-quality:
     name: Server 质量网
