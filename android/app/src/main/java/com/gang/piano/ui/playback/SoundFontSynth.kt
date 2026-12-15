@@ -37,36 +37,32 @@ class SoundFontSynth(
         }
     }
 
-    // ---- native methods ----
-    private external fun nativeLoadFile(
-        path: String,
-        sampleRate: Int,
-    ): Boolean
+    // ---- native methods (B3: 旧 JNI 已无 C++ 实现，安全降级) ----
+    private fun nativeLoadFile(path: String, sampleRate: Int): Boolean {
+        Timber.w("nativeLoadFile: 旧 JNI 已移除 (B3)，SF2 加载跳过")
+        return false
+    }
 
-    private external fun nativeLoadMemory(
-        data: ByteArray,
-        sampleRate: Int,
-    ): Boolean
+    private fun nativeLoadMemory(data: ByteArray, sampleRate: Int): Boolean {
+        Timber.w("nativeLoadMemory: 旧 JNI 已移除 (B3)")
+        return false
+    }
 
-    private external fun nativeClose()
+    private fun nativeClose() {
+        Timber.d("nativeClose: no-op (B3)")
+    }
 
-    private external fun nativeNoteOn(
-        key: Int,
-        velocity: Float,
-    )
+    private fun nativeNoteOn(key: Int, velocity: Float) {}
 
-    private external fun nativeNoteOff(key: Int)
+    private fun nativeNoteOff(key: Int) {}
 
-    private external fun nativeAllNotesOff()
+    private fun nativeAllNotesOff() {}
 
-    private external fun nativeRender(
-        buffer: ShortArray,
-        frames: Int,
-    )
+    private fun nativeRender(buffer: ShortArray, frames: Int) {}
 
-    private external fun nativeActiveVoices(): Int
+    private fun nativeActiveVoices(): Int = 0
 
-    private external fun nativeSetVolume(gain: Float)
+    private fun nativeSetVolume(gain: Float) {}
 
     private var audioTrack: AudioTrack? = null
     private var renderThread: Thread? = null
