@@ -1,7 +1,7 @@
 package com.gang.piano.data
 
 import android.content.res.AssetManager
-import android.util.Log
+import timber.log.Timber
 
 /**
  * 读内置曲库包。切片期只读 assets/library 下的 full 包；
@@ -9,9 +9,8 @@ import android.util.Log
  */
 class PackReader(
     private val assets: AssetManager,
-    private val root: String = "library"
+    private val root: String = "library",
 ) : LibrarySource {
-
     override val label: String get() = "内置曲库"
 
     override fun load(): LibraryLoadResult {
@@ -25,13 +24,14 @@ class PackReader(
         }
 
         // 逐文件校验，任何一条对不上都记下来，不中断，最后一起报
-        val result = PackVerifier.verifyFiles(manifest) { path ->
-            try {
-                readBytes("$root/$path")
-            } catch (e: Exception) {
-                null
+        val result =
+            PackVerifier.verifyFiles(manifest) { path ->
+                try {
+                    readBytes("$root/$path")
+                } catch (e: Exception) {
+                    null
+                }
             }
-        }
         val failures = result.failures.toMutableList()
 
         val catalogText = readText("$root/${manifest.catalogPath}")
@@ -42,13 +42,13 @@ class PackReader(
             failures.add("catalog 中存在重复的曲目 ID")
         }
 
-        Log.i(TAG, "曲库加载完成：${catalog.scores.size} 首，校验 ${result.verified} 个文件，失败 ${failures.size}")
+        Timber.i("曲库加载完成：${catalog.scores.size} 首，校验 ${result.verified} 个文件，失败 ${failures.size}")
         return LibraryLoadResult(
             manifest = manifest,
             catalog = catalog,
             verifiedFiles = result.verified,
             failures = failures,
-            elapsedMs = System.currentTimeMillis() - begin
+            elapsedMs = System.currentTimeMillis() - begin,
         )
     }
 
@@ -60,15 +60,12 @@ class PackReader(
     override fun scoreXml(score: ScoreMeta): String = readText("$root/${score.scorePath}")
 
     /** 交给 ExoPlayer 的 asset 地址，不需要把音频拷出来。 */
-    override fun audioUri(score: ScoreMeta, kind: String): String? =
-        score.audioPath(kind)?.let { "asset:///$root/$it" }
+    override fun audioUri(
+        score: ScoreMeta,
+        kind: String,
+    ): String? = score.audioPath(kind)?.let { "asset:///$root/$it" }
 
-    override fun coverUri(score: ScoreMeta): String? =
-        score.coverPath?.let { "file:///android_asset/$root/$it" }
+    override fun coverUri(score: ScoreMeta): String? = score.coverPath?.let { "file:///android_asset/$root/$it" }
 
     override fun fileBytes(relativePath: String): ByteArray = readBytes("$root/$relativePath")
-
-    companion object {
-        private const val TAG = "PackReader"
-    }
 }

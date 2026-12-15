@@ -8,7 +8,7 @@ data class ScorePackageInfo(
     val baseVersionCode: Int,
     val packageName: String,
     val sha256: String,
-    val size: Long
+    val size: Long,
 )
 
 data class UpdateInfo(
@@ -25,7 +25,7 @@ data class UpdateInfo(
     val scoreVersions: Map<String, Int> = emptyMap(),
     val changedScores: List<String> = emptyList(),
     val deletedScores: List<String> = emptyList(),
-    val scorePackages: Map<String, ScorePackageInfo> = emptyMap()
+    val scorePackages: Map<String, ScorePackageInfo> = emptyMap(),
 ) {
     companion object {
         fun fromJson(text: String): UpdateInfo {
@@ -58,13 +58,14 @@ data class UpdateInfo(
                     val item = packageObj.optJSONObject(key) ?: continue
                     val name = item.optString("package", "")
                     if (name.isEmpty()) continue
-                    packages[key] = ScorePackageInfo(
-                        versionCode = item.optInt("versionCode", 0),
-                        baseVersionCode = item.optInt("baseVersionCode", 0),
-                        packageName = name,
-                        sha256 = item.optString("sha256", ""),
-                        size = item.optLong("size", 0)
-                    )
+                    packages[key] =
+                        ScorePackageInfo(
+                            versionCode = item.optInt("versionCode", 0),
+                            baseVersionCode = item.optInt("baseVersionCode", 0),
+                            packageName = name,
+                            sha256 = item.optString("sha256", ""),
+                            size = item.optLong("size", 0),
+                        )
                 }
             }
             return UpdateInfo(
@@ -80,7 +81,7 @@ data class UpdateInfo(
                 scoreVersions = versions,
                 changedScores = changed,
                 deletedScores = deleted,
-                scorePackages = packages
+                scorePackages = packages,
             )
         }
     }
@@ -89,28 +90,32 @@ data class UpdateInfo(
 data class UpdateCheckResult(
     val hasUpdate: Boolean,
     val info: UpdateInfo?,
-    val reason: String? = null
+    val reason: String? = null,
 )
 
-data class DownloadResult(val ok: Boolean, val reason: String? = null)
+data class DownloadResult(
+    val ok: Boolean,
+    val reason: String? = null,
+)
 
 /** 版本判断与下载校验的纯逻辑，网络请求留在 UpdateHttpClient。 */
 object UpdateChecker {
-
     fun check(
         manifestText: String,
         currentVersion: Int,
-        currentLibraryId: String = ""
+        currentLibraryId: String = "",
     ): UpdateCheckResult {
-        val info = try {
-            UpdateInfo.fromJson(manifestText)
-        } catch (e: Exception) {
-            return UpdateCheckResult(false, null, "更新清单格式错误：${e.message ?: "无法解析"}")
-        }
+        val info =
+            try {
+                UpdateInfo.fromJson(manifestText)
+            } catch (e: Exception) {
+                return UpdateCheckResult(false, null, "更新清单格式错误：${e.message ?: "无法解析"}")
+            }
         if (info.schemaVersion != 1) {
             return UpdateCheckResult(false, null, "不支持的更新清单版本：${info.schemaVersion}")
         }
-        if (currentLibraryId.isNotEmpty() && info.libraryId.isNotEmpty() &&
+        if (currentLibraryId.isNotEmpty() &&
+            info.libraryId.isNotEmpty() &&
             info.libraryId != currentLibraryId
         ) {
             return UpdateCheckResult(false, null, "更新清单的曲库 ID 不一致：${info.libraryId} != $currentLibraryId")
@@ -121,8 +126,10 @@ object UpdateChecker {
         return UpdateCheckResult(true, info)
     }
 
-    fun verifyDownload(bytes: ByteArray, info: UpdateInfo): DownloadResult =
-        verifyBytes(bytes, info.sha256, info.size)
+    fun verifyDownload(
+        bytes: ByteArray,
+        info: UpdateInfo,
+    ): DownloadResult = verifyBytes(bytes, info.sha256, info.size)
 
     /**
      * 是否走「逐曲下载再合并」。
@@ -133,7 +140,11 @@ object UpdateChecker {
             info.deletedScores.isEmpty() &&
             info.changedScores.any { info.scorePackages.containsKey(it) }
 
-    fun verifyBytes(bytes: ByteArray, sha256: String, size: Long): DownloadResult {
+    fun verifyBytes(
+        bytes: ByteArray,
+        sha256: String,
+        size: Long,
+    ): DownloadResult {
         if (bytes.size.toLong() != size) {
             return DownloadResult(false, "下载大小不符：${bytes.size} != $size")
         }

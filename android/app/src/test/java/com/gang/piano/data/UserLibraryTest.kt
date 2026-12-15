@@ -7,16 +7,31 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
 class UserLibraryTest {
-
-    private fun makeScore(id: String, title: String): ScoreMeta = ScoreMeta(
-        id = id, title = title, composer = "测试", arranger = null,
-        difficulty = "custom", keySignature = "", timeSignature = "",
-        bpm = 100, durationSec = 10, pitchLow = 60, pitchHigh = 72,
-        tags = listOf("我的导入"), coverPath = null,
-        scorePath = "user-scores/$id.musicxml", midiPath = null,
-        audio = AudioSet(null, null, null, "off", 0, 100),
-        hasFingering = false, hasPedal = false, copyright = "用户导入"
-    )
+    private fun makeScore(
+        id: String,
+        title: String,
+    ): ScoreMeta =
+        ScoreMeta(
+            id = id,
+            title = title,
+            composer = "测试",
+            arranger = null,
+            difficulty = "custom",
+            keySignature = "",
+            timeSignature = "",
+            bpm = 100,
+            durationSec = 10,
+            pitchLow = 60,
+            pitchHigh = 72,
+            tags = listOf("我的导入"),
+            coverPath = null,
+            scorePath = "user-scores/$id.musicxml",
+            midiPath = null,
+            audio = AudioSet(null, null, null, "off", 0, 100),
+            hasFingering = false,
+            hasPedal = false,
+            copyright = "用户导入",
+        )
 
     private val xml = "<score-partwise><part id=\"P1\"/></score-partwise>"
 
@@ -55,17 +70,30 @@ class UserLibraryTest {
         store.add(makeScore("user-1", "我的曲"), xml)
 
         val baseCatalog = Catalog("test", 100, listOf(makeScore("builtin", "内置曲")))
-        val base = object : LibrarySource {
-            override val label = "内置曲库"
-            override fun load() = LibraryLoadResult(
-                PackManifest(1, "test", "full", 100, "1.0.0", 0, 0, "catalog.json", emptyList()),
-                baseCatalog, 0, emptyList(), 0
-            )
-            override fun scoreXml(score: ScoreMeta) = "<base/>"
-            override fun audioUri(score: ScoreMeta, kind: String) = "asset:///audio"
-            override fun coverUri(score: ScoreMeta) = "asset:///cover"
-            override fun fileBytes(relativePath: String) = "base".toByteArray()
-        }
+        val base =
+            object : LibrarySource {
+                override val label = "内置曲库"
+
+                override fun load() =
+                    LibraryLoadResult(
+                        PackManifest(1, "test", "full", 100, "1.0.0", 0, 0, "catalog.json", emptyList()),
+                        baseCatalog,
+                        0,
+                        emptyList(),
+                        0,
+                    )
+
+                override fun scoreXml(score: ScoreMeta) = "<base/>"
+
+                override fun audioUri(
+                    score: ScoreMeta,
+                    kind: String,
+                ) = "asset:///audio"
+
+                override fun coverUri(score: ScoreMeta) = "asset:///cover"
+
+                override fun fileBytes(relativePath: String) = "base".toByteArray()
+            }
         val composite = CompositeLibrarySource(base, store)
 
         val loaded = composite.load()

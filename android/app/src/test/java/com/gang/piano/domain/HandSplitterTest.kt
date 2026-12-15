@@ -5,9 +5,11 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class HandSplitterTest {
-
-    private fun melody(pitches: List<Int>, step: Int = 4, dur: Int = 4): List<SplitNote> =
-        pitches.mapIndexed { i, p -> SplitNote(i * step, dur, p) }
+    private fun melody(
+        pitches: List<Int>,
+        step: Int = 4,
+        dur: Int = 4,
+    ): List<SplitNote> = pitches.mapIndexed { i, p -> SplitNote(i * step, dur, p) }
 
     @Test
     fun `低音区双手按分布切分而不是固定中央C`() {

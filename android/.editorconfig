@@ -1,0 +1,20 @@
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+trim_trailing_whitespace = true
+
+[*.{kt,kts}]
+ktlint_code_style = ktlint_official
+# Compose 约定 @Composable 函数用 PascalCase，与 ktlint 默认的 camelCase 规则冲突。
+# ktlint 1.5.0 的属性名是 snake_case，写成 camelCase 会静默失效。
+ktlint_function_naming_ignore_when_annotated_with = Composable
+max_line_length = 120
+
+[*.{yml,yaml,json,toml}]
+indent_size = 2
+
+[*.md]
+trim_trailing_whitespace = false

@@ -8,14 +8,13 @@ import org.json.JSONObject
  * 单曲包各自只带自己那首的文件，但 catalog 都是完整快照。
  */
 object ScorePackageMerger {
-
     fun merge(
         packJsonTexts: List<String>,
         libraryId: String,
         versionCode: Int,
         versionName: String,
         baseVersionCode: Int,
-        notes: String
+        notes: String,
     ): String {
         val files = linkedMapOf<String, JSONObject>()
         var catalogPath = "catalog.json"
@@ -32,22 +31,26 @@ object ScorePackageMerger {
             }
         }
 
-        val merged = JSONObject().apply {
-            put("schemaVersion", 1)
-            put("libraryId", libraryId)
-            put("type", "patch")
-            put("versionCode", versionCode)
-            put("versionName", versionName)
-            put("baseVersionCode", baseVersionCode)
-            put("minAppVersionCode", minAppVersionCode)
-            put("totalSize", files.values.sumOf { it.optLong("size", 0L) })
-            put("fileCount", files.size)
-            put("catalogPath", catalogPath)
-            put("notes", notes)
-            put("files", JSONArray().apply {
-                for (file in files.values) put(file)
-            })
-        }
+        val merged =
+            JSONObject().apply {
+                put("schemaVersion", 1)
+                put("libraryId", libraryId)
+                put("type", "patch")
+                put("versionCode", versionCode)
+                put("versionName", versionName)
+                put("baseVersionCode", baseVersionCode)
+                put("minAppVersionCode", minAppVersionCode)
+                put("totalSize", files.values.sumOf { it.optLong("size", 0L) })
+                put("fileCount", files.size)
+                put("catalogPath", catalogPath)
+                put("notes", notes)
+                put(
+                    "files",
+                    JSONArray().apply {
+                        for (file in files.values) put(file)
+                    },
+                )
+            }
         return merged.toString()
     }
 }

@@ -15,7 +15,6 @@ import kotlin.math.roundToLong
  * 这样 divisions 变化、backup/forward、和弦三件事不会互相干扰。
  */
 class MusicXmlParser {
-
     fun parse(input: InputStream): ScoreTimeline {
         val text = input.bufferedReader().use { it.readText() }
         return parseString(text)
@@ -70,8 +69,10 @@ class MusicXmlParser {
                     }
 
                     "direction" -> {
-                        childElements(child, "sound").firstOrNull()
-                            ?.getAttribute("tempo")?.toDoubleOrNull()
+                        childElements(child, "sound")
+                            .firstOrNull()
+                            ?.getAttribute("tempo")
+                            ?.toDoubleOrNull()
                             ?.let { t -> if (t > 0) tempoChanges.add(TempoChange(cursor, t)) }
                         val pedalNode = child.getElementsByTagName("pedal").item(0)
                         if (pedalNode != null) {
@@ -84,14 +85,20 @@ class MusicXmlParser {
                     }
 
                     "backup" -> {
-                        val d = childElements(child, "duration").firstOrNull()
-                            ?.textContent?.toDoubleOrNull() ?: 0.0
+                        val d =
+                            childElements(child, "duration")
+                                .firstOrNull()
+                                ?.textContent
+                                ?.toDoubleOrNull() ?: 0.0
                         cursor -= d / divisions
                     }
 
                     "forward" -> {
-                        val d = childElements(child, "duration").firstOrNull()
-                            ?.textContent?.toDoubleOrNull() ?: 0.0
+                        val d =
+                            childElements(child, "duration")
+                                .firstOrNull()
+                                ?.textContent
+                                ?.toDoubleOrNull() ?: 0.0
                         cursor += d / divisions
                     }
 
@@ -99,15 +106,26 @@ class MusicXmlParser {
                         // 装饰音不占时间，直接跳过
                         if (childElements(child, "chord").isEmpty() &&
                             childElements(child, "grace").isNotEmpty()
-                        ) continue
+                        ) {
+                            continue
+                        }
 
-                        val quarters = (childElements(child, "duration").firstOrNull()
-                            ?.textContent?.toDoubleOrNull() ?: 0.0) / divisions
+                        val quarters =
+                            (
+                                childElements(child, "duration")
+                                    .firstOrNull()
+                                    ?.textContent
+                                    ?.toDoubleOrNull() ?: 0.0
+                            ) / divisions
                         val isChord = childElements(child, "chord").isNotEmpty()
                         val isRest = childElements(child, "rest").isNotEmpty()
 
-                        val voice = childElements(child, "voice").firstOrNull()
-                            ?.textContent?.trim()?.toIntOrNull() ?: 1
+                        val voice =
+                            childElements(child, "voice")
+                                .firstOrNull()
+                                ?.textContent
+                                ?.trim()
+                                ?.toIntOrNull() ?: 1
 
                         val start: Double
                         if (isChord) {
@@ -122,21 +140,37 @@ class MusicXmlParser {
 
                         val pitch = childElements(child, "pitch").firstOrNull() ?: continue
                         val step = childElements(pitch, "step").firstOrNull()?.textContent?.trim() ?: continue
-                        val octave = childElements(pitch, "octave").firstOrNull()
-                            ?.textContent?.trim()?.toIntOrNull() ?: continue
-                        val alter = childElements(pitch, "alter").firstOrNull()
-                            ?.textContent?.trim()?.toIntOrNull() ?: 0
+                        val octave =
+                            childElements(pitch, "octave")
+                                .firstOrNull()
+                                ?.textContent
+                                ?.trim()
+                                ?.toIntOrNull() ?: continue
+                        val alter =
+                            childElements(pitch, "alter")
+                                .firstOrNull()
+                                ?.textContent
+                                ?.trim()
+                                ?.toIntOrNull() ?: 0
 
                         val midi = midiOf(step, alter, octave)
                         if (midi !in 0..127) continue
 
-                        val staff = childElements(child, "staff").firstOrNull()
-                            ?.textContent?.trim()?.toIntOrNull() ?: 1
+                        val staff =
+                            childElements(child, "staff")
+                                .firstOrNull()
+                                ?.textContent
+                                ?.trim()
+                                ?.toIntOrNull() ?: 1
 
                         // 指法嵌在 notations/technical 下面，得往深了找
                         val fingeringNode = child.getElementsByTagName("fingering").item(0)
-                        val fingering = fingeringNode?.textContent?.trim()?.toIntOrNull()
-                            ?.takeIf { it in 1..5 }
+                        val fingering =
+                            fingeringNode
+                                ?.textContent
+                                ?.trim()
+                                ?.toIntOrNull()
+                                ?.takeIf { it in 1..5 }
                         if (fingering != null) hasFingering = true
 
                         rawNotes.add(
@@ -148,8 +182,8 @@ class MusicXmlParser {
                                 fingering = fingering,
                                 measureIndex = index,
                                 voice = voice,
-                                order = rawNotes.size
-                            )
+                                order = rawNotes.size,
+                            ),
                         )
                     }
                 }
@@ -185,30 +219,32 @@ class MusicXmlParser {
         }
 
         // 同一时刻的音保持谱面书写顺序，和弦上下位置因此和谱面一致
-        val notes = rawNotes.sortedWith(compareBy({ it.startQuarter }, { it.order })).map { n ->
-            val startMs = tempoMap.msAt(n.startQuarter)
-            val endMs = tempoMap.msAt(n.startQuarter + n.durationQuarter)
-            NoteEvent(
-                startMs = startMs,
-                durationMs = maxOf(1L, endMs - startMs),
-                midi = n.midi,
-                hand = n.hand,
-                fingering = n.fingering,
-                measureIndex = n.measureIndex,
-                voice = n.voice
-            )
-        }
+        val notes =
+            rawNotes.sortedWith(compareBy({ it.startQuarter }, { it.order })).map { n ->
+                val startMs = tempoMap.msAt(n.startQuarter)
+                val endMs = tempoMap.msAt(n.startQuarter + n.durationQuarter)
+                NoteEvent(
+                    startMs = startMs,
+                    durationMs = maxOf(1L, endMs - startMs),
+                    midi = n.midi,
+                    hand = n.hand,
+                    fingering = n.fingering,
+                    measureIndex = n.measureIndex,
+                    voice = n.voice,
+                )
+            }
 
-        val measures = measureStarts.indices.map { i ->
-            val startMs = tempoMap.msAt(measureStarts[i])
-            val endMs = tempoMap.msAt(measureEnds[i])
-            MeasureInfo(
-                index = i,
-                startMs = startMs,
-                durationMs = maxOf(1L, endMs - startMs),
-                beats = measureBeats[i]
-            )
-        }
+        val measures =
+            measureStarts.indices.map { i ->
+                val startMs = tempoMap.msAt(measureStarts[i])
+                val endMs = tempoMap.msAt(measureEnds[i])
+                MeasureInfo(
+                    index = i,
+                    startMs = startMs,
+                    durationMs = maxOf(1L, endMs - startMs),
+                    beats = measureBeats[i],
+                )
+            }
 
         return ScoreTimeline(
             notes = notes,
@@ -217,7 +253,7 @@ class MusicXmlParser {
             durationMs = notes.maxOf { it.endMs },
             hasFingering = hasFingering,
             hasPedal = hasPedal,
-            pedalSegments = pedalSegments
+            pedalSegments = pedalSegments,
         )
     }
 
@@ -231,19 +267,21 @@ class MusicXmlParser {
             factory.setFeature("http://xml.org/sax/features/external-parameter-entities", false)
         }
 
-        val builder = try {
-            factory.newDocumentBuilder()
-        } catch (e: Exception) {
-            throw MusicXmlException("解析器初始化失败：${e.message}", e)
-        }
+        val builder =
+            try {
+                factory.newDocumentBuilder()
+            } catch (e: Exception) {
+                throw MusicXmlException("解析器初始化失败：${e.message}", e)
+            }
         // 谱面带 DOCTYPE 时，喂一个空 DTD，避免联网卡住
         builder.setEntityResolver { _, _ -> InputSource(StringReader("")) }
 
-        val doc = try {
-            builder.parse(InputSource(StringReader(xml)))
-        } catch (e: Exception) {
-            throw MusicXmlException("谱面损坏，XML 无法解析：${e.message}", e)
-        }
+        val doc =
+            try {
+                builder.parse(InputSource(StringReader(xml)))
+            } catch (e: Exception) {
+                throw MusicXmlException("谱面损坏，XML 无法解析：${e.message}", e)
+            }
         return doc.documentElement ?: throw MusicXmlException("谱面内容为空")
     }
 
@@ -257,20 +295,27 @@ class MusicXmlParser {
         return out
     }
 
-    private fun childElements(el: Element, tag: String): List<Element> =
-        elementChildren(el).filter { it.tagName == tag }
+    private fun childElements(
+        el: Element,
+        tag: String,
+    ): List<Element> = elementChildren(el).filter { it.tagName == tag }
 
-    private fun midiOf(step: String, alter: Int, octave: Int): Int {
-        val base = when (step) {
-            "C" -> 0
-            "D" -> 2
-            "E" -> 4
-            "F" -> 5
-            "G" -> 7
-            "A" -> 9
-            "B" -> 11
-            else -> return -1
-        }
+    private fun midiOf(
+        step: String,
+        alter: Int,
+        octave: Int,
+    ): Int {
+        val base =
+            when (step) {
+                "C" -> 0
+                "D" -> 2
+                "E" -> 4
+                "F" -> 5
+                "G" -> 7
+                "A" -> 9
+                "B" -> 11
+                else -> return -1
+            }
         return (octave + 1) * 12 + base + alter
     }
 
@@ -282,24 +327,33 @@ class MusicXmlParser {
         val fingering: Int?,
         val measureIndex: Int,
         val voice: Int,
-        val order: Int
+        val order: Int,
     )
 
-    private data class TempoChange(val quarter: Double, val bpm: Double)
+    private data class TempoChange(
+        val quarter: Double,
+        val bpm: Double,
+    )
 
-    private data class PedalMark(val quarter: Double, val start: Boolean)
+    private data class PedalMark(
+        val quarter: Double,
+        val start: Boolean,
+    )
 
     /** 分段积分的速度表：一个四分音符 = 60000/bpm 毫秒。 */
-    private class TempoMap(changes: List<TempoChange>) {
+    private class TempoMap(
+        changes: List<TempoChange>,
+    ) {
         private val points: List<TempoChange>
 
         init {
             val sorted = changes.filter { it.bpm > 0 }.sortedBy { it.quarter }
-            points = if (sorted.isEmpty() || sorted.first().quarter > 0.0) {
-                listOf(TempoChange(0.0, 120.0)) + sorted
-            } else {
-                sorted
-            }
+            points =
+                if (sorted.isEmpty() || sorted.first().quarter > 0.0) {
+                    listOf(TempoChange(0.0, 120.0)) + sorted
+                } else {
+                    sorted
+                }
         }
 
         fun bpmAt(quarter: Double): Double {

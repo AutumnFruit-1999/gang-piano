@@ -8,13 +8,13 @@ data class MergePlan(
     val filesToWrite: Map<String, ByteArray>,
     val pathsToDelete: List<String>,
     val versionCode: Int,
-    val scoreCount: Int
+    val scoreCount: Int,
 )
 
 data class MergeResult(
     val ok: Boolean,
     val reasons: List<String>,
-    val plan: MergePlan?
+    val plan: MergePlan?,
 )
 
 /**
@@ -22,13 +22,12 @@ data class MergeResult(
  * 按需求 7.7 的累积增量约定，增量包里的 catalog 是完整快照。
  */
 object PackMerger {
-
     fun plan(
         currentManifest: PackManifest,
         currentCatalog: Catalog,
         patchManifest: PackManifest,
         patchEntries: Map<String, ByteArray>,
-        currentVersion: Int
+        currentVersion: Int,
     ): MergeResult {
         val reasons = mutableListOf<String>()
         if (patchManifest.type != "patch") {
@@ -52,12 +51,13 @@ object PackMerger {
         if (catalogBytes == null) {
             reasons.add("增量包缺少 ${patchManifest.catalogPath}")
         } else {
-            newCatalog = try {
-                Catalog.fromJson(String(catalogBytes, Charsets.UTF_8))
-            } catch (e: Exception) {
-                reasons.add("catalog.json 格式错误：${e.message ?: "无法解析"}")
-                null
-            }
+            newCatalog =
+                try {
+                    Catalog.fromJson(String(catalogBytes, Charsets.UTF_8))
+                } catch (e: Exception) {
+                    reasons.add("catalog.json 格式错误：${e.message ?: "无法解析"}")
+                    null
+                }
             if (newCatalog != null) {
                 val ids = newCatalog.scores.map { it.id }
                 if (ids.size != ids.toSet().size) {
@@ -74,36 +74,39 @@ object PackMerger {
         }
         for (f in patchManifest.files) merged[f.path] = f
 
-        val rewritten = JSONObject().apply {
-            put("schemaVersion", 1)
-            put("libraryId", currentManifest.libraryId)
-            put("type", "full")
-            put("versionCode", patchManifest.versionCode)
-            put("versionName", patchManifest.versionName)
-            put("minAppVersionCode", patchManifest.minAppVersionCode)
-            put("createdAt", patchManifest.createdAt.ifEmpty { currentManifest.createdAt })
-            put("totalSize", merged.values.sumOf { it.size })
-            put("fileCount", merged.size)
-            put("catalogPath", "catalog.json")
-            put("notes", patchManifest.notes)
-            val arr = JSONArray()
-            for (f in merged.values) {
-                arr.put(JSONObject().apply {
-                    put("path", f.path)
-                    put("sha256", f.sha256)
-                    put("size", f.size)
-                    put("kind", f.kind)
-                })
+        val rewritten =
+            JSONObject().apply {
+                put("schemaVersion", 1)
+                put("libraryId", currentManifest.libraryId)
+                put("type", "full")
+                put("versionCode", patchManifest.versionCode)
+                put("versionName", patchManifest.versionName)
+                put("minAppVersionCode", patchManifest.minAppVersionCode)
+                put("createdAt", patchManifest.createdAt.ifEmpty { currentManifest.createdAt })
+                put("totalSize", merged.values.sumOf { it.size })
+                put("fileCount", merged.size)
+                put("catalogPath", "catalog.json")
+                put("notes", patchManifest.notes)
+                val arr = JSONArray()
+                for (f in merged.values) {
+                    arr.put(
+                        JSONObject().apply {
+                            put("path", f.path)
+                            put("sha256", f.sha256)
+                            put("size", f.size)
+                            put("kind", f.kind)
+                        },
+                    )
+                }
+                put("files", arr)
             }
-            put("files", arr)
-        }
 
         val writes = patchEntries.toMutableMap()
         writes["pack.json"] = rewritten.toString().toByteArray(Charsets.UTF_8)
         return MergeResult(
             ok = true,
             reasons = emptyList(),
-            plan = MergePlan(writes, deletedPaths.toList(), patchManifest.versionCode, newCatalog!!.scores.size)
+            plan = MergePlan(writes, deletedPaths.toList(), patchManifest.versionCode, newCatalog!!.scores.size),
         )
     }
 }

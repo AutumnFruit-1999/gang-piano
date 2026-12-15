@@ -1,14 +1,22 @@
 package com.gang.piano.domain
 
 /** 一个待分手的音符：已量化到网格上的起点、时长与音高。 */
-data class SplitNote(val start: Int, val dur: Int, val midi: Int)
+data class SplitNote(
+    val start: Int,
+    val dur: Int,
+    val midi: Int,
+)
 
 sealed interface HandSplit {
     /** 低于 [threshold] 的音归左手（staff 2），其余归右手（staff 1）。 */
-    data class Split(val threshold: Int) : HandSplit
+    data class Split(
+        val threshold: Int,
+    ) : HandSplit
 
     /** 整首只有一个声部，全部放进指定谱表（1 右手 / 2 左手）。 */
-    data class Single(val staff: Int) : HandSplit
+    data class Single(
+        val staff: Int,
+    ) : HandSplit
 }
 
 /**
@@ -23,7 +31,6 @@ sealed interface HandSplit {
  *    音域间隙；不达标就退回中央 C，避免被一两个离群低音带跑。
  */
 object HandSplitter {
-
     const val DEFAULT_THRESHOLD = 60
     private const val SINGLE_HAND_MEDIAN = 55
 
@@ -92,8 +99,9 @@ object HandSplitter {
             if (weightAbove == 0.0) break
             val meanBelow = sumBelow / weightBelow
             val meanAbove = (sumAll - sumBelow) / weightAbove
-            val between = weightBelow * weightAbove *
-                (meanBelow - meanAbove) * (meanBelow - meanAbove)
+            val between =
+                weightBelow * weightAbove *
+                    (meanBelow - meanAbove) * (meanBelow - meanAbove)
             if (between > best) {
                 best = between
                 bestThreshold = t
@@ -103,7 +111,10 @@ object HandSplitter {
     }
 
     /** 切点两侧都要有足够音符、且音域之间要留出空隙，否则退回默认阈值。 */
-    private fun validate(threshold: Int, sortedPitches: List<Int>): Int {
+    private fun validate(
+        threshold: Int,
+        sortedPitches: List<Int>,
+    ): Int {
         val below = sortedPitches.count { it < threshold }
         if (below == 0 || below == sortedPitches.size) return DEFAULT_THRESHOLD
 

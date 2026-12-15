@@ -15,13 +15,12 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -38,12 +37,16 @@ import com.gang.piano.ui.theme.Space
 import kotlin.math.roundToInt
 
 @Composable
-fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit) {
+fun SettingsScreen(
+    vm: AppViewModel,
+    onBack: () -> Unit,
+) {
     val library = vm.library
     val settings = vm.settings
-    val pickZip = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
-        if (uri != null) vm.importPack(uri)
-    }
+    val pickZip =
+        rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+            if (uri != null) vm.importPack(uri)
+        }
 
     Column(Modifier.fillMaxSize()) {
         Surface(color = MaterialTheme.colorScheme.surface, tonalElevation = 1.dp, shadowElevation = 2.dp) {
@@ -54,14 +57,14 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit) {
                 Text(
                     "设置",
                     style = MaterialTheme.typography.titleLarge,
-                    modifier = Modifier.align(Alignment.Center)
+                    modifier = Modifier.align(Alignment.Center),
                 )
             }
         }
 
         Column(
             Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(Space.lg),
-            verticalArrangement = Arrangement.spacedBy(Space.xl)
+            verticalArrangement = Arrangement.spacedBy(Space.xl),
         ) {
             Section("曲库") {
                 Card(Modifier.fillMaxWidth()) {
@@ -82,18 +85,23 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit) {
                         Spacer(Modifier.height(Space.xs))
                         Text("正在校验并导入曲库包…", style = MaterialTheme.typography.bodySmall)
                     }
-                    is ImportState.Success -> Text(
-                        "导入成功：v${state.version}，${state.scoreCount} 首曲目已生效",
-                        color = MaterialTheme.colorScheme.primary,
-                        style = MaterialTheme.typography.bodyMedium
-                    )
-                    is ImportState.Failed -> Column {
-                        Text("导入失败：", color = MaterialTheme.colorScheme.error)
-                        for (reason in state.reasons) {
-                            Text("· $reason", color = MaterialTheme.colorScheme.error,
-                                style = MaterialTheme.typography.bodySmall)
+                    is ImportState.Success ->
+                        Text(
+                            "导入成功：v${state.version}，${state.scoreCount} 首曲目已生效",
+                            color = MaterialTheme.colorScheme.primary,
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    is ImportState.Failed ->
+                        Column {
+                            Text("导入失败：", color = MaterialTheme.colorScheme.error)
+                            for (reason in state.reasons) {
+                                Text(
+                                    "· $reason",
+                                    color = MaterialTheme.colorScheme.error,
+                                    style = MaterialTheme.typography.bodySmall,
+                                )
+                            }
                         }
-                    }
                     ImportState.Idle -> Unit
                 }
 
@@ -110,7 +118,7 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit) {
                 Text(
                     "导入包需为 full 全量包，逐文件 SHA-256 校验失败会保留当前曲库。",
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
 
@@ -121,7 +129,7 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit) {
                 Text(
                     "开启后音轨不直接播放，需要在曲目详情页点「下载音频」；已下载的会保留在本机。",
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Spacer(Modifier.height(Space.sm))
                 Text("默认播放类型", style = MaterialTheme.typography.bodyMedium)
@@ -131,7 +139,7 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit) {
                         FilterChip(
                             selected = settings.defaultAudio == key,
                             onClick = { vm.updateSettings { it.copy(defaultAudio = key) } },
-                            label = { Text(label) }
+                            label = { Text(label) },
                         )
                     }
                 }
@@ -142,12 +150,12 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit) {
                     onValueChange = { vm.updateSettings { s -> s.copy(audioOffsetMs = it.roundToInt()) } },
                     valueRange = -300f..300f,
                     steps = 11,
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth(),
                 )
                 Text(
                     "下次进入五线谱页或跟练页生效。",
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
 
@@ -161,28 +169,29 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit) {
                 Text(
                     "没有练习记录的曲目按这里的默认值显示；练过之后以练习记录为准。",
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Spacer(Modifier.height(Space.sm))
                 Text("左右手配色", style = MaterialTheme.typography.bodyMedium)
                 Row(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
-                    val colorLabels = mapOf(
-                        "blue_orange" to "蓝/橙",
-                        "green_purple" to "绿/紫",
-                        "red_teal" to "红/青"
-                    )
+                    val colorLabels =
+                        mapOf(
+                            "blue_orange" to "蓝/橙",
+                            "green_purple" to "绿/紫",
+                            "red_teal" to "红/青",
+                        )
                     for ((key, label) in colorLabels) {
                         FilterChip(
                             selected = settings.handColorScheme == key,
                             onClick = { vm.updateSettings { s -> s.copy(handColorScheme = key) } },
-                            label = { Text(label) }
+                            label = { Text(label) },
                         )
                     }
                 }
                 Text(
                     "三组配色都通过了色弱友好对比度测试，重新进入练习页面后生效。",
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
 
@@ -193,12 +202,12 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit) {
                     label = { Text("服务器地址") },
                     placeholder = { Text("http://192.168.1.10:9999") },
                     singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth(),
                 )
                 Spacer(Modifier.height(Space.sm))
                 OutlinedButton(
                     onClick = { vm.testConnection() },
-                    enabled = settings.updateUrl.isNotBlank()
+                    enabled = settings.updateUrl.isNotBlank(),
                 ) { Text("测试连接") }
                 // 显示连接测试结果
                 val testResult = vm.connectionTestResult
@@ -207,11 +216,12 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit) {
                     Text(
                         testResult,
                         style = MaterialTheme.typography.bodySmall,
-                        color = when {
-                            testResult.startsWith("✅") -> MaterialTheme.colorScheme.primary
-                            testResult.startsWith("⏳") -> MaterialTheme.colorScheme.onSurfaceVariant
-                            else -> MaterialTheme.colorScheme.error
-                        }
+                        color =
+                            when {
+                                testResult.startsWith("✅") -> MaterialTheme.colorScheme.primary
+                                testResult.startsWith("⏳") -> MaterialTheme.colorScheme.onSurfaceVariant
+                                else -> MaterialTheme.colorScheme.error
+                            },
                     )
                 }
                 Spacer(Modifier.height(Space.xs))
@@ -222,19 +232,22 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit) {
                     Text(
                         "❌ ${onlineError ?: errText}",
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error
+                        color = MaterialTheme.colorScheme.error,
                     )
                 } else {
                     Text(
-                        if (vm.isOnlineMode)
+                        if (vm.isOnlineMode) {
                             "✅ 在线模式已启用。返回曲库页下拉刷新获取最新曲目。"
-                        else
-                            "填写服务器地址后，曲目将从服务器在线获取。",
+                        } else {
+                            "填写服务器地址后，曲目将从服务器在线获取。"
+                        },
                         style = MaterialTheme.typography.bodySmall,
-                        color = if (vm.isOnlineMode)
-                            MaterialTheme.colorScheme.primary
-                        else
-                            MaterialTheme.colorScheme.onSurfaceVariant
+                        color =
+                            if (vm.isOnlineMode) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
                     )
                 }
             }
@@ -246,18 +259,18 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit) {
                 val useSynth = !sf2.sf2Loaded
                 Row(
                     Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
                     RadioButton(
                         selected = useSynth,
-                        onClick = { /* 加法合成是默认后备 */ }
+                        onClick = { /* 加法合成是默认后备 */ },
                     )
                     Column(Modifier.weight(1f).padding(start = Space.xs)) {
                         Text("加法合成（内置）", style = MaterialTheme.typography.bodyMedium)
                         Text(
                             "数学合成钢琴音色，无需下载，音质较简单",
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                 }
@@ -272,7 +285,7 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit) {
                     val sizeMb = "%.1f".format(font.size / (1024.0 * 1024.0))
                     Row(
                         Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
                         RadioButton(
                             selected = isCurrent,
@@ -281,24 +294,28 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit) {
                                     vm.switchSoundFont(font.filename)
                                 }
                             },
-                            enabled = downloading == null
+                            enabled = downloading == null,
                         )
                         Column(Modifier.weight(1f).padding(start = Space.xs)) {
                             Text(
                                 font.label,
                                 style = MaterialTheme.typography.bodyMedium,
                                 fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Normal,
-                                color = if (isCurrent) MaterialTheme.colorScheme.primary
-                                        else MaterialTheme.colorScheme.onSurface
+                                color =
+                                    if (isCurrent) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurface
+                                    },
                             )
                             if (isDownloading) {
                                 Text(
                                     sf2.loadStatus,
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.tertiary
+                                    color = MaterialTheme.colorScheme.tertiary,
                                 )
                                 LinearProgressIndicator(
-                                    Modifier.fillMaxWidth().height(2.dp).padding(top = 2.dp)
+                                    Modifier.fillMaxWidth().height(2.dp).padding(top = 2.dp),
                                 )
                             } else {
                                 Text(
@@ -308,7 +325,7 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit) {
                                         if (font.description.isNotEmpty()) append(" · ${font.description}")
                                     },
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
                         }
@@ -322,7 +339,7 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit) {
                     Text(
                         "❌ $err",
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error
+                        color = MaterialTheme.colorScheme.error,
                     )
                 }
 
@@ -335,13 +352,13 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit) {
                     Text(
                         "配置服务器地址后，可从服务器下载高品质钢琴音色",
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
                 Text(
                     "管理员可在后台上传更多 SF2 音色文件到服务器",
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
 
@@ -350,7 +367,7 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit) {
                 Text(
                     "曲谱版权归原作者所有，导入的曲库包与曲谱请自行确认版权，仅限个人使用。",
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
         }
@@ -358,7 +375,10 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit) {
 }
 
 @Composable
-private fun Section(title: String, content: @Composable () -> Unit) {
+private fun Section(
+    title: String,
+    content: @Composable () -> Unit,
+) {
     Column(verticalArrangement = Arrangement.spacedBy(Space.sm)) {
         Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
         content()
@@ -366,11 +386,15 @@ private fun Section(title: String, content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun SwitchRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+private fun SwitchRow(
+    label: String,
+    checked: Boolean,
+    onChange: (Boolean) -> Unit,
+) {
     Row(
         Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
+        horizontalArrangement = Arrangement.SpaceBetween,
     ) {
         Text(label, style = MaterialTheme.typography.bodyMedium)
         Switch(checked = checked, onCheckedChange = onChange)

@@ -10,7 +10,6 @@ import org.junit.Test
  * 规则：侧栏数字必须等于点进去能看到的曲目数。
  */
 class LibraryCountsTest {
-
     private val library = setOf("beethoven-ode", "twinkle-user", "lowreg-user")
 
     @Test

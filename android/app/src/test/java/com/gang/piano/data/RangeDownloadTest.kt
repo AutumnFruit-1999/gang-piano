@@ -4,7 +4,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class RangeDownloadTest {
-
     @Test
     fun `分段规划覆盖全部字节且不越界`() {
         val chunks = RangePlanner.chunks(1000L, 300L)
@@ -27,7 +26,8 @@ class RangeDownloadTest {
 
     @Test
     fun `更新清单带细粒度曲目版本`() {
-        val text = """
+        val text =
+            """
             {
               "schemaVersion": 1,
               "libraryId": "gang-piano-library",
@@ -40,7 +40,7 @@ class RangeDownloadTest {
               "scoreVersions": {"score-a": 103, "score-b": 104},
               "changedScores": ["score-b"]
             }
-        """.trimIndent()
+            """.trimIndent()
 
         val info = UpdateInfo.fromJson(text)
         assertEquals(2, info.scoreVersions.size)

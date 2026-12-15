@@ -4,18 +4,17 @@ package com.gang.piano.ui.library
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -46,10 +45,9 @@ import androidx.compose.material.icons.filled.ViewList
 import androidx.compose.material.icons.outlined.CloudDownload
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -59,6 +57,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -69,6 +68,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -84,27 +84,39 @@ import com.gang.piano.ui.theme.LeftHandColor
 import com.gang.piano.ui.theme.RightHandColor
 import com.gang.piano.ui.theme.Space
 
-private enum class Entry(val label: String) {
-    ALL("全部曲谱"), FAVORITES("我的收藏"), RECENT("最近练习"), IMPORTED("我的导入")
+private enum class Entry(
+    val label: String,
+) {
+    ALL("全部曲谱"),
+    FAVORITES("我的收藏"),
+    RECENT("最近练习"),
+    IMPORTED("我的导入"),
 }
 
-private enum class Sort(val label: String) {
-    DEFAULT("默认"), TITLE("曲名"), DIFFICULTY("难度"), RECENT("最近添加"), PRACTICE("最近练习")
+private enum class Sort(
+    val label: String,
+) {
+    DEFAULT("默认"),
+    TITLE("曲名"),
+    DIFFICULTY("难度"),
+    RECENT("最近添加"),
+    PRACTICE("最近练习"),
 }
 
-private val DIFFICULTIES = listOf(
-    "beginner" to "入门",
-    "elementary" to "初级",
-    "intermediate" to "中级",
-    "advanced" to "高级"
-)
+private val DIFFICULTIES =
+    listOf(
+        "beginner" to "入门",
+        "elementary" to "初级",
+        "intermediate" to "中级",
+        "advanced" to "高级",
+    )
 
 @Composable
 fun LibraryScreen(
     vm: AppViewModel,
     library: LibraryLoadResult,
     onOpenScore: (ScoreMeta) -> Unit,
-    onOpenSettings: () -> Unit
+    onOpenSettings: () -> Unit,
 ) {
     var query by remember { mutableStateOf("") }
     var entry by remember { mutableStateOf(Entry.ALL) }
@@ -114,9 +126,10 @@ fun LibraryScreen(
     var listMode by remember { mutableStateOf(false) }
     // 长按导入曲谱不直接删，先弹确认——误触代价是整首曲子连同练习记录
     var pendingDelete by remember { mutableStateOf<ScoreMeta?>(null) }
-    val pickScore = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
-        if (uri != null) vm.importUserScore(uri)
-    }
+    val pickScore =
+        rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+            if (uri != null) vm.importUserScore(uri)
+        }
 
     val all = library.catalog.scores
     val userCount = all.count { it.id.startsWith("user-") }
@@ -130,32 +143,38 @@ fun LibraryScreen(
     val favIds = vm.favorites.toList()
     val favoriteCount = countInLibrary(favIds, libraryIds)
     val recentCount = countInLibrary(recentIds, libraryIds)
-    val filtered = remember(query, entry, difficulties, selectedTags, sort, favIds, recentIds) {
-        var list = all
-        if (entry == Entry.FAVORITES) list = list.filter { vm.isFavorite(it.id) }
-        if (entry == Entry.IMPORTED) list = list.filter { it.id.startsWith("user-") }
-        if (entry == Entry.RECENT) {
-            list = recentIds.mapNotNull { id -> list.firstOrNull { it.id == id } }
-        }
-        if (difficulties.isNotEmpty()) list = list.filter { it.difficulty in difficulties }
-        if (selectedTags.isNotEmpty()) list = list.filter { score ->
-            selectedTags.all { tag -> tag in score.tags }
-        }
-        if (query.isNotBlank()) {
-            val q = query.trim()
-            list = list.filter {
-                it.title.contains(q, ignoreCase = true) || it.composer.contains(q, ignoreCase = true)
+    val filtered =
+        remember(query, entry, difficulties, selectedTags, sort, favIds, recentIds) {
+            var list = all
+            if (entry == Entry.FAVORITES) list = list.filter { vm.isFavorite(it.id) }
+            if (entry == Entry.IMPORTED) list = list.filter { it.id.startsWith("user-") }
+            if (entry == Entry.RECENT) {
+                list = recentIds.mapNotNull { id -> list.firstOrNull { it.id == id } }
+            }
+            if (difficulties.isNotEmpty()) list = list.filter { it.difficulty in difficulties }
+            if (selectedTags.isNotEmpty()) {
+                list =
+                    list.filter { score ->
+                        selectedTags.all { tag -> tag in score.tags }
+                    }
+            }
+            if (query.isNotBlank()) {
+                val q = query.trim()
+                list =
+                    list.filter {
+                        it.title.contains(q, ignoreCase = true) || it.composer.contains(q, ignoreCase = true)
+                    }
+            }
+            when (sort) {
+                Sort.TITLE -> list.sortedBy { it.title }
+                Sort.DIFFICULTY -> list.sortedBy { DIFFICULTIES.indexOfFirst { d -> d.first == it.difficulty } }
+                Sort.PRACTICE ->
+                    list.sortedBy { score ->
+                        recentIds.indexOf(score.id).let { if (it < 0) Int.MAX_VALUE else it }
+                    }
+                else -> list
             }
         }
-        when (sort) {
-            Sort.TITLE -> list.sortedBy { it.title }
-            Sort.DIFFICULTY -> list.sortedBy { DIFFICULTIES.indexOfFirst { d -> d.first == it.difficulty } }
-            Sort.PRACTICE -> list.sortedBy { score ->
-                recentIds.indexOf(score.id).let { if (it < 0) Int.MAX_VALUE else it }
-            }
-            else -> list
-        }
-    }
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val wide = maxWidth > com.gang.piano.ui.theme.WindowSize.MediumMax
@@ -171,28 +190,31 @@ fun LibraryScreen(
                 onToggleListMode = { listMode = !listMode },
                 onOpenSettings = onOpenSettings,
                 onImportScore = { pickScore.launch("*/*") },
-                resultCount = filtered.size
+                resultCount = filtered.size,
             )
 
             when (val state = vm.userImportState) {
-                UserImportState.Running -> Text(
-                    "正在导入曲谱…",
-                    modifier = Modifier.padding(horizontal = Space.xl, vertical = Space.sm),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                is UserImportState.Success -> Text(
-                    "已导入「${state.title}」",
-                    modifier = Modifier.padding(horizontal = Space.xl, vertical = Space.sm),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.primary
-                )
-                is UserImportState.Failed -> Text(
-                    "导入失败：${state.reason}",
-                    modifier = Modifier.padding(horizontal = Space.xl, vertical = Space.sm),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.error
-                )
+                UserImportState.Running ->
+                    Text(
+                        "正在导入曲谱…",
+                        modifier = Modifier.padding(horizontal = Space.xl, vertical = Space.sm),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                is UserImportState.Success ->
+                    Text(
+                        "已导入「${state.title}」",
+                        modifier = Modifier.padding(horizontal = Space.xl, vertical = Space.sm),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                is UserImportState.Failed ->
+                    Text(
+                        "导入失败：${state.reason}",
+                        modifier = Modifier.padding(horizontal = Space.xl, vertical = Space.sm),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
                 UserImportState.Idle -> Unit
             }
 
@@ -214,14 +236,14 @@ fun LibraryScreen(
                         favoriteCount = favoriteCount,
                         practicedCount = recentCount,
                         userCount = userCount,
-                        modifier = Modifier.width(248.dp)
+                        modifier = Modifier.width(248.dp),
                     )
                 }
 
                 PullToRefreshBox(
                     isRefreshing = vm.loading,
                     onRefresh = { vm.reload() },
-                    modifier = Modifier.weight(1f).fillMaxSize()
+                    modifier = Modifier.weight(1f).fillMaxSize(),
                 ) {
                     // 显示连接错误
                     val errMsg = vm.error
@@ -229,13 +251,19 @@ fun LibraryScreen(
                         Column(
                             Modifier.fillMaxSize().padding(Space.xl),
                             verticalArrangement = Arrangement.Center,
-                            horizontalAlignment = Alignment.CenterHorizontally
+                            horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
-                            Text("⚠️ 加载失败", style = MaterialTheme.typography.titleMedium,
-                                color = MaterialTheme.colorScheme.error)
+                            Text(
+                                "⚠️ 加载失败",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.error,
+                            )
                             Spacer(Modifier.height(Space.md))
-                            Text(errMsg, style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.error)
+                            Text(
+                                errMsg,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.error,
+                            )
                             Spacer(Modifier.height(Space.lg))
                             OutlinedButton(onClick = { vm.reload() }) {
                                 Text("重试")
@@ -245,34 +273,38 @@ fun LibraryScreen(
                         Column(Modifier.fillMaxSize()) {
                             Box(Modifier.weight(1f)) {
                                 EmptyState(
-                                    hasFilter = query.isNotBlank() ||
-                                        difficulties.isNotEmpty() ||
-                                        selectedTags.isNotEmpty() ||
-                                        entry != Entry.ALL,
+                                    hasFilter =
+                                        query.isNotBlank() ||
+                                            difficulties.isNotEmpty() ||
+                                            selectedTags.isNotEmpty() ||
+                                            entry != Entry.ALL,
                                     importedEmpty = entry == Entry.IMPORTED,
                                     onClear = {
                                         query = ""
                                         difficulties = emptySet()
                                         selectedTags = emptySet()
                                         entry = Entry.ALL
-                                    }
+                                    },
                                 )
                             }
                         }
                     } else {
                         LazyVerticalGrid(
-                            columns = GridCells.Fixed(
-                                when {
-                                    listMode -> 1
-                                    wide -> 4
-                                    medium -> 3
-                                    else -> 2
-                                }
-                            ),
-                            contentPadding = androidx.compose.foundation.layout.PaddingValues(Space.xl),
+                            columns =
+                                GridCells.Fixed(
+                                    when {
+                                        listMode -> 1
+                                        wide -> 4
+                                        medium -> 3
+                                        else -> 2
+                                    },
+                                ),
+                            contentPadding =
+                                androidx.compose.foundation.layout
+                                    .PaddingValues(Space.xl),
                             horizontalArrangement = Arrangement.spacedBy(Space.lg),
                             verticalArrangement = Arrangement.spacedBy(Space.lg),
-                            modifier = Modifier.fillMaxSize()
+                            modifier = Modifier.fillMaxSize(),
                         ) {
                             items(filtered, key = { it.id }) { score ->
                                 val state = vm.practiceStateOf(score.id)
@@ -286,9 +318,12 @@ fun LibraryScreen(
                                     isOnline = vm.isOnlineMode,
                                     onClick = { onOpenScore(score) },
                                     onLongClick = {
-                                        if (score.id.startsWith("user-")) pendingDelete = score
-                                        else vm.toggleFavorite(score.id)
-                                    }
+                                        if (score.id.startsWith("user-")) {
+                                            pendingDelete = score
+                                        } else {
+                                            vm.toggleFavorite(score.id)
+                                        }
+                                    },
                                 )
                             }
                         }
@@ -310,14 +345,14 @@ fun LibraryScreen(
                     onClick = {
                         vm.removeUserScore(target.id)
                         pendingDelete = null
-                    }
+                    },
                 ) {
                     Text("删除", color = MaterialTheme.colorScheme.error)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { pendingDelete = null }) { Text("取消") }
-            }
+            },
         )
     }
 }
@@ -332,17 +367,17 @@ private fun LibraryTopBar(
     onToggleListMode: () -> Unit,
     onOpenSettings: () -> Unit,
     onImportScore: () -> Unit,
-    resultCount: Int
+    resultCount: Int,
 ) {
     Surface(color = MaterialTheme.colorScheme.surface, tonalElevation = 1.dp, shadowElevation = 2.dp) {
         Row(
             Modifier.fillMaxWidth().padding(horizontal = Space.xl, vertical = Space.md),
-            verticalAlignment = Alignment.CenterVertically
+            verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
                 "曲库",
                 style = MaterialTheme.typography.headlineMedium,
-                fontWeight = FontWeight.SemiBold
+                fontWeight = FontWeight.SemiBold,
             )
             Spacer(Modifier.width(Space.xl))
 
@@ -354,7 +389,7 @@ private fun LibraryTopBar(
                 placeholder = { Text("搜曲名或作曲家") },
                 leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                shape = RoundedCornerShape(14.dp)
+                shape = RoundedCornerShape(14.dp),
             )
 
             Spacer(Modifier.width(Space.lg))
@@ -362,7 +397,7 @@ private fun LibraryTopBar(
             Text(
                 "$resultCount 首",
                 style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
 
             Spacer(Modifier.width(Space.sm))
@@ -373,7 +408,7 @@ private fun LibraryTopBar(
                 Icon(
                     @Suppress("DEPRECATION")
                     if (listMode) Icons.Filled.GridView else Icons.Filled.ViewList,
-                    contentDescription = if (listMode) "切换到网格" else "切换到列表"
+                    contentDescription = if (listMode) "切换到网格" else "切换到列表",
                 )
             }
 
@@ -389,7 +424,10 @@ private fun LibraryTopBar(
 }
 
 @Composable
-private fun SortMenu(sort: Sort, onSortChange: (Sort) -> Unit) {
+private fun SortMenu(
+    sort: Sort,
+    onSortChange: (Sort) -> Unit,
+) {
     var expanded by remember { mutableStateOf(false) }
     Box {
         TextButton(onClick = { expanded = true }) {
@@ -402,7 +440,7 @@ private fun SortMenu(sort: Sort, onSortChange: (Sort) -> Unit) {
                     onClick = {
                         onSortChange(s)
                         expanded = false
-                    }
+                    },
                 )
             }
         }
@@ -422,58 +460,64 @@ private fun Sidebar(
     favoriteCount: Int,
     practicedCount: Int,
     userCount: Int,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
 ) {
     Column(
         modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f))
             .verticalScroll(rememberScrollState())
-            .padding(Space.lg)
+            .padding(Space.lg),
     ) {
         Text(
             "曲库",
             style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Spacer(Modifier.height(Space.sm))
 
         Entry.entries.forEach { e ->
-            val count = when (e) {
-                Entry.ALL -> library.catalog.scores.size
-                Entry.FAVORITES -> favoriteCount
-                Entry.RECENT -> practicedCount
-                Entry.IMPORTED -> userCount
-                else -> 0
-            }
+            val count =
+                when (e) {
+                    Entry.ALL -> library.catalog.scores.size
+                    Entry.FAVORITES -> favoriteCount
+                    Entry.RECENT -> practicedCount
+                    Entry.IMPORTED -> userCount
+                    else -> 0
+                }
             val selected = entry == e
             Surface(
                 color = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f) else Color.Transparent,
                 shape = RoundedCornerShape(12.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = Space.xs)
-                    .clip(RoundedCornerShape(12.dp))
-                    .combinedClickable(
-                        onClick = { onEntryChange(e) },
-                        onLongClick = {}
-                    )
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = Space.xs)
+                        .clip(RoundedCornerShape(12.dp))
+                        .combinedClickable(
+                            onClick = { onEntryChange(e) },
+                            onLongClick = {},
+                        ),
             ) {
                 Row(
                     Modifier.fillMaxWidth().padding(horizontal = Space.md, vertical = Space.md),
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
                         e.label,
                         style = MaterialTheme.typography.bodyLarge,
-                        color = if (selected) MaterialTheme.colorScheme.primary
-                        else MaterialTheme.colorScheme.onSurface
+                        color =
+                            if (selected) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurface
+                            },
                     )
                     Spacer(Modifier.weight(1f))
                     Text(
                         count.toString(),
                         style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }
@@ -483,7 +527,7 @@ private fun Sidebar(
         Text(
             "难度",
             style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Spacer(Modifier.height(Space.sm))
 
@@ -492,7 +536,7 @@ private fun Sidebar(
                 selected = key in difficulties,
                 onClick = { onToggleDifficulty(key) },
                 label = { Text(label) },
-                modifier = Modifier.fillMaxWidth().padding(vertical = Space.xs)
+                modifier = Modifier.fillMaxWidth().padding(vertical = Space.xs),
             )
         }
 
@@ -501,7 +545,7 @@ private fun Sidebar(
             Text(
                 "标签",
                 style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Spacer(Modifier.height(Space.sm))
 
@@ -510,11 +554,10 @@ private fun Sidebar(
                     selected = tag in selectedTags,
                     onClick = { onToggleTag(tag) },
                     label = { Text(tag) },
-                    modifier = Modifier.fillMaxWidth().padding(vertical = Space.xs)
+                    modifier = Modifier.fillMaxWidth().padding(vertical = Space.xs),
                 )
             }
         }
-
     }
 }
 
@@ -529,30 +572,33 @@ private fun ScoreCard(
     cached: Boolean = true,
     isOnline: Boolean = false,
     onClick: () -> Unit,
-    onLongClick: () -> Unit
+    onLongClick: () -> Unit,
 ) {
     val isImported = score.id.startsWith("user-")
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
         targetValue = if (pressed) 0.96f else 1f,
-        label = "cardPress"
+        label = "cardPress",
     )
 
     Surface(
         shape = RoundedCornerShape(18.dp),
         color = MaterialTheme.colorScheme.surface,
         tonalElevation = 2.dp,
-        modifier = Modifier
-            .fillMaxWidth()
-            .graphicsLayer { scaleX = scale; scaleY = scale }
-            .clip(RoundedCornerShape(18.dp))
-            .combinedClickable(
-                interactionSource = interactionSource,
-                indication = androidx.compose.material3.ripple(),
-                onClick = onClick,
-                onLongClick = onLongClick
-            )
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                }.clip(RoundedCornerShape(18.dp))
+                .combinedClickable(
+                    interactionSource = interactionSource,
+                    indication = androidx.compose.material3.ripple(),
+                    onClick = onClick,
+                    onLongClick = onLongClick,
+                ),
     ) {
         if (listMode) {
             Row(Modifier.padding(Space.md), verticalAlignment = Alignment.CenterVertically) {
@@ -570,13 +616,13 @@ private fun ScoreCard(
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        overflow = TextOverflow.Ellipsis,
                     )
                     Spacer(Modifier.height(Space.xs))
                     Text(
                         score.composer,
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Spacer(Modifier.height(Space.sm))
                     MetaRow(score, progress)
@@ -589,7 +635,7 @@ private fun ScoreCard(
                     Cover(coverUri)
                     Row(
                         Modifier.fillMaxWidth().padding(Space.sm),
-                        horizontalArrangement = Arrangement.SpaceBetween
+                        horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
                         Row(horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
                             if (isImported) ImportedBadge()
@@ -605,7 +651,7 @@ private fun ScoreCard(
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        overflow = TextOverflow.Ellipsis,
                     )
                     Spacer(Modifier.height(Space.xs))
                     Text(
@@ -613,7 +659,7 @@ private fun ScoreCard(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        overflow = TextOverflow.Ellipsis,
                     )
                     Spacer(Modifier.height(Space.sm))
                     MetaRow(score, progress)
@@ -624,7 +670,10 @@ private fun ScoreCard(
 }
 
 @Composable
-private fun MetaRow(score: ScoreMeta, progress: Int?) {
+private fun MetaRow(
+    score: ScoreMeta,
+    progress: Int?,
+) {
     Column {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Badge(score.difficultyLabel, MaterialTheme.colorScheme.primary)
@@ -634,7 +683,7 @@ private fun MetaRow(score: ScoreMeta, progress: Int?) {
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                overflow = TextOverflow.Ellipsis,
             )
         }
         if (progress != null) {
@@ -644,23 +693,26 @@ private fun MetaRow(score: ScoreMeta, progress: Int?) {
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.primary,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                overflow = TextOverflow.Ellipsis,
             )
         }
     }
 }
 
 @Composable
-private fun Badge(text: String, color: Color) {
+private fun Badge(
+    text: String,
+    color: Color,
+) {
     Surface(
         color = color.copy(alpha = 0.12f),
-        shape = RoundedCornerShape(8.dp)
+        shape = RoundedCornerShape(8.dp),
     ) {
         Text(
             text,
             style = MaterialTheme.typography.labelSmall,
             color = color,
-            modifier = Modifier.padding(horizontal = Space.sm, vertical = Space.xs)
+            modifier = Modifier.padding(horizontal = Space.sm, vertical = Space.xs),
         )
     }
 }
@@ -670,13 +722,13 @@ private fun ImportedBadge(modifier: Modifier = Modifier) {
     Surface(
         color = MaterialTheme.colorScheme.tertiary.copy(alpha = 0.85f),
         shape = RoundedCornerShape(6.dp),
-        modifier = modifier
+        modifier = modifier,
     ) {
         Text(
             "导入",
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onTertiary,
-            modifier = Modifier.padding(horizontal = Space.sm, vertical = 2.dp)
+            modifier = Modifier.padding(horizontal = Space.sm, vertical = 2.dp),
         )
     }
 }
@@ -686,23 +738,23 @@ private fun CloudBadge(modifier: Modifier = Modifier) {
     Surface(
         color = MaterialTheme.colorScheme.primary.copy(alpha = 0.85f),
         shape = RoundedCornerShape(6.dp),
-        modifier = modifier
+        modifier = modifier,
     ) {
         Row(
             modifier = Modifier.padding(horizontal = Space.sm, vertical = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(2.dp)
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             Icon(
                 Icons.Outlined.CloudDownload,
                 contentDescription = null,
                 modifier = Modifier.size(12.dp),
-                tint = MaterialTheme.colorScheme.onPrimary
+                tint = MaterialTheme.colorScheme.onPrimary,
             )
             Text(
                 "云端",
                 style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onPrimary
+                color = MaterialTheme.colorScheme.onPrimary,
             )
         }
     }
@@ -714,7 +766,7 @@ private fun FavoriteMark(favorite: Boolean) {
         imageVector = if (favorite) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
         contentDescription = if (favorite) "取消收藏" else "收藏",
         tint = if (favorite) Color(0xFFE23B3B) else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-        modifier = Modifier.size(22.dp)
+        modifier = Modifier.size(22.dp),
     )
 }
 
@@ -725,7 +777,7 @@ private fun Cover(uri: String?) {
             model = uri,
             contentDescription = null,
             contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxSize()
+            modifier = Modifier.fillMaxSize(),
         )
     } else {
         Box(
@@ -733,15 +785,19 @@ private fun Cover(uri: String?) {
                 .fillMaxSize()
                 .background(
                     Brush.linearGradient(
-                        listOf(RightHandColor.copy(alpha = 0.35f), LeftHandColor.copy(alpha = 0.28f))
-                    )
-                )
+                        listOf(RightHandColor.copy(alpha = 0.35f), LeftHandColor.copy(alpha = 0.28f)),
+                    ),
+                ),
         )
     }
 }
 
 @Composable
-private fun EmptyState(hasFilter: Boolean, importedEmpty: Boolean, onClear: () -> Unit) {
+private fun EmptyState(
+    hasFilter: Boolean,
+    importedEmpty: Boolean,
+    onClear: () -> Unit,
+) {
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Text(
@@ -750,7 +806,7 @@ private fun EmptyState(hasFilter: Boolean, importedEmpty: Boolean, onClear: () -
                     hasFilter -> "没有符合条件的曲目"
                     else -> "曲库还没有曲目"
                 },
-                style = MaterialTheme.typography.titleLarge
+                style = MaterialTheme.typography.titleLarge,
             )
             Spacer(Modifier.height(Space.sm))
             Text(
@@ -760,7 +816,7 @@ private fun EmptyState(hasFilter: Boolean, importedEmpty: Boolean, onClear: () -
                     else -> "在后台导入曲谱后重新打包"
                 },
                 style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             if (hasFilter && !importedEmpty) {
                 Spacer(Modifier.height(Space.lg))
@@ -772,29 +828,35 @@ private fun EmptyState(hasFilter: Boolean, importedEmpty: Boolean, onClear: () -
 
 /** 加载骨架：用 shimmer 动画模拟卡片占位，给用户"正在加载"的视觉反馈。 */
 @Composable
-fun SkeletonGrid(columns: Int, modifier: Modifier = Modifier) {
+fun SkeletonGrid(
+    columns: Int,
+    modifier: Modifier = Modifier,
+) {
     val transition = rememberInfiniteTransition(label = "shimmer")
     val alpha by transition.animateFloat(
         initialValue = 0.15f,
         targetValue = 0.35f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(800),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "shimmerAlpha"
+        animationSpec =
+            infiniteRepeatable(
+                animation = tween(800),
+                repeatMode = RepeatMode.Reverse,
+            ),
+        label = "shimmerAlpha",
     )
     LazyVerticalGrid(
         columns = GridCells.Fixed(columns),
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(Space.xl),
+        contentPadding =
+            androidx.compose.foundation.layout
+                .PaddingValues(Space.xl),
         horizontalArrangement = Arrangement.spacedBy(Space.lg),
         verticalArrangement = Arrangement.spacedBy(Space.lg),
-        modifier = modifier
+        modifier = modifier,
     ) {
         items(columns * 2) {
             Surface(
                 shape = RoundedCornerShape(18.dp),
                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = alpha),
-                modifier = Modifier.fillMaxWidth().aspectRatio(0.82f)
+                modifier = Modifier.fillMaxWidth().aspectRatio(0.82f),
             ) {}
         }
     }

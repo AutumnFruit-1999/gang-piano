@@ -3,7 +3,6 @@ package com.gang.piano.ui.playback
 import android.content.Context
 import android.media.AudioManager
 import android.media.ToneGenerator
-import android.util.Log
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -21,21 +20,33 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import timber.log.Timber
 import kotlin.math.abs
 
-enum class AudioSource(val key: String, val label: String) {
+enum class AudioSource(
+    val key: String,
+    val label: String,
+) {
     DEMO("demo", "示范"),
     ACCOMPANIMENT("accompaniment", "伴奏"),
     SYNTH("synth", "合成"),
-    OFF("off", "节拍器")
+    OFF("off", "节拍器"),
 }
 
-enum class HandMode(val label: String) {
-    BOTH("双手"), LEFT("左手"), RIGHT("右手")
+enum class HandMode(
+    val label: String,
+) {
+    BOTH("双手"),
+    LEFT("左手"),
+    RIGHT("右手"),
 }
 
-enum class KeyboardRange(val label: String) {
-    FULL("全 88 键"), AUTO("曲目音域"), CUSTOM("自定义")
+enum class KeyboardRange(
+    val label: String,
+) {
+    FULL("全 88 键"),
+    AUTO("曲目音域"),
+    CUSTOM("自定义"),
 }
 
 /**
@@ -50,9 +61,8 @@ class PlaybackEngine(
     private val timeline: ScoreTimeline,
     private val uriForKind: (String) -> String?,
     private val scope: CoroutineScope,
-    private val soundFontSynth: SoundFontSynth? = null
+    private val soundFontSynth: SoundFontSynth? = null,
 ) {
-    private companion object { const val TAG = "PlaybackEngine" }
     var playheadMs by mutableLongStateOf(0L)
         private set
 
@@ -106,8 +116,11 @@ class PlaybackEngine(
 
     /** 实时钢琴合成器：SF2 音色优先，加法合成作后备。 */
     private val synth: SynthEngine =
-        if (soundFontSynth?.sf2Loaded == true) soundFontSynth
-        else PianoSynth(context)
+        if (soundFontSynth?.sf2Loaded == true) {
+            soundFontSynth
+        } else {
+            PianoSynth(context)
+        }
 
     /**
      * 当前正在发声的合成音符：MIDI 音高 → 对应的 NoteEvent。
@@ -115,16 +128,19 @@ class PlaybackEngine(
      */
     private val synthSounding = mutableMapOf<Int, com.gang.piano.domain.NoteEvent>()
 
-    private val player: ExoPlayer = ExoPlayer.Builder(context).build().apply {
-        addListener(object : Player.Listener {
-            override fun onPlayerError(error: PlaybackException) {
-                // 音频中途出错：降级为仅节拍器，视觉继续走
-                audioFailed = true
-                audioSource = AudioSource.OFF
-                metronomeEnabled = true
-            }
-        })
-    }
+    private val player: ExoPlayer =
+        ExoPlayer.Builder(context).build().apply {
+            addListener(
+                object : Player.Listener {
+                    override fun onPlayerError(error: PlaybackException) {
+                        // 音频中途出错：降级为仅节拍器，视觉继续走
+                        audioFailed = true
+                        audioSource = AudioSource.OFF
+                        metronomeEnabled = true
+                    }
+                },
+            )
+        }
 
     val durationMs: Long get() = timeline.durationMs
 
@@ -200,29 +216,30 @@ class PlaybackEngine(
         val beats = timeline.measures.firstOrNull()?.beats ?: 4
         val beatMs = (60_000.0 / (timeline.bpm * speed)).toLong()
         countInBeat = beats
-        countInJob = scope.launch {
-            for (i in 0 until beats) {
-                if (!countingIn) break
-                countInBeat = beats - i
-                val isDownbeat = i == 0
-                tone?.startTone(
-                    if (isDownbeat) ToneGenerator.TONE_PROP_BEEP2 else ToneGenerator.TONE_PROP_BEEP,
-                    40
-                )
-                delay(beatMs)
+        countInJob =
+            scope.launch {
+                for (i in 0 until beats) {
+                    if (!countingIn) break
+                    countInBeat = beats - i
+                    val isDownbeat = i == 0
+                    tone?.startTone(
+                        if (isDownbeat) ToneGenerator.TONE_PROP_BEEP2 else ToneGenerator.TONE_PROP_BEEP,
+                        40,
+                    )
+                    delay(beatMs)
+                }
+                if (countingIn) {
+                    countingIn = false
+                    countInBeat = 0
+                    startPlaying()
+                }
             }
-            if (countingIn) {
-                countingIn = false
-                countInBeat = 0
-                startPlaying()
-            }
-        }
     }
 
     private fun startPlaying() {
         playing = true
         lastTickNano = System.nanoTime()
-        Log.i(TAG, "startPlaying audioSource=$audioSource notes=${timeline.notes.size}")
+        Timber.i("startPlaying audioSource=$audioSource notes=${timeline.notes.size}")
         if (audioSource == AudioSource.SYNTH) {
             synth.start()
             synthSounding.clear()
@@ -294,7 +311,10 @@ class PlaybackEngine(
         if (!enabled) lastBeatIndex = -1
     }
 
-    fun setLoop(startMeasure: Int?, endMeasure: Int?) {
+    fun setLoop(
+        startMeasure: Int?,
+        endMeasure: Int?,
+    ) {
         if (startMeasure == null || endMeasure == null) {
             loopStartMs = null
             loopEndMs = null
@@ -316,51 +336,56 @@ class PlaybackEngine(
     private fun startTicking() {
         tickJob?.cancel()
         lastTickNano = System.nanoTime()
-        tickJob = scope.launch {
-            while (isActive && playing) {
-                val now = System.nanoTime()
-                val elapsedMs = (now - lastTickNano) / 1_000_000.0
-                lastTickNano = now
-                practicedMs += elapsedMs.toLong()
+        tickJob =
+            scope.launch {
+                while (isActive && playing) {
+                    val now = System.nanoTime()
+                    val elapsedMs = (now - lastTickNano) / 1_000_000.0
+                    lastTickNano = now
+                    practicedMs += elapsedMs.toLong()
 
-                var next = playheadMs + (elapsedMs * speed).toLong()
-                val loopEnd = loopEndMs
-                val loopStart = loopStartMs
+                    var next = playheadMs + (elapsedMs * speed).toLong()
+                    val loopEnd = loopEndMs
+                    val loopStart = loopStartMs
 
-                if (loopEnd != null && loopStart != null && next >= loopEnd) {
-                    // AB 循环优先于结束判断
-                    next = loopStart + (next - loopEnd)
-                    if (audioSource == AudioSource.SYNTH) {
-                        synth.allNotesOff()
-                        synthSounding.clear()
-                    } else if (audioSource != AudioSource.OFF && !audioFailed) {
-                        runCatching { player.seekTo((next + audioOffsetMs).coerceAtLeast(0)) }
+                    if (loopEnd != null && loopStart != null && next >= loopEnd) {
+                        // AB 循环优先于结束判断
+                        next = loopStart + (next - loopEnd)
+                        if (audioSource == AudioSource.SYNTH) {
+                            synth.allNotesOff()
+                            synthSounding.clear()
+                        } else if (audioSource != AudioSource.OFF && !audioFailed) {
+                            runCatching { player.seekTo((next + audioOffsetMs).coerceAtLeast(0)) }
+                        }
                     }
+
+                    if (next >= durationMs) {
+                        playheadMs = durationMs
+                        // 延长 1.5 秒，让最后一个音符自然衰减完毕再结束
+                        delay(1500)
+                        finishPlayback()
+                        break
+                    }
+
+                    playheadMs = next
+
+                    // 音频跟随 playhead，漂移超过 250ms 才拉回，避免频繁 seek 卡顿
+                    if (audioSource != AudioSource.OFF &&
+                        audioSource != AudioSource.SYNTH &&
+                        !audioFailed &&
+                        player.isPlaying
+                    ) {
+                        val expectedPos = (playheadMs + audioOffsetMs).coerceAtLeast(0)
+                        val drift = abs(player.currentPosition - expectedPos)
+                        if (drift > 250) runCatching { player.seekTo(expectedPos) }
+                    }
+
+                    tickMetronome()
+                    tickSynth()
+
+                    delay(16)
                 }
-
-                if (next >= durationMs) {
-                    playheadMs = durationMs
-                    // 延长 1.5 秒，让最后一个音符自然衰减完毕再结束
-                    delay(1500)
-                    finishPlayback()
-                    break
-                }
-
-                playheadMs = next
-
-                // 音频跟随 playhead，漂移超过 250ms 才拉回，避免频繁 seek 卡顿
-                if (audioSource != AudioSource.OFF && audioSource != AudioSource.SYNTH && !audioFailed && player.isPlaying) {
-                    val expectedPos = (playheadMs + audioOffsetMs).coerceAtLeast(0)
-                    val drift = abs(player.currentPosition - expectedPos)
-                    if (drift > 250) runCatching { player.seekTo(expectedPos) }
-                }
-
-                tickMetronome()
-                tickSynth()
-
-                delay(16)
             }
-        }
     }
 
     private fun finishPlayback() {
@@ -377,6 +402,7 @@ class PlaybackEngine(
 
     /** 合成模式：根据 playhead 增量触发 noteOn/noteOff。 */
     private var synthLogCounter = 0
+
     private fun tickSynth() {
         if (audioSource != AudioSource.SYNTH) return
         val now = timeline.notesSoundingAt(playheadMs)
@@ -385,7 +411,7 @@ class PlaybackEngine(
 
         // 每 60 帧（约 1 秒）输出一次调试日志
         if (synthLogCounter++ % 60 == 0) {
-            Log.d(TAG, "tickSynth playheadMs=$playheadMs soundingNotes=${now.size} synthVoices=${synthSounding.size}")
+            Timber.d("tickSynth playheadMs=$playheadMs soundingNotes=${now.size} synthVoices=${synthSounding.size}")
         }
 
         // noteOff：之前在响但现在不响了，或同音高换了不同的音符实例
@@ -419,7 +445,7 @@ class PlaybackEngine(
         val isDownbeat = beat % (timeline.measures.firstOrNull()?.beats ?: 4) == 0
         tone?.startTone(
             if (isDownbeat) ToneGenerator.TONE_PROP_BEEP2 else ToneGenerator.TONE_PROP_BEEP,
-            40
+            40,
         )
     }
 

@@ -32,7 +32,7 @@ fun ScoreWebView(
     doublePage: Boolean = false,
     onReady: (Int) -> Unit,
     onError: (String) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
     var pageReady by remember { mutableStateOf(false) }
@@ -43,35 +43,40 @@ fun ScoreWebView(
     readyRef.value = onReady
     errorRef.value = onError
 
-    val webView = remember {
-        WebView(context).apply {
-            settings.javaScriptEnabled = true
-            settings.allowFileAccess = true
-            settings.domStorageEnabled = true
-            // 关掉 WebView 自身缩放：视觉视口一旦和布局视口不一致，
-            // getBoundingClientRect 报的位置和实际绘制位置会差几十像素。
-            // 谱面缩放交给 OSMD 的 zoom，不靠 pinch。
-            settings.setSupportZoom(false)
-            settings.builtInZoomControls = false
-            settings.displayZoomControls = false
-            settings.textZoom = 100
-            isVerticalScrollBarEnabled = false
-            setBackgroundColor(android.graphics.Color.TRANSPARENT)
-            webViewClient = object : WebViewClient() {
-                override fun onPageFinished(view: WebView, url: String) {
-                    pageReady = true
-                }
+    val webView =
+        remember {
+            WebView(context).apply {
+                settings.javaScriptEnabled = true
+                settings.allowFileAccess = true
+                settings.domStorageEnabled = true
+                // 关掉 WebView 自身缩放：视觉视口一旦和布局视口不一致，
+                // getBoundingClientRect 报的位置和实际绘制位置会差几十像素。
+                // 谱面缩放交给 OSMD 的 zoom，不靠 pinch。
+                settings.setSupportZoom(false)
+                settings.builtInZoomControls = false
+                settings.displayZoomControls = false
+                settings.textZoom = 100
+                isVerticalScrollBarEnabled = false
+                setBackgroundColor(android.graphics.Color.TRANSPARENT)
+                webViewClient =
+                    object : WebViewClient() {
+                        override fun onPageFinished(
+                            view: WebView,
+                            url: String,
+                        ) {
+                            pageReady = true
+                        }
+                    }
             }
         }
-    }
 
     DisposableEffect(webView) {
         webView.addJavascriptInterface(
             AndroidBridge(
                 onReady = { count -> readyRef.value(count) },
-                onError = { errorRef.value(it) }
+                onError = { errorRef.value(it) },
             ),
-            "AndroidBridge"
+            "AndroidBridge",
         )
         webView.loadUrl("file:///android_asset/osmd/viewer.html")
         onDispose { runCatching { webView.destroy() } }
@@ -83,14 +88,15 @@ fun ScoreWebView(
         if (!pageReady) return@LaunchedEffect
         // zoom 一起带进去：否则 loadScoreXml 会先按默认缩放排一版，
         // 紧接着 setZoom 又排一版，白白多渲染一次
-        val options = JSONObject()
-            .put("fingering", fingeringVisible)
-            .put("pedal", pedalVisible)
-            .put("zoom", zoom.toDouble())
-            .toString()
+        val options =
+            JSONObject()
+                .put("fingering", fingeringVisible)
+                .put("pedal", pedalVisible)
+                .put("zoom", zoom.toDouble())
+                .toString()
         webView.evaluateJavascript(
             "loadScoreXml(${JSONObject.quote(xml)}, ${JSONObject.quote(options)})",
-            null
+            null,
         )
     }
 
@@ -102,10 +108,11 @@ fun ScoreWebView(
     // 指纹/踏板这类显示开关只重排，不重新加载谱面
     LaunchedEffect(pageReady, fingeringVisible, pedalVisible) {
         if (!pageReady) return@LaunchedEffect
-        val options = JSONObject()
-            .put("fingering", fingeringVisible)
-            .put("pedal", pedalVisible)
-            .toString()
+        val options =
+            JSONObject()
+                .put("fingering", fingeringVisible)
+                .put("pedal", pedalVisible)
+                .toString()
         webView.evaluateJavascript("applyOptions(${JSONObject.quote(options)})", null)
     }
 
@@ -127,7 +134,7 @@ fun ScoreWebView(
 
 private class AndroidBridge(
     private val onReady: (Int) -> Unit,
-    private val onError: (String) -> Unit
+    private val onError: (String) -> Unit,
 ) {
     @JavascriptInterface
     fun onScoreReady(measureCount: Int) = onReady(measureCount)

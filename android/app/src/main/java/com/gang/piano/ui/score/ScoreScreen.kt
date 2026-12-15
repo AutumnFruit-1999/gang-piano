@@ -45,11 +45,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
 import com.gang.piano.data.ScoreMeta
 import com.gang.piano.ui.AppViewModel
 import com.gang.piano.ui.formatMs
@@ -62,7 +62,7 @@ import com.gang.piano.ui.theme.Space
 fun ScoreScreen(
     vm: AppViewModel,
     score: ScoreMeta,
-    onBack: () -> Unit
+    onBack: () -> Unit,
 ) {
     val timeline = vm.timelineOf(score.id)
     if (timeline == null) {
@@ -73,7 +73,7 @@ fun ScoreScreen(
                 Text(
                     vm.parseErrorOf(score.id) ?: "解析失败",
                     style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 TextButton(onClick = onBack) { Text("返回") }
             }
@@ -83,25 +83,27 @@ fun ScoreScreen(
 
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val engine = remember(score.id) {
-        PlaybackEngine(
-            context = context,
-            timeline = timeline,
-            uriForKind = { kind -> vm.audioUriOf(score, kind) },
-            scope = scope,
-            soundFontSynth = vm.soundFontSynth
-        )
-    }
+    val engine =
+        remember(score.id) {
+            PlaybackEngine(
+                context = context,
+                timeline = timeline,
+                uriForKind = { kind -> vm.audioUriOf(score, kind) },
+                scope = scope,
+                soundFontSynth = vm.soundFontSynth,
+            )
+        }
     DisposableEffect(engine) { onDispose { engine.release() } }
 
     // 应用进后台自动暂停（需求 6.4.3）
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner, engine) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_STOP && engine.playing) {
-                engine.pause()
+        val observer =
+            LifecycleEventObserver { _, event ->
+                if (event == Lifecycle.Event.ON_STOP && engine.playing) {
+                    engine.pause()
+                }
             }
-        }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
@@ -126,7 +128,7 @@ fun ScoreScreen(
         Surface(color = MaterialTheme.colorScheme.surface, tonalElevation = 1.dp, shadowElevation = 2.dp) {
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = Space.sm, vertical = Space.sm),
-                verticalAlignment = Alignment.CenterVertically
+                verticalAlignment = Alignment.CenterVertically,
             ) {
                 IconButton(onClick = onBack) {
                     Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
@@ -134,13 +136,15 @@ fun ScoreScreen(
                 Text(
                     score.title,
                     style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold
+                    fontWeight = FontWeight.SemiBold,
                 )
                 Spacer(Modifier.width(Space.lg))
                 Text(
-                    "第 ${engine.currentMeasureIndex + 1} / ${timeline.measures.size} 小节 · ${formatMs(engine.playheadMs)}",
+                    "第 ${engine.currentMeasureIndex + 1} / ${timeline.measures.size} 小节 · ${formatMs(
+                        engine.playheadMs,
+                    )}",
                     style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Spacer(Modifier.weight(1f))
                 IconButton(onClick = { zoom = (zoom - 0.1f).coerceAtLeast(0.5f) }) {
@@ -152,7 +156,7 @@ fun ScoreScreen(
                 IconButton(onClick = { dark = !dark }) {
                     Icon(
                         if (dark) Icons.Filled.LightMode else Icons.Filled.DarkMode,
-                        contentDescription = "暗色阅谱"
+                        contentDescription = "暗色阅谱",
                     )
                 }
             }
@@ -175,7 +179,7 @@ fun ScoreScreen(
                     rendering = false
                     renderError = it
                 },
-                modifier = Modifier.fillMaxSize()
+                modifier = Modifier.fillMaxSize(),
             )
 
             if (rendering) {
@@ -186,12 +190,12 @@ fun ScoreScreen(
             renderError?.let {
                 Surface(
                     color = MaterialTheme.colorScheme.errorContainer,
-                    modifier = Modifier.fillMaxWidth().padding(Space.lg)
+                    modifier = Modifier.fillMaxWidth().padding(Space.lg),
                 ) {
                     Text(
                         "谱面渲染失败：$it",
                         style = MaterialTheme.typography.bodyMedium,
-                        modifier = Modifier.padding(Space.md)
+                        modifier = Modifier.padding(Space.md),
                     )
                 }
             }
@@ -200,103 +204,105 @@ fun ScoreScreen(
         Surface(color = MaterialTheme.colorScheme.surface, tonalElevation = 2.dp, shadowElevation = 2.dp) {
             val scrollState = rememberScrollState()
             Box(Modifier.fillMaxWidth()) {
-            Row(
-                Modifier.fillMaxWidth().horizontalScroll(scrollState)
-                    .padding(horizontal = Space.md, vertical = Space.sm),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(Space.sm)
-            ) {
-                IconButton(onClick = { engine.togglePlay() }) {
-                    Icon(
-                        if (engine.playing) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                        contentDescription = "播放",
-                        tint = MaterialTheme.colorScheme.primary
-                    )
-                }
-                IconButton(onClick = { engine.restart() }) {
-                    Icon(Icons.Filled.Replay, contentDescription = "重开")
-                }
-
-                Text("速度 ${"%.1f".format(engine.speed)}x", style = MaterialTheme.typography.bodyMedium)
-                Slider(
-                    value = engine.speed,
-                    onValueChange = { engine.updateSpeed(it) },
-                    valueRange = 0.5f..1.0f,
-                    steps = 9,
-                    modifier = Modifier.width(150.dp)
-                )
-
-                FilterChip(
-                    selected = engine.metronomeEnabled,
-                    onClick = { engine.setMetronome(!engine.metronomeEnabled) },
-                    label = { Text("节拍器") }
-                )
-
-                HandMode.entries.forEach { mode ->
-                    FilterChip(
-                        selected = handMode == mode,
-                        onClick = { handMode = mode },
-                        label = { Text(mode.label) }
-                    )
-                }
-
-                AudioSource.entries.forEach { source ->
-                    FilterChip(
-                        selected = engine.audioSource == source,
-                        onClick = { engine.switchAudioSource(source) },
-                        label = { Text(source.label) }
-                    )
-                }
-
-                FilterChip(
-                    selected = fingeringVisible,
-                    onClick = {
-                        fingeringVisible = !fingeringVisible
-                        vm.saveViewPrefs(score.id, fingeringVisible, pedalVisible)
-                    },
-                    label = { Text("指法") }
-                )
-
-                FilterChip(
-                    selected = pedalVisible,
-                    onClick = {
-                        pedalVisible = !pedalVisible
-                        vm.saveViewPrefs(score.id, fingeringVisible, pedalVisible)
-                    },
-                    label = { Text("踏板") }
-                )
-
-                FilterChip(
-                    selected = doublePage,
-                    onClick = { doublePage = !doublePage },
-                    label = { Text(if (doublePage) "单页" else "双页") }
-                )
-
-                TextButton(onClick = {
-                    val a = engine.currentMeasureIndex
-                    val b = (a + 4).coerceAtMost(timeline.measures.lastIndex)
-                    if (a < b) engine.setLoop(a, b) else engine.setLoop(null, null)
-                }) {
-                    Text(if (engine.loopStartMs != null) "取消 AB" else "设 AB 循环")
-                }
-            }
-            // 右侧渐隐指示器：提示可横向滚动
-            if (scrollState.maxValue > 0 && scrollState.value < scrollState.maxValue) {
-                Box(
+                Row(
                     Modifier
-                        .align(Alignment.CenterEnd)
-                        .fillMaxHeight()
-                        .width(32.dp)
-                        .background(
-                            Brush.horizontalGradient(
-                                listOf(
-                                    Color.Transparent,
-                                    MaterialTheme.colorScheme.surface
-                                )
-                            )
+                        .fillMaxWidth()
+                        .horizontalScroll(scrollState)
+                        .padding(horizontal = Space.md, vertical = Space.sm),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(Space.sm),
+                ) {
+                    IconButton(onClick = { engine.togglePlay() }) {
+                        Icon(
+                            if (engine.playing) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                            contentDescription = "播放",
+                            tint = MaterialTheme.colorScheme.primary,
                         )
-                )
-            }
+                    }
+                    IconButton(onClick = { engine.restart() }) {
+                        Icon(Icons.Filled.Replay, contentDescription = "重开")
+                    }
+
+                    Text("速度 ${"%.1f".format(engine.speed)}x", style = MaterialTheme.typography.bodyMedium)
+                    Slider(
+                        value = engine.speed,
+                        onValueChange = { engine.updateSpeed(it) },
+                        valueRange = 0.5f..1.0f,
+                        steps = 9,
+                        modifier = Modifier.width(150.dp),
+                    )
+
+                    FilterChip(
+                        selected = engine.metronomeEnabled,
+                        onClick = { engine.setMetronome(!engine.metronomeEnabled) },
+                        label = { Text("节拍器") },
+                    )
+
+                    HandMode.entries.forEach { mode ->
+                        FilterChip(
+                            selected = handMode == mode,
+                            onClick = { handMode = mode },
+                            label = { Text(mode.label) },
+                        )
+                    }
+
+                    AudioSource.entries.forEach { source ->
+                        FilterChip(
+                            selected = engine.audioSource == source,
+                            onClick = { engine.switchAudioSource(source) },
+                            label = { Text(source.label) },
+                        )
+                    }
+
+                    FilterChip(
+                        selected = fingeringVisible,
+                        onClick = {
+                            fingeringVisible = !fingeringVisible
+                            vm.saveViewPrefs(score.id, fingeringVisible, pedalVisible)
+                        },
+                        label = { Text("指法") },
+                    )
+
+                    FilterChip(
+                        selected = pedalVisible,
+                        onClick = {
+                            pedalVisible = !pedalVisible
+                            vm.saveViewPrefs(score.id, fingeringVisible, pedalVisible)
+                        },
+                        label = { Text("踏板") },
+                    )
+
+                    FilterChip(
+                        selected = doublePage,
+                        onClick = { doublePage = !doublePage },
+                        label = { Text(if (doublePage) "单页" else "双页") },
+                    )
+
+                    TextButton(onClick = {
+                        val a = engine.currentMeasureIndex
+                        val b = (a + 4).coerceAtMost(timeline.measures.lastIndex)
+                        if (a < b) engine.setLoop(a, b) else engine.setLoop(null, null)
+                    }) {
+                        Text(if (engine.loopStartMs != null) "取消 AB" else "设 AB 循环")
+                    }
+                }
+                // 右侧渐隐指示器：提示可横向滚动
+                if (scrollState.maxValue > 0 && scrollState.value < scrollState.maxValue) {
+                    Box(
+                        Modifier
+                            .align(Alignment.CenterEnd)
+                            .fillMaxHeight()
+                            .width(32.dp)
+                            .background(
+                                Brush.horizontalGradient(
+                                    listOf(
+                                        Color.Transparent,
+                                        MaterialTheme.colorScheme.surface,
+                                    ),
+                                ),
+                            ),
+                    )
+                }
             }
         }
     }

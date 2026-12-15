@@ -11,7 +11,6 @@ import kotlin.math.roundToInt
  * 取舍：量化到十六分音符网格；C 大调记谱（黑键用升号）；力度、音色、踏板不保留。
  */
 object MidiToMusicXml {
-
     /** 每四分音符 4 个单位，即 1 个单位 = 十六分音符。 */
     private const val DIVISIONS = 4
 
@@ -27,10 +26,13 @@ object MidiToMusicXml {
         val midi: Int,
         val staff: Int,
         val tieFrom: Boolean = false,
-        val tieTo: Boolean = false
+        val tieTo: Boolean = false,
     )
 
-    fun convert(song: MidiSong, title: String): String {
+    fun convert(
+        song: MidiSong,
+        title: String,
+    ): String {
         if (song.ppq <= 0) throw MidiException("MIDI 时间分辨率异常")
         val beats = song.beatsPerMeasure.coerceIn(1, 32)
         val beatType = song.beatType.coerceIn(1, 16)
@@ -38,25 +40,36 @@ object MidiToMusicXml {
         if (measureUnits <= 0) throw MidiException("MIDI 拍号异常：$beats/$beatType")
 
         // 先量化，再按音高分布决定分手，最后按小节线切开（跨小节的音靠连音线接上）
-        data class Quantized(val start: Int, val dur: Int, val midi: Int)
-
-        val quantizedNotes = song.notes.map { note ->
-            Quantized(
-                start = (note.startTick.toDouble() * DIVISIONS / song.ppq).roundToInt()
-                    .coerceAtLeast(0),
-                dur = (note.durationTick.toDouble() * DIVISIONS / song.ppq).roundToInt()
-                    .coerceAtLeast(1),
-                midi = note.midi
-            )
-        }
-        val hand = HandSplitter.decide(
-            quantizedNotes.map { SplitNote(it.start, it.dur, it.midi) }
+        data class Quantized(
+            val start: Int,
+            val dur: Int,
+            val midi: Int,
         )
 
-        fun staffOf(midi: Int): Int = when (hand) {
-            is HandSplit.Split -> if (midi < hand.threshold) 2 else 1
-            is HandSplit.Single -> hand.staff
-        }
+        val quantizedNotes =
+            song.notes.map { note ->
+                Quantized(
+                    start =
+                        (note.startTick.toDouble() * DIVISIONS / song.ppq)
+                            .roundToInt()
+                            .coerceAtLeast(0),
+                    dur =
+                        (note.durationTick.toDouble() * DIVISIONS / song.ppq)
+                            .roundToInt()
+                            .coerceAtLeast(1),
+                    midi = note.midi,
+                )
+            }
+        val hand =
+            HandSplitter.decide(
+                quantizedNotes.map { SplitNote(it.start, it.dur, it.midi) },
+            )
+
+        fun staffOf(midi: Int): Int =
+            when (hand) {
+                is HandSplit.Split -> if (midi < hand.threshold) 2 else 1
+                is HandSplit.Single -> hand.staff
+            }
 
         val quantized = mutableListOf<Q>()
         for (note in quantizedNotes) {
@@ -75,8 +88,8 @@ object MidiToMusicXml {
                         midi = note.midi,
                         staff = staff,
                         tieFrom = !first,
-                        tieTo = remaining > piece
-                    )
+                        tieTo = remaining > piece,
+                    ),
                 )
                 start += piece
                 remaining -= piece
@@ -91,29 +104,42 @@ object MidiToMusicXml {
         xml.append("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n")
         xml.append("<score-partwise version=\"3.1\">\n")
         xml.append("  <work><work-title>").append(escape(title)).append("</work-title></work>\n")
-        xml.append("  <identification><encoding><software>gang-piano MIDI import</software>")
+        xml
+            .append("  <identification><encoding><software>gang-piano MIDI import</software>")
             .append("</encoding></identification>\n")
-        xml.append("  <part-list><score-part id=\"P1\"><part-name>Piano</part-name>")
+        xml
+            .append("  <part-list><score-part id=\"P1\"><part-name>Piano</part-name>")
             .append("</score-part></part-list>\n")
         xml.append("  <part id=\"P1\">\n")
 
-        val bpmText = song.bpm.roundToInt().coerceIn(20, 300).toString()
+        val bpmText =
+            song.bpm
+                .roundToInt()
+                .coerceIn(20, 300)
+                .toString()
         for (measure in 0 until measureCount) {
             xml.append("    <measure number=\"").append(measure + 1).append("\">\n")
             if (measure == 0) {
                 xml.append("      <attributes>\n")
                 xml.append("        <divisions>").append(DIVISIONS).append("</divisions>\n")
                 xml.append("        <key><fifths>0</fifths></key>\n")
-                xml.append("        <time><beats>").append(beats)
-                    .append("</beats><beat-type>").append(beatType).append("</beat-type></time>\n")
+                xml
+                    .append("        <time><beats>")
+                    .append(beats)
+                    .append("</beats><beat-type>")
+                    .append(beatType)
+                    .append("</beat-type></time>\n")
                 xml.append("        <staves>2</staves>\n")
                 xml.append("        <clef number=\"1\"><sign>G</sign><line>2</line></clef>\n")
                 xml.append("        <clef number=\"2\"><sign>F</sign><line>4</line></clef>\n")
                 xml.append("      </attributes>\n")
-                xml.append("      <direction placement=\"above\"><direction-type><metronome>")
-                    .append("<beat-unit>quarter</beat-unit><per-minute>").append(bpmText)
+                xml
+                    .append("      <direction placement=\"above\"><direction-type><metronome>")
+                    .append("<beat-unit>quarter</beat-unit><per-minute>")
+                    .append(bpmText)
                     .append("</per-minute></metronome></direction-type><sound tempo=\"")
-                    .append(bpmText).append("\"/></direction>\n")
+                    .append(bpmText)
+                    .append("\"/></direction>\n")
             }
 
             writeStaff(xml, quantized, measure, measureUnits, staff = 1, voice = 1)
@@ -133,17 +159,22 @@ object MidiToMusicXml {
         measure: Int,
         measureUnits: Int,
         staff: Int,
-        voice: Int
+        voice: Int,
     ) {
         val measureStart = measure * measureUnits
         val measureEnd = measureStart + measureUnits
-        val inMeasure = notes
-            .filter { it.staff == staff && it.start >= measureStart && it.start < measureEnd }
-            .sortedWith(compareBy({ it.start }, { it.midi }))
+        val inMeasure =
+            notes
+                .filter { it.staff == staff && it.start >= measureStart && it.start < measureEnd }
+                .sortedWith(compareBy({ it.start }, { it.midi }))
 
         if (inMeasure.isEmpty()) {
-            xml.append("      <note><rest/><duration>").append(measureUnits)
-                .append("</duration><voice>").append(voice).append("</voice>\n")
+            xml
+                .append("      <note><rest/><duration>")
+                .append(measureUnits)
+                .append("</duration><voice>")
+                .append(voice)
+                .append("</voice>\n")
             xml.append(typeXml(measureUnits))
             xml.append("        <staff>").append(staff).append("</staff>\n")
             xml.append("      </note>\n")
@@ -159,7 +190,9 @@ object MidiToMusicXml {
                 continue
             }
             if (note.start > cursor) {
-                xml.append("      <forward><duration>").append(note.start - cursor)
+                xml
+                    .append("      <forward><duration>")
+                    .append(note.start - cursor)
                     .append("</duration></forward>\n")
                 cursor = note.start
             }
@@ -183,7 +216,7 @@ object MidiToMusicXml {
                         voice = voice,
                         chord = order > 0,
                         tieStart = pieceIndex < pieces.size - 1 || item.tieTo,
-                        tieStop = pieceIndex > 0 || item.tieFrom
+                        tieStop = pieceIndex > 0 || item.tieFrom,
                     )
                 }
                 cursor += piece
@@ -191,7 +224,9 @@ object MidiToMusicXml {
         }
 
         if (cursor < measureEnd) {
-            xml.append("      <forward><duration>").append(measureEnd - cursor)
+            xml
+                .append("      <forward><duration>")
+                .append(measureEnd - cursor)
                 .append("</duration></forward>\n")
         }
     }
@@ -204,7 +239,7 @@ object MidiToMusicXml {
         voice: Int,
         chord: Boolean,
         tieStart: Boolean,
-        tieStop: Boolean
+        tieStop: Boolean,
     ) {
         val pitch = midi.coerceIn(12, 120)
         val octave = pitch / 12 - 1
@@ -242,23 +277,25 @@ object MidiToMusicXml {
         return out
     }
 
-    private fun typeXml(units: Int): String = when (units) {
-        32 -> "        <type>breve</type>\n"
-        24 -> "        <type>whole</type>\n        <dot/>\n"
-        16 -> "        <type>whole</type>\n"
-        12 -> "        <type>half</type>\n        <dot/>\n"
-        8 -> "        <type>half</type>\n"
-        6 -> "        <type>quarter</type>\n        <dot/>\n"
-        4 -> "        <type>quarter</type>\n"
-        3 -> "        <type>eighth</type>\n        <dot/>\n"
-        2 -> "        <type>eighth</type>\n"
-        else -> "        <type>16th</type>\n"
-    }
+    private fun typeXml(units: Int): String =
+        when (units) {
+            32 -> "        <type>breve</type>\n"
+            24 -> "        <type>whole</type>\n        <dot/>\n"
+            16 -> "        <type>whole</type>\n"
+            12 -> "        <type>half</type>\n        <dot/>\n"
+            8 -> "        <type>half</type>\n"
+            6 -> "        <type>quarter</type>\n        <dot/>\n"
+            4 -> "        <type>quarter</type>\n"
+            3 -> "        <type>eighth</type>\n        <dot/>\n"
+            2 -> "        <type>eighth</type>\n"
+            else -> "        <type>16th</type>\n"
+        }
 
-    private fun escape(text: String): String = text
-        .replace("&", "&amp;")
-        .replace("<", "&lt;")
-        .replace(">", "&gt;")
-        .replace("\"", "&quot;")
-        .replace("'", "&apos;")
+    private fun escape(text: String): String =
+        text
+            .replace("&", "&amp;")
+            .replace("<", "&lt;")
+            .replace(">", "&gt;")
+            .replace("\"", "&quot;")
+            .replace("'", "&apos;")
 }

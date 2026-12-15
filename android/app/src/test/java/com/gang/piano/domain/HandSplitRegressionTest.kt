@@ -9,7 +9,6 @@ import org.junit.Test
  * 固定阈值中央 C 会把 55-59 判给左手，按分布切分应把它们留在右手。
  */
 class HandSplitRegressionTest {
-
     private fun loadResource(name: String): ByteArray =
         javaClass.classLoader!!.getResourceAsStream(name)!!.use { it.readBytes() }
 
@@ -21,7 +20,12 @@ class HandSplitRegressionTest {
             val head = block.substringBefore("</note>")
             if (!head.contains("<pitch>")) continue
             val step = Regex("<step>([A-G])</step>").find(head)?.groupValues?.get(1) ?: continue
-            val alter = Regex("<alter>(-?\\d+)</alter>").find(head)?.groupValues?.get(1)?.toInt() ?: 0
+            val alter =
+                Regex("<alter>(-?\\d+)</alter>")
+                    .find(head)
+                    ?.groupValues
+                    ?.get(1)
+                    ?.toInt() ?: 0
             val octave = Regex("<octave>(-?\\d+)</octave>").find(head)!!.groupValues[1].toInt()
             val staff = Regex("<staff>(\\d)</staff>").find(head)!!.groupValues[1].toInt()
             val midi = (octave + 1) * 12 + steps.getValue(step) + alter

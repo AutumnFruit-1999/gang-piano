@@ -1,0 +1,66 @@
+name: Android CI
+
+on:
+  push:
+    branches: [main, 'refactor/**']
+  pull_request:
+  workflow_dispatch:
+
+# 同一分支新提交进来时取消还在跑的旧任务，省 runner 时间
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    working-directory: android
+
+jobs:
+  quality-gate:
+    name: 质量网
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: 设置 JDK 21
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      # basic 走 actions/cache，完全开源；enhanced 是 Develocity 的专有缓存，
+      # 私有仓库有计费与许可问题，这里不用。
+      - name: 设置 Gradle 缓存
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-provider: basic
+          # 只有默认分支写缓存，PR 与特性分支只读，避免互相污染
+          cache-read-only: ${{ github.ref != 'refs/heads/main' }}
+
+      - name: ktlint 格式检查
+        run: ./gradlew ktlintCheck --console=plain
+
+      - name: detekt 静态分析
+        run: ./gradlew detekt --console=plain
+
+      - name: 单元测试
+        run: ./gradlew testDebugUnitTest --console=plain
+
+      - name: 截图回归
+        run: ./gradlew verifyPaparazziDebug --console=plain
+
+      - name: 构建 Debug APK
+        run: ./gradlew assembleDebug --console=plain
+
+      # 失败时才上传，报告比日志好读：detekt HTML、ktlint txt、测试 XML 都在里面
+      - name: 上传失败报告
+        if: failure()
+        uses: actions/upload-artifact@v6
+        with:
+          name: android-reports
+          path: |
+            android/app/build/reports/
+            android/app/build/test-results/
+          retention-days: 7
+          if-no-files-found: ignore

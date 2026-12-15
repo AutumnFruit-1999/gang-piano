@@ -35,39 +35,44 @@ fun FallingNotes(
     handMode: HandMode,
     fingeringVisible: Boolean,
     handColors: HandColors? = null,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
 ) {
     val rightColor = handColors?.right ?: RightHandColor
     val leftColor = handColors?.left ?: LeftHandColor
-    val textPaint = android.graphics.Paint().apply {
-        color = android.graphics.Color.WHITE
-        textSize = 22f
-        isAntiAlias = true
-        textAlign = Paint.Align.CENTER
-        isFakeBoldText = true
-    }
+    val textPaint =
+        android.graphics.Paint().apply {
+            color = android.graphics.Color.WHITE
+            textSize = 22f
+            isAntiAlias = true
+            textAlign = Paint.Align.CENTER
+            isFakeBoldText = true
+        }
 
     Canvas(modifier) {
         val h = size.height
         val hitLineY = h - 10f
         val travel = hitLineY - 8f
         // 必须和键盘用同一套坐标系（含键宽上限与居中偏移），否则音符会落到琴键之外
-        val layout = PianoLayout(
-            keyboardLow, keyboardHigh, size.width,
-            PracticeMetrics.KeyMaxWidth.toPx()
-        )
+        val layout =
+            PianoLayout(
+                keyboardLow,
+                keyboardHigh,
+                size.width,
+                PracticeMetrics.KeyMaxWidth.toPx(),
+            )
 
         // 参考线
         drawLine(
             color = Color(0xFF9AA0AA),
             start = Offset(0f, hitLineY),
             end = Offset(size.width, hitLineY),
-            strokeWidth = 3f
+            strokeWidth = 3f,
         )
 
         // 保持恒定下落速度：区域越高看得越远，但音符块的像素长度不随之拉长
-        val lookAheadMs = BASE_LOOK_AHEAD_MS *
-            (travel / BASE_TRAVEL_DP.dp.toPx()).coerceIn(0.8f, 2.2f)
+        val lookAheadMs =
+            BASE_LOOK_AHEAD_MS *
+                (travel / BASE_TRAVEL_DP.dp.toPx()).coerceIn(0.8f, 2.2f)
 
         for (note in timeline.notes) {
             if (note.midi < keyboardLow || note.midi > keyboardHigh) continue
@@ -89,23 +94,32 @@ fun FallingNotes(
             }
             if (bottom < 0f || top > hitLineY) continue
 
-            val dim = handMode != HandMode.BOTH &&
-                ((handMode == HandMode.LEFT && note.hand == Hand.RIGHT) ||
-                    (handMode == HandMode.RIGHT && note.hand == Hand.LEFT))
+            val dim =
+                handMode != HandMode.BOTH &&
+                    (
+                        (handMode == HandMode.LEFT && note.hand == Hand.RIGHT) ||
+                            (handMode == HandMode.RIGHT && note.hand == Hand.LEFT)
+                    )
 
             val baseColor = if (note.hand == Hand.RIGHT) rightColor else leftColor
             val color = baseColor.copy(alpha = if (dim) 0.2f else 0.92f)
 
             val centerX = layout.centerX(note.midi)
-            val width = if (layout.isWhite(note.midi)) layout.whiteWidth * 0.66f
-            else layout.blackWidth * 0.9f
+            val width =
+                if (layout.isWhite(note.midi)) {
+                    layout.whiteWidth * 0.66f
+                } else {
+                    layout.blackWidth * 0.9f
+                }
             val left = centerX - width / 2f
 
             drawRoundRect(
                 color = color,
                 topLeft = Offset(left, top),
                 size = Size(width, (bottom - top).coerceAtLeast(4f)),
-                cornerRadius = androidx.compose.ui.geometry.CornerRadius(6f, 6f)
+                cornerRadius =
+                    androidx.compose.ui.geometry
+                        .CornerRadius(6f, 6f),
             )
 
             // 音头：靠近参考线的一端加深，视觉上更好跟
@@ -114,7 +128,9 @@ fun FallingNotes(
                     color = baseColor,
                     topLeft = Offset(left, bottom - 7f),
                     size = Size(width, 7f),
-                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(3f, 3f)
+                    cornerRadius =
+                        androidx.compose.ui.geometry
+                            .CornerRadius(3f, 3f),
                 )
             }
 
@@ -125,6 +141,11 @@ fun FallingNotes(
     }
 }
 
-private fun DrawScope.drawFingering(paint: Paint, fingering: Int, x: Float, y: Float) {
+private fun DrawScope.drawFingering(
+    paint: Paint,
+    fingering: Int,
+    x: Float,
+    y: Float,
+) {
     drawContext.canvas.nativeCanvas.drawText(fingering.toString(), x, y + 16f, paint)
 }

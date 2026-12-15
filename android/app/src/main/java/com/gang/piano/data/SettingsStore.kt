@@ -4,35 +4,38 @@ import android.content.Context
 
 /** 设置页里的单值偏好。没有查询需求，用 SharedPreferences 就够了。 */
 data class SettingsSnapshot(
-    val defaultAudio: String = "demo",      // demo / accompaniment / off
+    val defaultAudio: String = "demo", // demo / accompaniment / off
     val fingeringDefault: Boolean = true,
     val pedalDefault: Boolean = true,
-    val audioOffsetMs: Int = 0,             // -300..300
+    val audioOffsetMs: Int = 0, // -300..300
     val updateUrl: String = "",
-    val importedVersion: Int = 0,           // 0 = 用内置曲库
-    val audioOnDemand: Boolean = false,     // 开启后音轨需手动下载到本地才能播放
+    val importedVersion: Int = 0, // 0 = 用内置曲库
+    val audioOnDemand: Boolean = false, // 开启后音轨需手动下载到本地才能播放
     val handColorScheme: String = "blue_orange", // blue_orange / green_purple / red_teal
-    val sf2Filename: String = ""                // SF2 音色文件名，空表示默认
+    val sf2Filename: String = "", // SF2 音色文件名，空表示默认
 )
 
-class SettingsStore(context: Context) {
-
+class SettingsStore(
+    context: Context,
+) {
     private val prefs = context.getSharedPreferences("piano-settings", Context.MODE_PRIVATE)
 
-    fun load(): SettingsSnapshot = SettingsSnapshot(
-        defaultAudio = prefs.getString(KEY_AUDIO, "demo") ?: "demo",
-        fingeringDefault = prefs.getBoolean(KEY_FINGERING, true),
-        pedalDefault = prefs.getBoolean(KEY_PEDAL, true),
-        audioOffsetMs = prefs.getInt(KEY_OFFSET, 0),
-        updateUrl = prefs.getString(KEY_URL, "") ?: "",
-        importedVersion = prefs.getInt(KEY_IMPORTED, 0),
-        audioOnDemand = prefs.getBoolean(KEY_ON_DEMAND, false),
-        handColorScheme = prefs.getString(KEY_HAND_COLOR, "blue_orange") ?: "blue_orange",
-        sf2Filename = prefs.getString(KEY_SF2, "") ?: ""
-    )
+    fun load(): SettingsSnapshot =
+        SettingsSnapshot(
+            defaultAudio = prefs.getString(KEY_AUDIO, "demo") ?: "demo",
+            fingeringDefault = prefs.getBoolean(KEY_FINGERING, true),
+            pedalDefault = prefs.getBoolean(KEY_PEDAL, true),
+            audioOffsetMs = prefs.getInt(KEY_OFFSET, 0),
+            updateUrl = prefs.getString(KEY_URL, "") ?: "",
+            importedVersion = prefs.getInt(KEY_IMPORTED, 0),
+            audioOnDemand = prefs.getBoolean(KEY_ON_DEMAND, false),
+            handColorScheme = prefs.getString(KEY_HAND_COLOR, "blue_orange") ?: "blue_orange",
+            sf2Filename = prefs.getString(KEY_SF2, "") ?: "",
+        )
 
     fun save(s: SettingsSnapshot) {
-        prefs.edit()
+        prefs
+            .edit()
             .putString(KEY_AUDIO, s.defaultAudio)
             .putBoolean(KEY_FINGERING, s.fingeringDefault)
             .putBoolean(KEY_PEDAL, s.pedalDefault)

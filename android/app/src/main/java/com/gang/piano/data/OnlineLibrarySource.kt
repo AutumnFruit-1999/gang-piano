@@ -1,6 +1,6 @@
 package com.gang.piano.data
 
-import android.util.Log
+import timber.log.Timber
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
@@ -16,11 +16,9 @@ import java.net.URL
  */
 class OnlineLibrarySource(
     private val serverUrl: String,
-    private val cacheDir: File
+    private val cacheDir: File,
 ) : LibrarySource {
-
     companion object {
-        private const val TAG = "OnlineLibrary"
         private const val CONNECT_TIMEOUT = 5000
         private const val READ_TIMEOUT = 15000
     }
@@ -42,59 +40,64 @@ class OnlineLibrarySource(
         lastError = null
 
         // 从服务器获取在线目录
-        val catalogJson = try {
-            httpGet("$serverUrl/app/catalog")
-        } catch (e: Exception) {
-            Log.w(TAG, "无法获取在线目录: ${e.message}")
-            // 检查是否有离线缓存
-            val cached = File(cacheDir, "catalog-cache.json")
-            if (cached.isFile) {
-                Log.i(TAG, "使用离线缓存")
-                lastError = "⚠️ 无法连接服务器（${e.message}），使用离线缓存"
-                cached.readText()
-            } else {
-                // 没有缓存 → 抛出异常让 UI 显示错误
-                lastError = "无法连接服务器: ${e.message}"
-                throw IllegalStateException(
-                    "无法连接服务器 ($serverUrl): ${e.message}\n\n请检查：\n1. 服务器是否已启动\n2. 平板和电脑是否在同一网络\n3. 服务器地址是否正确（需要包含 http:// 和端口号）"
-                )
+        val catalogJson =
+            try {
+                httpGet("$serverUrl/app/catalog")
+            } catch (e: Exception) {
+                Timber.w("无法获取在线目录: ${e.message}")
+                // 检查是否有离线缓存
+                val cached = File(cacheDir, "catalog-cache.json")
+                if (cached.isFile) {
+                    Timber.i("使用离线缓存")
+                    lastError = "⚠️ 无法连接服务器（${e.message}），使用离线缓存"
+                    cached.readText()
+                } else {
+                    // 没有缓存 → 抛出异常让 UI 显示错误
+                    lastError = "无法连接服务器: ${e.message}"
+                    throw IllegalStateException(
+                        "无法连接服务器 ($serverUrl): ${e.message}\n\n请检查：\n1. 服务器是否已启动\n2. 平板和电脑是否在同一网络\n3. 服务器地址是否正确（需要包含 http:// 和端口号）",
+                    )
+                }
             }
-        }
 
         // 缓存目录到本地（离线回退用）
         try {
             File(cacheDir, "catalog-cache.json").writeText(catalogJson)
-        } catch (_: Exception) {}
+        } catch (_: Exception) {
+        }
 
         val catalog = Catalog.fromJson(catalogJson)
 
         // 标记哪些已缓存
-        val cachedIds = xmlCacheDir.listFiles()
-            ?.filter { it.extension == "musicxml" }
-            ?.map { it.nameWithoutExtension }
-            ?.toSet() ?: emptySet()
+        val cachedIds =
+            xmlCacheDir
+                .listFiles()
+                ?.filter { it.extension == "musicxml" }
+                ?.map { it.nameWithoutExtension }
+                ?.toSet() ?: emptySet()
 
-        Log.i(TAG, "在线曲库：${catalog.scores.size} 首，已缓存 ${cachedIds.size} 首")
+        Timber.i("在线曲库：${catalog.scores.size} 首，已缓存 ${cachedIds.size} 首")
 
         // 创建虚拟 manifest（在线模式不需要包校验）
-        val manifest = PackManifest(
-            schemaVersion = 1,
-            libraryId = "online",
-            type = "online",
-            versionCode = 0,
-            versionName = "在线",
-            totalSize = 0,
-            fileCount = catalog.scores.size,
-            catalogPath = "",
-            files = emptyList()
-        )
+        val manifest =
+            PackManifest(
+                schemaVersion = 1,
+                libraryId = "online",
+                type = "online",
+                versionCode = 0,
+                versionName = "在线",
+                totalSize = 0,
+                fileCount = catalog.scores.size,
+                catalogPath = "",
+                files = emptyList(),
+            )
 
         return LibraryLoadResult(
             manifest = manifest,
             catalog = catalog,
             verifiedFiles = cachedIds.size,
             failures = emptyList(),
-            elapsedMs = System.currentTimeMillis() - begin
+            elapsedMs = System.currentTimeMillis() - begin,
         )
     }
 
@@ -102,31 +105,34 @@ class OnlineLibrarySource(
         // 1. 检查本地缓存
         val cached = File(xmlCacheDir, "${score.id}.musicxml")
         if (cached.isFile) {
-            Log.d(TAG, "scoreXml(${score.id}) → 本地缓存")
+            Timber.d("scoreXml(${score.id}) → 本地缓存")
             return cached.readText()
         }
 
         // 2. 从服务器下载
-        Log.i(TAG, "scoreXml(${score.id}) → 从服务器下载...")
+        Timber.i("scoreXml(${score.id}) → 从服务器下载...")
         val xml = httpGet("$serverUrl/app/scores/${score.id}/xml")
         // 缓存到本地
         cached.writeText(xml)
-        Log.i(TAG, "scoreXml(${score.id}) → 已缓存 (${xml.length} 字符)")
+        Timber.i("scoreXml(${score.id}) → 已缓存 (${xml.length} 字符)")
         return xml
     }
 
-    override fun audioUri(score: ScoreMeta, kind: String): String? {
+    override fun audioUri(
+        score: ScoreMeta,
+        kind: String,
+    ): String? {
         val path = score.audioPath(kind)
 
         // 1. 有上传的音频 → 优先使用
         if (!path.isNullOrEmpty()) {
             val cached = File(audioCacheDir, "${score.id}-$kind.m4a")
             if (cached.isFile) {
-                Log.d(TAG, "audioUri(${score.id}, $kind) → 本地缓存")
+                Timber.d("audioUri(${score.id}, $kind) → 本地缓存")
                 return cached.toURI().toString()
             }
             val url = "$serverUrl/app/scores/${score.id}/audio/$kind"
-            Log.d(TAG, "audioUri(${score.id}, $kind) → 在线: $url")
+            Timber.d("audioUri(${score.id}, $kind) → 在线: $url")
             return url
         }
 
@@ -134,11 +140,11 @@ class OnlineLibrarySource(
         if (kind == "demo") {
             val synthCached = File(audioCacheDir, "${score.id}-synth.m4a")
             if (synthCached.isFile) {
-                Log.d(TAG, "audioUri(${score.id}, demo) → 合成缓存")
+                Timber.d("audioUri(${score.id}, demo) → 合成缓存")
                 return synthCached.toURI().toString()
             }
             val synthUrl = "$serverUrl/app/scores/${score.id}/synth"
-            Log.d(TAG, "audioUri(${score.id}, demo) → 合成音频: $synthUrl")
+            Timber.d("audioUri(${score.id}, demo) → 合成音频: $synthUrl")
             return synthUrl
         }
 
@@ -156,36 +162,38 @@ class OnlineLibrarySource(
     // ------------------------------------------------- 下载管理
 
     /** 检查谱面是否已缓存到本地 */
-    fun isScoreCached(scoreId: String): Boolean =
-        File(xmlCacheDir, "$scoreId.musicxml").isFile
+    fun isScoreCached(scoreId: String): Boolean = File(xmlCacheDir, "$scoreId.musicxml").isFile
 
     /** 检查音频是否已缓存到本地 */
-    fun isAudioCached(scoreId: String, kind: String): Boolean =
-        File(audioCacheDir, "$scoreId-$kind.m4a").isFile
+    fun isAudioCached(
+        scoreId: String,
+        kind: String,
+    ): Boolean = File(audioCacheDir, "$scoreId-$kind.m4a").isFile
 
     /** 预下载谱面到本地（后台调用）*/
-    fun downloadScore(scoreId: String): Boolean {
-        return try {
+    fun downloadScore(scoreId: String): Boolean =
+        try {
             val xml = httpGet("$serverUrl/app/scores/$scoreId/xml")
             File(xmlCacheDir, "$scoreId.musicxml").writeText(xml)
             true
         } catch (e: Exception) {
-            Log.e(TAG, "下载谱面失败: $scoreId", e)
+            Timber.e(e, "下载谱面失败: $scoreId")
             false
         }
-    }
 
     /** 预下载音频到本地 */
-    fun downloadAudio(scoreId: String, kind: String): Boolean {
-        return try {
+    fun downloadAudio(
+        scoreId: String,
+        kind: String,
+    ): Boolean =
+        try {
             val bytes = httpGetBytes("$serverUrl/app/scores/$scoreId/audio/$kind")
             File(audioCacheDir, "$scoreId-$kind.m4a").writeBytes(bytes)
             true
         } catch (e: Exception) {
-            Log.e(TAG, "下载音频失败: $scoreId/$kind", e)
+            Timber.e(e, "下载音频失败: $scoreId/$kind")
             false
         }
-    }
 
     /** 清除某首曲的缓存 */
     fun clearScoreCache(scoreId: String) {
@@ -218,7 +226,12 @@ class OnlineLibrarySource(
         try {
             val code = conn.responseCode
             if (code !in 200..299) {
-                val body = try { conn.errorStream?.bufferedReader()?.readText() } catch (_: Exception) { null }
+                val body =
+                    try {
+                        conn.errorStream?.bufferedReader()?.readText()
+                    } catch (_: Exception) {
+                        null
+                    }
                 throw IllegalStateException("HTTP $code: $body")
             }
             return conn.inputStream.use { it.bufferedReader().readText() }
