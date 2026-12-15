@@ -10,7 +10,7 @@ import com.gang.piano.domain.ParseReason
  * 反而看不清格式校验本身。
  */
 internal class MidiReadException(
-    val reason: ParseReason.Midi,
+    val reason: ParseReason,
 ) : Exception(reason.toString())
 
 /**

@@ -190,8 +190,18 @@ object MidiParser {
                     val numerator = reader.u8()
                     val denominator = reader.u8()
                     reader.skip(length - TIME_SIGNATURE_BYTES)
-                    if (numerator in MIN_BEATS..MAX_BEATS) state.beats = numerator
-                    if (denominator in 0..MAX_BEAT_EXPONENT) state.beatType = 1 shl denominator
+                    if (numerator !in MIN_BEATS..MAX_BEATS) {
+                        throw MidiReadException(
+                            ParseReason.OutOfRange("拍号分子", numerator.toString(), "$MIN_BEATS 到 $MAX_BEATS"),
+                        )
+                    }
+                    if (denominator !in 0..MAX_BEAT_EXPONENT) {
+                        throw MidiReadException(
+                            ParseReason.OutOfRange("拍号分母指数", denominator.toString(), "0 到 $MAX_BEAT_EXPONENT"),
+                        )
+                    }
+                    state.beats = numerator
+                    state.beatType = 1 shl denominator
                 } else {
                     reader.skip(length)
                 }

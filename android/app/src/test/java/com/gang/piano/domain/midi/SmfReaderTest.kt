@@ -6,7 +6,7 @@ import org.junit.Assert.assertThrows
 import org.junit.Test
 
 class SmfReaderTest {
-    private fun reasonOf(block: () -> Unit): ParseReason.Midi =
+    private fun reasonOf(block: () -> Unit): ParseReason =
         assertThrows(MidiReadException::class.java) { block() }.reason
 
     @Test
