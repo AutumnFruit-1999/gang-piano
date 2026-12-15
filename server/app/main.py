@@ -24,6 +24,15 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from app.audio import AudioError, normalize_bitrate, probe_audio, transcode_to_m4a
+from app.schemas import (
+    CreateScoreRequest,
+    LoginRequest,
+    LoginResponse,
+    PatchAudioRequest,
+    PatchScoreRequest,
+    PatchSettingsRequest,
+    ResolveValidationRequest,
+)
 from app.db import (
     DB_PATH,
     FILES_DIR,
@@ -260,19 +269,17 @@ def _save_file(session, score_id, relative_path, data, kind):
 
 # ------------------------------------------------------------------ 认证
 
-@api.post("/auth/login")
-def login(payload: dict = Body(...)):
-    username = str(payload.get("username", ""))
-    password = str(payload.get("password", ""))
+@api.post("/auth/login", response_model=LoginResponse)
+def login(payload: LoginRequest):
     with SessionLocal() as session:
-        user = session.query(AdminUser).filter_by(username=username).first()
-    digest = hashlib.sha256(password.encode("utf-8")).hexdigest()
+        user = session.query(AdminUser).filter_by(username=payload.username).first()
+    digest = hashlib.sha256(payload.password.encode("utf-8")).hexdigest()
     if user is None or not secrets.compare_digest(user.password_hash, digest):
         raise HTTPException(status_code=401, detail="用户名或密码错误")
 
     token = secrets.token_urlsafe(32)
-    TOKENS[token] = username
-    return {"token": token, "username": username}
+    TOKENS[token] = payload.username
+    return LoginResponse(token=token, username=payload.username)
 
 
 @api.post("/auth/logout")
@@ -497,15 +504,12 @@ def list_scores(_user: str = Depends(require_login)):
 
 
 @api.post("/scores")
-def create_score(payload: dict = Body(...), _user: str = Depends(require_login)):
-    title = str(payload.get("title", "")).strip()
-    if not title:
-        raise HTTPException(status_code=400, detail="标题不能为空")
+def create_score(payload: CreateScoreRequest, _user: str = Depends(require_login)):
     score_id = f"score-{uuid.uuid4().hex[:10]}"
     score = Score(
         id=score_id,
-        title=title,
-        score_path=str(payload.get("scorePath") or f"scores/{score_id}.musicxml"),
+        title=payload.title.strip(),
+        score_path=payload.score_path or f"scores/{score_id}.musicxml",
         status="draft",
     )
     with SessionLocal() as session:
@@ -541,22 +545,42 @@ EDITABLE = {
     "sortWeight": "sort_weight",
 }
 
+EDITABLE_BY_FIELD = {
+    "title": "title",
+    "composer": "composer",
+    "arranger": "arranger",
+    "difficulty": "difficulty",
+    "key_signature": "key_signature",
+    "time_signature": "time_signature",
+    "bpm": "bpm",
+    "duration_sec": "duration_sec",
+    "pitch_low": "pitch_low",
+    "pitch_high": "pitch_high",
+    "cover_path": "cover_path",
+    "midi_path": "midi_path",
+    "copyright": "copyright",
+    "sort_weight": "sort_weight",
+}
+
 
 @api.patch("/scores/{score_id}")
 def patch_score(
     score_id: str,
-    payload: dict = Body(...),
+    payload: PatchScoreRequest,
     _user: str = Depends(require_login),
 ):
     with SessionLocal() as session:
         score = session.get(Score, score_id)
         if score is None:
             raise HTTPException(status_code=404, detail="曲目不存在")
-        for key, column in EDITABLE.items():
-            if key in payload:
-                setattr(score, column, payload[key])
-        if "tags" in payload:
-            score.tags_json = json.dumps(payload["tags"] or [], ensure_ascii=False)
+        updates = payload.model_dump(exclude_unset=True, by_alias=False)
+        tags = updates.pop("tags", None)
+        for field_name, value in updates.items():
+            column = EDITABLE_BY_FIELD.get(field_name)
+            if column:
+                setattr(score, column, value)
+        if tags is not None:
+            score.tags_json = json.dumps(tags, ensure_ascii=False)
         score.updated_at = now_iso()
         session.commit()
         session.refresh(score)
@@ -729,7 +753,7 @@ async def upload_audio(
 @api.patch("/scores/{score_id}/audio")
 def patch_audio(
     score_id: str,
-    payload: dict = Body(...),
+    payload: PatchAudioRequest,
     _user: str = Depends(require_login),
 ):
     """对齐参数：音频延迟 offsetMs、默认音源 defaultTrack、BPM。"""
@@ -738,21 +762,13 @@ def patch_audio(
         if score is None:
             raise HTTPException(status_code=404, detail="曲目不存在")
         audio = _decode(score.audio_json, _default_audio(score.bpm))
-        if "offsetMs" in payload:
-            try:
-                audio["offsetMs"] = int(payload["offsetMs"])
-            except (TypeError, ValueError) as exc:
-                raise HTTPException(status_code=400, detail="offsetMs 必须是整数") from exc
-        if "defaultTrack" in payload:
-            if payload["defaultTrack"] not in TRACKS:
-                raise HTTPException(status_code=400, detail="默认音源必须是 demo/accompaniment/metronome")
-            audio["defaultTrack"] = payload["defaultTrack"]
-        if "bpm" in payload:
-            try:
-                score.bpm = int(payload["bpm"])
-                audio["bpm"] = score.bpm
-            except (TypeError, ValueError) as exc:
-                raise HTTPException(status_code=400, detail="BPM 必须是整数") from exc
+        if payload.offset_ms is not None:
+            audio["offsetMs"] = payload.offset_ms
+        if payload.default_track is not None:
+            audio["defaultTrack"] = payload.default_track
+        if payload.bpm is not None:
+            score.bpm = payload.bpm
+            audio["bpm"] = score.bpm
         score.audio_json = json.dumps(audio, ensure_ascii=False)
         score.updated_at = now_iso()
         session.commit()
@@ -1000,14 +1016,14 @@ def list_validation(score_id: str, _user: str = Depends(require_login)):
 @api.patch("/validation/{result_id}")
 def resolve_validation(
     result_id: int,
-    payload: dict = Body(...),
+    payload: ResolveValidationRequest,
     _user: str = Depends(require_login),
 ):
     with SessionLocal() as session:
         row = session.get(ValidationResult, result_id)
         if row is None:
             raise HTTPException(status_code=404, detail="校验结果不存在")
-        row.resolved = bool(payload.get("resolved", True))
+        row.resolved = payload.resolved
         session.commit()
         session.refresh(row)
         return _validation_dict(row)
@@ -1467,9 +1483,10 @@ def get_settings(_user: str = Depends(require_login)):
 
 
 @api.patch("/settings")
-def patch_settings(payload: dict = Body(...), _user: str = Depends(require_login)):
+def patch_settings(payload: PatchSettingsRequest, _user: str = Depends(require_login)):
+    extras = payload.model_extra or {}
     with SessionLocal() as session:
-        for key, value in payload.items():
+        for key, value in extras.items():
             row = session.query(Setting).filter_by(key=str(key)).first()
             if row is None:
                 session.add(Setting(key=str(key), value=str(value)))
