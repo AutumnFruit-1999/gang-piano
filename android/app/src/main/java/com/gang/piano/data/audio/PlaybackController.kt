@@ -30,6 +30,8 @@ data class TrackInfo(
     val title: String,
     val composer: String,
     val durationMs: Long,
+    /** 原曲 BPM，全屏播放页按真实 BPM 调速用。 */
+    val bpm: Int = 120,
 )
 
 /**
@@ -86,6 +88,9 @@ class PlaybackController
         private var loopStartMs: Long? = null
         private var loopEndMs: Long? = null
         private var framesAtPlayStart: Long = 0L
+
+        /** 上一轮播放循环已消费的渲染帧数（播放头按渲染帧增量推进的基准）。 */
+        private var lastFramesRendered: Long = 0L
 
         /** 加载一首曲子。卸载旧时间轴、停音频、装新时间轴。 */
         fun load(
@@ -231,6 +236,8 @@ class PlaybackController
                 ).also { it.seekTo(_playheadMs.value) }
 
             framesAtPlayStart = audioEngine.framesRendered()
+            // 播放头以音频引擎真实渲染帧数为时钟源，从此刻的帧数开始累计
+            lastFramesRendered = framesAtPlayStart
             practiceStartRealtime = SystemClock.elapsedRealtime()
             _state.value = PlaybackState.Playing
             tickJob = scope.launch { runPlaybackLoop(tl) }
@@ -251,11 +258,21 @@ class PlaybackController
 
         private suspend fun runPlaybackLoop(tl: ScoreTimeline) {
             val sched = scheduler ?: return
-            val fpc = audioEngine.framesPerCallback().coerceAtLeast(MIN_FRAMES_PER_CALLBACK)
 
             while (controllerScope?.isActive == true && _state.value is PlaybackState.Playing) {
-                val events = sched.advance(fpc, _speed.value)
-                if (events.isNotEmpty()) audioEngine.submitEvents(events)
+                // 时钟源＝音频引擎真实渲染帧数：轮询间隔再不准也不会让速度漂移，
+                // 引擎这一轮多渲染了多少帧，谱面就按倍率补推进多少。
+                val nowFrames = audioEngine.framesRendered()
+                val deltaFrames = (nowFrames - lastFramesRendered).coerceAtLeast(0L)
+                if (deltaFrames > 0L) {
+                    lastFramesRendered = nowFrames
+                    val events =
+                        sched.advance(
+                            deltaFrames.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
+                            _speed.value,
+                        )
+                    if (events.isNotEmpty()) audioEngine.submitEvents(events)
+                }
 
                 val posMs = sched.positionMs
                 _playheadMs.value = posMs
@@ -321,7 +338,6 @@ class PlaybackController
         companion object {
             private const val POLL_INTERVAL_MS = 4L
             private const val TAIL_DECAY_MS = 1500L
-            private const val MIN_FRAMES_PER_CALLBACK = 192
 
             /**
              * 预备拍期间播放头的预置位置（毫秒，负值）。

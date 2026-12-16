@@ -206,6 +206,7 @@ class PlaybackControllerTest {
                 -1400L,
                 controller.playheadMs.value,
             )
+            controller.pause()
         }
 
     @Test
@@ -235,14 +236,25 @@ class PlaybackControllerTest {
                 controller.state.value is PlaybackState.Playing,
             )
 
-            // 播放头从 -1400ms 开始推进：先穿过预置区，再进入乐谱时间
+            // 播放头由渲染帧数驱动：虚拟时间走过但没有新渲染帧时不得前进
             advanceTimeBy(500)
+            runCurrent()
+            assertEquals(
+                "没有新的渲染帧，播放头应停留在预置位",
+                -1400L,
+                controller.playheadMs.value,
+            )
+
+            // 引擎渲染 0.5 秒的帧数（48kHz）后，播放头按 1.0 倍率推进约 500ms
+            engine.advanceFrames(24000)
+            advanceTimeBy(100)
             runCurrent()
             val head = controller.playheadMs.value
             assertTrue(
-                "播放头应从 -1400ms 起向前推进，实际=$head",
+                "播放头应从 -1400ms 起按渲染帧推进，实际=$head",
                 head > -1400L && head < 0L,
             )
+            controller.pause()
         }
 
     @Test
@@ -268,6 +280,34 @@ class PlaybackControllerTest {
         }
 
     @Test
+    fun `playhead advances by rendered frames, not by polling time`() =
+        runTest(testDispatcher) {
+            controller.load(dummyTimeline, dummyResolver)
+            controller.play()
+            runCurrent()
+            assertTrue(controller.state.value is PlaybackState.Playing)
+
+            // 只走虚拟时间、不产生渲染帧：播放头不能动（防止轮询间隔漂移速度）
+            advanceTimeBy(2000)
+            runCurrent()
+            assertEquals(0L, controller.playheadMs.value)
+
+            // 渲染 1 秒帧数 → 播放头推进约 1 秒
+            engine.advanceFrames(48000)
+            advanceTimeBy(50)
+            runCurrent()
+            assertEquals(1000L, controller.playheadMs.value)
+
+            // 半速时渲染 1 秒帧数只推进半秒谱面
+            controller.setSpeed(0.5f)
+            engine.advanceFrames(48000)
+            advanceTimeBy(50)
+            runCurrent()
+            assertEquals(1500L, controller.playheadMs.value)
+            controller.pause()
+        }
+
+    @Test
     fun `primeLeadIn parks playhead before start and play still counts in`() =
         runTest(testDispatcher) {
             controller.load(dummyTimeline, dummyResolver)
@@ -285,6 +325,7 @@ class PlaybackControllerTest {
                 "从待机位按播放应走倒计时",
                 controller.state.value is PlaybackState.CountingIn,
             )
+            controller.pause()
         }
 
     @Test
@@ -300,6 +341,7 @@ class PlaybackControllerTest {
                 "进度不在开头时续播应直接 Playing，不走倒计时",
                 controller.state.value is PlaybackState.Playing,
             )
+            controller.pause()
         }
 
     @Test
