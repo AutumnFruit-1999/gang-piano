@@ -41,6 +41,7 @@ fun SettingsScreen(
     onBack: () -> Unit,
 ) {
     val settings = vm.settings
+    androidx.compose.runtime.LaunchedEffect(Unit) { vm.refreshCacheSize() }
     val pickZip =
         rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
             if (uri != null) vm.importPack(uri)

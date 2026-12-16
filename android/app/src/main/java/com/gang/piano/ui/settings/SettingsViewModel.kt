@@ -164,6 +164,7 @@ class SettingsViewModel
                 val wasLoaded = soundFontSynth.sf2Loaded
                 val ok = soundFontSynth.loadSoundFont(url.ifEmpty { null }, filename)
                 sf2DownloadingFile = null
+                refreshCacheSize()
                 if (ok) {
                     sf2Status = "已加载"
                     sf2Error = null
@@ -205,11 +206,16 @@ class SettingsViewModel
                 cacheDir.deleteRecursively()
                 withContext(Dispatchers.Main) {
                     cacheSizeBytes = 0L
+                    // 导入包目录已删，版本号留着会让曲库来源指向不存在的包
+                    if (settings.importedVersion != 0) {
+                        updateSettings { it.copy(importedVersion = 0) }
+                    }
                 }
             }
         }
 
-        private fun refreshCacheSize() {
+        /** 重算缓存大小。进入设置页、下载音色、导入曲库包后都要刷新，否则显示的是进程启动时的旧值。 */
+        fun refreshCacheSize() {
             viewModelScope.launch(Dispatchers.IO) {
                 val importedSize = File(context.filesDir, "imported").walkBottomUp().sumOf { it.length() }
                 val cacheSize = context.cacheDir.walkBottomUp().sumOf { it.length() }
@@ -288,6 +294,7 @@ class SettingsViewModel
                     withContext(Dispatchers.Main) {
                         updateSettings { it.copy(importedVersion = version) }
                         importState = ImportState.Success(version, check.catalog.scores.size)
+                        refreshCacheSize()
                         onLibraryNeedsReload?.invoke()
                     }
                 } catch (e: Exception) {

@@ -17,8 +17,12 @@ class LibrarySourceFactory
         fun create(settings: com.gang.piano.domain.Settings): LibrarySource {
             val importedVersion = settings.importedVersion
             if (importedVersion > 0) {
-                val dir = File(context.filesDir, "imported")
+                // 导入时按版本分目录写入（imported/<versionCode>/pack.json），读取必须对齐，
+                // 传根目录会找不到 pack.json，曲库整体加载失败。
+                val dir = File(File(context.filesDir, "imported"), importedVersion.toString())
                 if (dir.isDirectory) return ImportedLibrarySource(dir)
+                // 包目录已被清缓存等删掉时 importedVersion 是陈旧值，落到在线来源，
+                // 而不是拿一个不存在的目录去崩加载流程。
             }
             val url = settings.updateUrl.trim()
             if (url.isNotEmpty()) {
