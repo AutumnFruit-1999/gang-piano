@@ -109,7 +109,7 @@ internal fun FloatingPlayButton(
     }
 }
 
-/** 预备拍视觉倒计时：在落键区中央显示跳动的数字。 */
+/** 预备拍视觉倒计时：在落键区中央显示跳动的数字（透明背景，不遮挡音符）。 */
 @Composable
 internal fun CountInOverlay(beat: Int) {
     val scale by animateFloatAsState(
@@ -118,9 +118,7 @@ internal fun CountInOverlay(beat: Int) {
         label = "countScale",
     )
     Box(
-        Modifier
-            .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.35f)),
+        Modifier.fillMaxSize(),
         contentAlignment = Alignment.Center,
     ) {
         Text(
@@ -130,7 +128,7 @@ internal fun CountInOverlay(beat: Int) {
                     fontSize = 72.sp,
                     fontWeight = FontWeight.Bold,
                 ),
-            color = MaterialTheme.colorScheme.onPrimary,
+            color = MaterialTheme.colorScheme.primary,
             modifier =
                 Modifier.graphicsLayer {
                     scaleX = scale

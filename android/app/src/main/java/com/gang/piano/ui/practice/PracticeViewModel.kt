@@ -82,6 +82,8 @@ class PracticeViewModel
             val info = TrackInfo(scoreId, title, composer, timeline.durationMs)
             controller.load(timeline, audioResolver, info)
             controller.setMode(PlaybackMode.PRACTICE)
+            // 未播放的待机画面：音符悬在半空（与倒计时期间一致），而不是贴着键盘
+            controller.primeLeadIn()
             loadedScoreId = scoreId
         }
 

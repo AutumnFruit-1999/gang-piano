@@ -81,6 +81,7 @@ class PlaybackController
         private var scheduler: SampleAccurateScheduler? = null
         private var controllerScope: CoroutineScope? = null
         private var tickJob: Job? = null
+        private var countInJob: Job? = null
         private var practiceStartRealtime: Long = 0L
         private var loopStartMs: Long? = null
         private var loopEndMs: Long? = null
@@ -107,6 +108,8 @@ class PlaybackController
         fun release() {
             tickJob?.cancel()
             tickJob = null
+            countInJob?.cancel()
+            countInJob = null
             controllerScope?.cancel()
             controllerScope = null
             if (audioEngine.isRunning()) {
@@ -126,7 +129,10 @@ class PlaybackController
         fun play() {
             val tl = timeline ?: return
             if (_state.value is PlaybackState.Playing) return
-            if (_countInEnabled.value && _state.value !is PlaybackState.CountingIn) {
+            // 预备拍只在从头开始时倒数：暂停续播（进度不在开头）直接播放
+            // 开头待机位是 -LEAD_IN_MS（音符悬空），也按「从头开始」处理
+            val atStart = _playheadMs.value <= 0L
+            if (_countInEnabled.value && atStart && _state.value !is PlaybackState.CountingIn) {
                 startCountIn(tl)
             } else {
                 startPlayback(tl)
@@ -134,12 +140,29 @@ class PlaybackController
         }
 
         fun pause() {
+            // 倒计时中暂停：取消倒计时，停在开头
+            if (_state.value is PlaybackState.CountingIn) {
+                countInJob?.cancel()
+                countInJob = null
+                _state.value = PlaybackState.Paused
+                return
+            }
             if (_state.value !is PlaybackState.Playing) return
             tickJob?.cancel()
             tickJob = null
             audioEngine.allNotesOff()
             accumulatePracticedTime()
             _state.value = PlaybackState.Paused
+        }
+
+        /**
+         * 把开头的播放头预置到 -[LEAD_IN_MS]：未播放时音符就悬在落键区中央，
+         * 与倒计时期间的画面一致。仅在已加载且播放头位于起点时生效。
+         */
+        fun primeLeadIn() {
+            if (timeline == null) return
+            if (_playheadMs.value != 0L) return
+            _playheadMs.value = -LEAD_IN_MS
         }
 
         fun seekTo(ms: Long) {
@@ -262,18 +285,30 @@ class PlaybackController
             _playheadMs.value = loopStart
         }
 
+        /**
+         * 固定 3 秒预备拍：界面显示 3→2→1，每秒一跳，与乐曲速度无关，结束后才开始落音符。
+         * [PlaybackState.CountingIn.beat] 表示当前显示的倒计时数字（3、2、1）。
+         *
+         * 倒计时期间把播放头置于 -[LEAD_IN_MS]：第一个音符悬在落键区中央等待，
+         * 倒计时结束播放头从负位置推进，音符从中央开始下落，到达判定线时正好发声。
+         */
         private fun startCountIn(tl: ScoreTimeline) {
             val scope = controllerScope ?: return
-            val beats = tl.measures.firstOrNull()?.beats ?: DEFAULT_COUNT_IN_BEATS
-            _state.value = PlaybackState.CountingIn(0, beats)
-            scope.launch {
-                val beatMs = (MS_PER_MINUTE / (tl.bpm * _speed.value)).toLong()
-                for (beat in 0 until beats) {
-                    _state.value = PlaybackState.CountingIn(beat + 1, beats)
-                    delay(beatMs)
+            countInJob?.cancel()
+            _playheadMs.value = -LEAD_IN_MS
+            _state.value = PlaybackState.CountingIn(COUNT_IN_SECONDS, COUNT_IN_SECONDS)
+            countInJob =
+                scope.launch {
+                    for (remaining in COUNT_IN_SECONDS - 1 downTo 1) {
+                        delay(COUNT_IN_STEP_MS)
+                        // 倒计时中被暂停/切歌则不再推进
+                        if (_state.value !is PlaybackState.CountingIn) return@launch
+                        _state.value = PlaybackState.CountingIn(remaining, COUNT_IN_SECONDS)
+                    }
+                    delay(COUNT_IN_STEP_MS)
+                    if (_state.value !is PlaybackState.CountingIn) return@launch
+                    startPlayback(tl)
                 }
-                startPlayback(tl)
-            }
         }
 
         private fun accumulatePracticedTime() {
@@ -287,7 +322,17 @@ class PlaybackController
             private const val POLL_INTERVAL_MS = 4L
             private const val TAIL_DECAY_MS = 1500L
             private const val MIN_FRAMES_PER_CALLBACK = 192
-            private const val DEFAULT_COUNT_IN_BEATS = 4
-            private const val MS_PER_MINUTE = 60_000.0
+
+            /**
+             * 预备拍期间播放头的预置位置（毫秒，负值）。
+             * 取落键区基准提前量（2800ms）的一半，使首个音符约在区域中央开始下落。
+             */
+            private const val LEAD_IN_MS = 1400L
+
+            /** 预备拍固定总时长（秒），显示 3→2→1。 */
+            private const val COUNT_IN_SECONDS = 3
+
+            /** 预备拍每跳间隔（毫秒），每秒一个数字。 */
+            private const val COUNT_IN_STEP_MS = 1000L
         }
     }

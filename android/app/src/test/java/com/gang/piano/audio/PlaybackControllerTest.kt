@@ -15,7 +15,9 @@ import com.gang.piano.domain.audio.PlaybackState
 import com.gang.piano.domain.audio.SampleAccurateScheduler
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -197,7 +199,107 @@ class PlaybackControllerTest {
             )
 
             val counting = firstState as PlaybackState.CountingIn
-            assertEquals("预备拍总拍数应等于首小节拍数", 4, counting.totalBeats)
+            assertEquals("预备拍固定总时长应为 3 秒", 3, counting.totalBeats)
+            assertEquals("预备拍首个数字应为 3", 3, counting.beat)
+            assertEquals(
+                "倒计时期间播放头应预置到负位置，让首个音符悬在落键区中央",
+                -1400L,
+                controller.playheadMs.value,
+            )
+        }
+
+    @Test
+    fun `countIn counts down 3-2-1 then starts playing after 3 seconds`() =
+        runTest(testDispatcher) {
+            controller.load(dummyTimeline, dummyResolver)
+            controller.setCountIn(true)
+            controller.play()
+
+            // 1 秒后显示 2
+            advanceTimeBy(1000)
+            runCurrent()
+            var counting = controller.state.value as PlaybackState.CountingIn
+            assertEquals("1 秒后应显示 2", 2, counting.beat)
+
+            // 2 秒后显示 1，仍未开始播放
+            advanceTimeBy(1000)
+            runCurrent()
+            counting = controller.state.value as PlaybackState.CountingIn
+            assertEquals("2 秒后应显示 1", 1, counting.beat)
+
+            // 满 3 秒后开始正式播放
+            advanceTimeBy(1000)
+            runCurrent()
+            assertTrue(
+                "3 秒倒计时结束后应进入 Playing",
+                controller.state.value is PlaybackState.Playing,
+            )
+
+            // 播放头从 -1400ms 开始推进：先穿过预置区，再进入乐谱时间
+            advanceTimeBy(500)
+            runCurrent()
+            val head = controller.playheadMs.value
+            assertTrue(
+                "播放头应从 -1400ms 起向前推进，实际=$head",
+                head > -1400L && head < 0L,
+            )
+        }
+
+    @Test
+    fun `pause during countIn cancels countdown`() =
+        runTest(testDispatcher) {
+            controller.load(dummyTimeline, dummyResolver)
+            controller.setCountIn(true)
+            controller.play()
+            advanceTimeBy(1000)
+            runCurrent()
+
+            controller.pause()
+            assertTrue(
+                "倒计时中暂停应进入 Paused",
+                controller.state.value is PlaybackState.Paused,
+            )
+
+            advanceUntilIdle()
+            assertTrue(
+                "暂停后倒计时不得再推进到 Playing",
+                controller.state.value is PlaybackState.Paused,
+            )
+        }
+
+    @Test
+    fun `primeLeadIn parks playhead before start and play still counts in`() =
+        runTest(testDispatcher) {
+            controller.load(dummyTimeline, dummyResolver)
+            controller.setCountIn(true)
+            controller.primeLeadIn()
+
+            assertEquals(
+                "未播放时播放头应预置在 -1400ms，音符悬在半空",
+                -1400L,
+                controller.playheadMs.value,
+            )
+
+            controller.play()
+            assertTrue(
+                "从待机位按播放应走倒计时",
+                controller.state.value is PlaybackState.CountingIn,
+            )
+        }
+
+    @Test
+    fun `resume away from start skips countIn`() =
+        runTest(testDispatcher) {
+            controller.load(dummyTimeline, dummyResolver)
+            controller.setCountIn(true)
+            controller.seekTo(1000L)
+            controller.play()
+            runCurrent()
+
+            assertTrue(
+                "进度不在开头时续播应直接 Playing，不走倒计时",
+                controller.state.value is PlaybackState.Playing,
+            )
         }
 
     @Test

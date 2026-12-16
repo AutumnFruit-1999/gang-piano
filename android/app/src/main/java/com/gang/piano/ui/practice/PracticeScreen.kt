@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -102,7 +103,13 @@ fun PracticeScreen(
         val source = if (saved.hasRecord) saved.audioSource else settingsVm.settings.defaultAudio
         practiceVm.controller.setAudioSource(source)
         practiceVm.controller.setMetronome(saved.metronome)
+        // 跟练页开启固定 3 秒预备拍：仅在本页生效，离开时在 DisposableEffect 中复原
+        practiceVm.controller.setCountIn(true)
         if (saved.hasLoop) practiceVm.setLoop(timeline, saved.loopStart, saved.loopEnd)
+    }
+
+    DisposableEffect(Unit) {
+        onDispose { practiceVm.controller.setCountIn(false) }
     }
 
     // 每次状态变化更新 VM 快照（落盘由 VM 在三个触发点统一处理）
