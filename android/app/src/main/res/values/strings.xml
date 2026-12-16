@@ -131,7 +131,7 @@
     <string name="detail_hand_both">双手</string>
     <string name="detail_hand_left">左手</string>
     <string name="detail_hand_right">右手</string>
-    <string name="detail_initial_speed">初始速度 %1$sx</string>
+    <string name="detail_initial_speed">初始速度 BPM %1$d</string>
     <string name="detail_duration_seconds">%1$d 秒</string>
     <string name="detail_duration_minutes">%1$d 分钟</string>
     <string name="detail_duration_minutes_seconds">%1$d 分 %2$d 秒</string>
@@ -141,7 +141,7 @@
     <string name="practice_time_progress">%1$s / %2$s</string>
     <string name="practice_pause">暂停</string>
     <string name="practice_play">播放</string>
-    <string name="practice_speed_format">%1$sx</string>
+    <string name="practice_speed_format">BPM %1$d</string>
     <string name="practice_cancel_loop">取消 AB 循环 %1$d-%2$d</string>
     <string name="practice_edit_loop">修改 AB 循环范围…</string>
     <string name="practice_set_loop">设 AB 循环…</string>

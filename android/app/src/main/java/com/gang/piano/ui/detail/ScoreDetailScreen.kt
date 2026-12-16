@@ -56,6 +56,8 @@ import com.gang.piano.R
 import com.gang.piano.data.ScoreMeta
 import com.gang.piano.domain.AudioSource
 import com.gang.piano.domain.HandMode
+import com.gang.piano.domain.audio.effectiveBpm
+import com.gang.piano.domain.audio.speedForBpm
 import com.gang.piano.ui.PracticePreset
 import com.gang.piano.ui.component.GangSlider
 import com.gang.piano.ui.formatDuration
@@ -65,6 +67,14 @@ import com.gang.piano.ui.practice.PracticeViewModel
 import com.gang.piano.ui.theme.LeftHandColor
 import com.gang.piano.ui.theme.RightHandColor
 import com.gang.piano.ui.theme.Space
+import kotlin.math.roundToInt
+
+/** 练习预设的初始速度下限倍率（与跟练控制条一致：原曲 BPM 的 50%）。 */
+private const val DETAIL_MIN_SPEED_RATIO = 0.5
+
+/** 练习预设的初始速度倍率范围。 */
+private const val DETAIL_MIN_SPEED = 0.5f
+private const val DETAIL_MAX_SPEED = 1.0f
 
 @Composable
 fun ScoreDetailScreen(
@@ -466,12 +476,22 @@ private fun ActionPane(
             }
 
             Spacer(Modifier.height(Space.sm))
+            val originalBpm = score.bpm.coerceAtLeast(1)
+            val presetBpm = effectiveBpm(originalBpm.toDouble(), preset.speed)
+            val minBpm = (originalBpm * DETAIL_MIN_SPEED_RATIO).roundToInt().coerceAtLeast(1)
             GangSlider(
-                value = preset.speed,
-                onValueChange = { onPresetChange(preset.copy(speed = it.coerceIn(0.5f, 1.0f))) },
-                label = stringResource(R.string.detail_initial_speed, "%.1f".format(preset.speed)),
-                valueRange = 0.5f..1.0f,
-                steps = 9,
+                value = presetBpm.toFloat(),
+                onValueChange = {
+                    onPresetChange(
+                        preset.copy(
+                            speed =
+                                speedForBpm(originalBpm.toDouble(), it.roundToInt())
+                                    .coerceIn(DETAIL_MIN_SPEED, DETAIL_MAX_SPEED),
+                        ),
+                    )
+                },
+                label = stringResource(R.string.detail_initial_speed, presetBpm),
+                valueRange = minBpm.toFloat()..originalBpm.coerceAtLeast(minBpm + 1).toFloat(),
             )
         }
     }

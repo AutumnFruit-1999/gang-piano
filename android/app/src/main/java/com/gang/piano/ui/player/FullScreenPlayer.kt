@@ -32,9 +32,12 @@ import androidx.compose.ui.unit.dp
 import com.gang.piano.data.audio.PlaybackController
 import com.gang.piano.data.audio.TrackInfo
 import com.gang.piano.domain.audio.PlaybackState
+import com.gang.piano.domain.audio.effectiveBpm
+import com.gang.piano.domain.audio.speedForBpm
 import com.gang.piano.ui.component.GangSlider
 import com.gang.piano.ui.theme.Space
 import java.util.Locale
+import kotlin.math.roundToInt
 
 private val COVER_ICON_SIZE = 96.dp
 private val PLAY_BUTTON_SIZE = 64.dp
@@ -85,7 +88,11 @@ fun FullScreenPlayer(
                 onRestart = { controller.seekTo(0) },
             )
             Spacer(Modifier.height(Space.xl))
-            PlayerSpeedControl(speed, onSpeedChange = { controller.setSpeed(it) })
+            PlayerSpeedControl(
+                bpm = effectiveBpm(info.bpm.toDouble(), speed),
+                originalBpm = info.bpm,
+                onBpmChange = { controller.setSpeed(speedForBpm(info.bpm.toDouble(), it)) },
+            )
             Spacer(Modifier.weight(1f))
         }
     }
@@ -178,19 +185,26 @@ private fun PlayerControls(
     }
 }
 
+/** 播放页调速比率范围（对应控制器倍率上下限 0.25–1.5）。 */
+private const val PLAYER_MIN_SPEED_RATIO = 0.25
+private const val PLAYER_MAX_SPEED_RATIO = 1.5
+
 @Composable
 private fun PlayerSpeedControl(
-    speed: Float,
-    onSpeedChange: (Float) -> Unit,
+    bpm: Int,
+    originalBpm: Int,
+    onBpmChange: (Int) -> Unit,
 ) {
+    val minBpm = (originalBpm * PLAYER_MIN_SPEED_RATIO).roundToInt().coerceAtLeast(1)
+    val maxBpm = (originalBpm * PLAYER_MAX_SPEED_RATIO).roundToInt().coerceAtLeast(minBpm + 1)
     Text(
-        String.format(Locale.US, "%.2fx", speed),
+        "BPM $bpm / 原曲 $originalBpm",
         style = MaterialTheme.typography.labelMedium,
     )
     GangSlider(
-        value = speed,
-        onValueChange = onSpeedChange,
-        valueRange = 0.25f..1.5f,
+        value = bpm.toFloat(),
+        onValueChange = { onBpmChange(it.roundToInt()) },
+        valueRange = minBpm.toFloat()..maxBpm.toFloat(),
         modifier = Modifier.fillMaxWidth(),
     )
 }

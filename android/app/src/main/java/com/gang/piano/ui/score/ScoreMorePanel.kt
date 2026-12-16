@@ -22,8 +22,12 @@ import com.gang.piano.ui.component.GangSlider
 import com.gang.piano.ui.playback.label
 import com.gang.piano.ui.theme.Space
 import java.util.Locale
+import kotlin.math.roundToInt
 
 private const val ZOOM_PERCENT_FACTOR = 100
+
+/** 谱面页调速下限：原曲 BPM 的 50%。 */
+private const val SCORE_MIN_SPEED_RATIO = 0.5
 
 /**
  * 五线谱页「更多面板」。
@@ -46,8 +50,9 @@ internal fun ScoreMorePanel(
     onDoublePage: (Boolean) -> Unit,
     dark: Boolean,
     onDark: (Boolean) -> Unit,
-    speed: Float,
-    onSpeedChange: (Float) -> Unit,
+    bpm: Int,
+    originalBpm: Int,
+    onBpmChange: (Int) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -99,18 +104,21 @@ internal fun ScoreMorePanel(
 
             SectionDivider()
 
-            // 速度
+            // 速度（真实 BPM：原曲 BPM 的 50%–100%）
             Text("速度", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Row(verticalAlignment = Alignment.CenterVertically) {
+                val minBpm = (originalBpm * SCORE_MIN_SPEED_RATIO).roundToInt().coerceAtLeast(1)
                 GangSlider(
-                    value = speed,
-                    onValueChange = onSpeedChange,
-                    valueRange = 0.5f..1.0f,
-                    steps = 9,
+                    value = bpm.toFloat(),
+                    onValueChange = { onBpmChange(it.roundToInt()) },
+                    valueRange = minBpm.toFloat()..originalBpm.coerceAtLeast(minBpm + 1).toFloat(),
                     modifier = Modifier.weight(1f),
                 )
                 Spacer(Modifier.width(Space.sm))
-                Text(String.format(Locale.US, "%.1fx", speed), style = MaterialTheme.typography.bodySmall)
+                Text(
+                    "BPM $bpm" + if (bpm >= originalBpm) " · 原速" else "",
+                    style = MaterialTheme.typography.bodySmall,
+                )
             }
         }
     }

@@ -22,6 +22,9 @@ import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.gang.piano.data.ScoreMeta
 import com.gang.piano.domain.audio.PlaybackState
+import com.gang.piano.domain.audio.effectiveBpm
+import com.gang.piano.domain.audio.originalBpmInt
+import com.gang.piano.domain.audio.speedForBpm
 import com.gang.piano.ui.library.LibraryViewModel
 import com.gang.piano.ui.playback.LibraryAudioResolver
 import com.gang.piano.ui.practice.PracticeViewModel
@@ -159,8 +162,9 @@ fun ScoreScreen(
             onDoublePage = { doublePage = it },
             dark = dark,
             onDark = { dark = it },
-            speed = speed,
-            onSpeedChange = { practiceVm.controller.setSpeed(it) },
+            bpm = effectiveBpm(timeline.bpm, speed),
+            originalBpm = originalBpmInt(timeline.bpm),
+            onBpmChange = { practiceVm.controller.setSpeed(speedForBpm(timeline.bpm, it)) },
             onDismiss = { morePanelOpen = false },
         )
     }

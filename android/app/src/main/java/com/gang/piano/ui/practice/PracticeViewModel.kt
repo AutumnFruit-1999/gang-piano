@@ -16,6 +16,7 @@ import com.gang.piano.domain.ScoreTimeline
 import com.gang.piano.domain.audio.AudioResolver
 import com.gang.piano.domain.audio.PlaybackMode
 import com.gang.piano.domain.audio.PlaybackState
+import com.gang.piano.domain.audio.originalBpmInt
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -79,7 +80,14 @@ class PracticeViewModel
                 controller.setMode(PlaybackMode.PRACTICE)
                 return
             }
-            val info = TrackInfo(scoreId, title, composer, timeline.durationMs)
+            val info =
+                TrackInfo(
+                    scoreId,
+                    title,
+                    composer,
+                    timeline.durationMs,
+                    bpm = originalBpmInt(timeline.bpm),
+                )
             controller.load(timeline, audioResolver, info)
             controller.setMode(PlaybackMode.PRACTICE)
             // 未播放的待机画面：音符悬在半空（与倒计时期间一致），而不是贴着键盘
@@ -102,7 +110,14 @@ class PracticeViewModel
                 controller.setMode(PlaybackMode.PRACTICE)
                 return
             }
-            val info = TrackInfo(scoreId, title, composer, timeline.durationMs)
+            val info =
+                TrackInfo(
+                    scoreId,
+                    title,
+                    composer,
+                    timeline.durationMs,
+                    bpm = originalBpmInt(timeline.bpm),
+                )
             controller.load(timeline, audioResolver, info)
             controller.setMode(PlaybackMode.PRACTICE)
             loadedScoreId = scoreId

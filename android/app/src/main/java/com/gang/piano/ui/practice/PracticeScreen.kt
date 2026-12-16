@@ -24,6 +24,9 @@ import com.gang.piano.domain.HandMode
 import com.gang.piano.domain.KeyboardRange
 import com.gang.piano.domain.PracticeState
 import com.gang.piano.domain.audio.PlaybackState
+import com.gang.piano.domain.audio.effectiveBpm
+import com.gang.piano.domain.audio.originalBpmInt
+import com.gang.piano.domain.audio.speedForBpm
 import com.gang.piano.ui.library.LibraryViewModel
 import com.gang.piano.ui.playback.LibraryAudioResolver
 import com.gang.piano.ui.settings.SettingsViewModel
@@ -278,10 +281,13 @@ fun PracticeScreen(
             if (!fullscreen) {
                 PracticeControlBar(
                     playing = playing,
-                    speed = speed,
+                    bpm = effectiveBpm(timeline.bpm, speed),
+                    originalBpm = originalBpmInt(timeline.bpm),
                     onTogglePlay = { practiceVm.togglePlay() },
                     onRestart = { practiceVm.restart() },
-                    onSpeedChange = { practiceVm.controller.setSpeed(it) },
+                    onBpmChange = {
+                        practiceVm.controller.setSpeed(speedForBpm(timeline.bpm, it))
+                    },
                     onMoreClick = { morePanelOpen = true },
                 )
                 if (loopPickerOpen) {

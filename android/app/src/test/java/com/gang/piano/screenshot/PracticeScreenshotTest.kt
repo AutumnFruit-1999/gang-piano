@@ -62,10 +62,11 @@ class PracticeScreenshotTest {
         forAllVariants("PracticeControlBar", "Playing") {
             PracticeControlBar(
                 playing = true,
-                speed = 1.0f,
+                bpm = 100,
+                originalBpm = 100,
                 onTogglePlay = {},
                 onRestart = {},
-                onSpeedChange = {},
+                onBpmChange = {},
                 onMoreClick = {},
             )
         }
@@ -76,10 +77,11 @@ class PracticeScreenshotTest {
         forAllVariants("PracticeControlBar", "Paused") {
             PracticeControlBar(
                 playing = false,
-                speed = 0.5f,
+                bpm = 60,
+                originalBpm = 120,
                 onTogglePlay = {},
                 onRestart = {},
-                onSpeedChange = {},
+                onBpmChange = {},
                 onMoreClick = {},
             )
         }

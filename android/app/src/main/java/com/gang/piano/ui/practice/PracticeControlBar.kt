@@ -28,24 +28,28 @@ import com.gang.piano.R
 import com.gang.piano.ui.component.GangSlider
 import com.gang.piano.ui.theme.PracticeMetrics
 import com.gang.piano.ui.theme.Space
-import java.util.Locale
+import kotlin.math.roundToInt
+
+/** 跟练调速下限：原曲 BPM 的 50%。 */
+private const val PRACTICE_MIN_SPEED_RATIO = 0.5
 
 /**
  * 跟练页主控条：常驻 4 个控件，窄屏（360dp）也放得下。
  *
  * 1. 播放/暂停（56dp 主按钮）
  * 2. 重开
- * 3. 速度（0.25–1.5x 滑块 + 数值）
+ * 3. 速度（真实 BPM 滑块：原曲 BPM 的 50%–100%，达原速时标注）
  * 4. 更多（⋯ 按钮）
  */
 @Suppress("LongParameterList")
 @Composable
 internal fun PracticeControlBar(
     playing: Boolean,
-    speed: Float,
+    bpm: Int,
+    originalBpm: Int,
     onTogglePlay: () -> Unit,
     onRestart: () -> Unit,
-    onSpeedChange: (Float) -> Unit,
+    onBpmChange: (Int) -> Unit,
     onMoreClick: () -> Unit,
 ) {
     Surface(color = MaterialTheme.colorScheme.surface, tonalElevation = 2.dp, shadowElevation = 2.dp) {
@@ -80,16 +84,14 @@ internal fun PracticeControlBar(
                 Icon(Icons.Filled.Replay, contentDescription = stringResource(R.string.cd_replay))
             }
 
+            val minBpm = (originalBpm * PRACTICE_MIN_SPEED_RATIO).roundToInt().coerceAtLeast(1)
             GangSlider(
-                value = speed,
-                onValueChange = onSpeedChange,
+                value = bpm.toFloat(),
+                onValueChange = { onBpmChange(it.roundToInt()) },
                 label =
-                    stringResource(
-                        R.string.practice_speed_format,
-                        String.format(Locale.US, "%.1f", speed),
-                    ),
-                valueRange = 0.5f..1.0f,
-                steps = 9,
+                    stringResource(R.string.practice_speed_format, bpm) +
+                        if (bpm >= originalBpm) " · 原速" else "",
+                valueRange = minBpm.toFloat()..originalBpm.coerceAtLeast(minBpm + 1).toFloat(),
                 modifier = Modifier.width(130.dp),
             )
 
