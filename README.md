@@ -111,7 +111,7 @@ python3 -m uvicorn app.main:app --host 0.0.0.0 --port 9999
 
 浏览器访问 `http://localhost:9999` 进入 Web 管理后台。
 
-首次启动会自动创建管理员账号 `admin / admin123`，请仅在可信局域网内使用。
+首次启动会自动创建管理员账号 `admin / admin123`（可用 `PIANO_ADMIN_USERNAME` / `PIANO_ADMIN_PASSWORD` 覆盖，仅首次建库生效）。登录后可在右上角「修改密码」；公网部署请启用 HTTPS 并设置 `COOKIE_SECURE=true`。
 
 ### 3. 构建 Android App
 
@@ -146,7 +146,7 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 ## 🧪 测试
 
 ```bash
-# 服务端测试（45 项）
+# 服务端测试（47 项）
 cd server && python3 -m pytest tests/ -q
 
 # Android 单元测试（52 文件）

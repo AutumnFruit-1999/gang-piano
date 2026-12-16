@@ -28,6 +28,13 @@ class LoginResponse(BaseModel):
     username: str
 
 
+class ChangePasswordRequest(BaseModel):
+    current_password: str = Field(..., alias="currentPassword", min_length=1, max_length=128)
+    new_password: str = Field(..., alias="newPassword", min_length=8, max_length=128)
+
+    model_config = {"populate_by_name": True}
+
+
 # ------------------------------------------------------------------ 曲目
 
 class CreateScoreRequest(BaseModel):

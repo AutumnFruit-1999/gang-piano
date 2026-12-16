@@ -52,6 +52,7 @@ from app.packer import build_full_pack, build_manifest, build_patch_pack, sha256
 from app.parser import ScoreParseError, inspect_midi, inspect_xml
 from app.preview import build_timeline
 from app.schemas import (
+    ChangePasswordRequest,
     CreateScoreRequest,
     LoginRequest,
     LoginResponse,
@@ -344,6 +345,21 @@ def _check_rate_limit(request: Request):
     LOGIN_ATTEMPTS[ip].append(now)
 
 
+def _verify_password(stored: str, password: str) -> bool:
+    """校验 bcrypt / 旧 SHA-256 密码，不修改数据库。"""
+    import bcrypt as _bcrypt
+
+    password_bytes = password.encode("utf-8")
+    try:
+        if stored.startswith("$2"):
+            return _bcrypt.checkpw(password_bytes, stored.encode("utf-8"))
+        digest = hashlib.sha256(password_bytes).hexdigest()
+        return secrets.compare_digest(stored, digest)
+    except ValueError:
+        # bcrypt 对超过 72 字节的密码会抛 ValueError，按密码错误处理。
+        return False
+
+
 @api.post("/auth/login", response_model=LoginResponse)
 def login(payload: LoginRequest, request: Request, response: Response):
     _check_rate_limit(request)
@@ -351,23 +367,14 @@ def login(payload: LoginRequest, request: Request, response: Response):
 
     with SessionLocal() as session:
         user = session.query(AdminUser).filter_by(username=payload.username).first()
-        if user is None:
+        if user is None or not _verify_password(user.password_hash, payload.password):
             raise HTTPException(status_code=401, detail="用户名或密码错误")
 
-        pw_bytes = payload.password.encode("utf-8")
-        stored = user.password_hash
-
-        if stored.startswith("$2"):
-            # bcrypt hash — 新格式
-            if not _bcrypt.checkpw(pw_bytes, stored.encode("utf-8")):
-                raise HTTPException(status_code=401, detail="用户名或密码错误")
-        else:
-            # 旧 SHA-256 hash — 平滑迁移
-            digest = hashlib.sha256(pw_bytes).hexdigest()
-            if not secrets.compare_digest(stored, digest):
-                raise HTTPException(status_code=401, detail="用户名或密码错误")
-            # 验证通过，升级为 bcrypt
-            user.password_hash = _bcrypt.hashpw(pw_bytes, _bcrypt.gensalt()).decode("utf-8")
+        if not user.password_hash.startswith("$2"):
+            # 旧 SHA-256 hash 验证通过，升级为 bcrypt。
+            user.password_hash = _bcrypt.hashpw(
+                payload.password.encode("utf-8"), _bcrypt.gensalt()
+            ).decode("utf-8")
             session.commit()
 
     import time
@@ -406,6 +413,38 @@ def logout(
 @api.get("/auth/me")
 def me(user: str = Depends(require_login)):
     return {"username": user}
+
+
+@api.post("/auth/change-password")
+def change_password(
+    payload: ChangePasswordRequest,
+    response: Response,
+    user: str = Depends(require_login),
+):
+    import bcrypt as _bcrypt
+
+    new_password_bytes = payload.new_password.encode("utf-8")
+    if len(new_password_bytes) > 72:
+        raise HTTPException(status_code=400, detail="新密码不能超过 72 字节")
+
+    with SessionLocal() as session:
+        admin = session.query(AdminUser).filter_by(username=user).first()
+        if admin is None:
+            raise HTTPException(status_code=404, detail="用户不存在")
+        if not _verify_password(admin.password_hash, payload.current_password):
+            raise HTTPException(status_code=400, detail="当前密码错误")
+        if payload.current_password == payload.new_password:
+            raise HTTPException(status_code=400, detail="新密码不能与当前密码相同")
+        admin.password_hash = _bcrypt.hashpw(
+            new_password_bytes, _bcrypt.gensalt()
+        ).decode("utf-8")
+        session.commit()
+
+    # 改密后让该用户所有旧会话立即失效，前端需重新登录。
+    for token in [t for t, (name, _) in TOKENS.items() if name == user]:
+        TOKENS.pop(token, None)
+    response.delete_cookie(COOKIE_NAME, path="/")
+    return {"ok": True}
 
 
 # ------------------------------------------------------------------ 导入

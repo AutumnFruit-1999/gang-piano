@@ -110,3 +110,47 @@ def test_缺失静态资源返回404(tmp_path, monkeypatch):
     r = client.get("/missing.js")
     assert r.status_code == 404
     assert r.json()["detail"] == "Not Found"
+
+
+def test_修改密码需要验证当前密码():
+    headers = login()
+    r = client.post(
+        "/api/auth/change-password",
+        headers=headers,
+        json={"currentPassword": "wrong", "newPassword": "newpass123"},
+    )
+    assert r.status_code == 400
+    assert r.json()["detail"] == "当前密码错误"
+
+
+def test_修改密码后旧密码失效并可改回():
+    headers = login()
+    changed = client.post(
+        "/api/auth/change-password",
+        headers=headers,
+        json={"currentPassword": "admin123", "newPassword": "newpass123"},
+    )
+    assert changed.status_code == 200, changed.text
+
+    old = client.post(
+        "/api/auth/login", json={"username": "admin", "password": "admin123"}
+    )
+    assert old.status_code == 401
+
+    relogin = client.post(
+        "/api/auth/login", json={"username": "admin", "password": "newpass123"}
+    )
+    assert relogin.status_code == 200, relogin.text
+    new_headers = {"Authorization": "Bearer " + relogin.json()["token"]}
+
+    restored = client.post(
+        "/api/auth/change-password",
+        headers=new_headers,
+        json={"currentPassword": "newpass123", "newPassword": "admin123"},
+    )
+    assert restored.status_code == 200, restored.text
+
+    again = client.post(
+        "/api/auth/login", json={"username": "admin", "password": "admin123"}
+    )
+    assert again.status_code == 200

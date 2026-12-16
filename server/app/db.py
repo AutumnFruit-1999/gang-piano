@@ -1,8 +1,10 @@
 """后台数据库：需求文档 8.2 的 9 张表，SQLite WAL 模式。
 
 路径全部来自环境变量，测试可以指向临时目录：
-  PIANO_DB         数据库文件
-  PIANO_DATA_DIR   文件、上传、包的根目录
+  PIANO_DB               数据库文件
+  PIANO_DATA_DIR         文件、上传、包的根目录
+  PIANO_ADMIN_USERNAME   首次建库时的管理员用户名
+  PIANO_ADMIN_PASSWORD   首次建库时的管理员密码
 """
 
 import os
@@ -23,7 +25,10 @@ from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship,
 
 LIBRARY_ID = "gang-piano-library"
 BASE_VERSION = 100
-DEFAULT_ADMIN = ("admin", "admin123")
+DEFAULT_ADMIN = (
+    os.environ.get("PIANO_ADMIN_USERNAME") or "admin",
+    os.environ.get("PIANO_ADMIN_PASSWORD") or "admin123",
+)
 PORT = 9999
 
 SERVER_DIR = Path(__file__).resolve().parents[1]

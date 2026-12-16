@@ -1,16 +1,18 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { NConfigProvider, NMessageProvider, NDialogProvider, NLayout, NLayoutHeader } from 'naive-ui'
 import { darkTheme } from 'naive-ui'
 import { useAuthStore } from '@/stores/auth'
 import { useUiStore } from '@/stores/ui'
 import { useRouter } from 'vue-router'
+import ChangePasswordModal from '@/components/ChangePasswordModal.vue'
 import { themeOverrides } from '@/theme'
 import '@/theme/variables.css'
 
 const auth = useAuthStore()
 const ui = useUiStore()
 const router = useRouter()
+const showChangePassword = ref(false)
 
 const naiveTheme = computed(() => (ui.isDark ? darkTheme : null))
 
@@ -38,6 +40,7 @@ async function handleLogout() {
                 {{ ui.isDark ? '☀️' : '🌙' }}
               </button>
               <span>{{ auth.username }}</span>
+              <button class="btn-logout" @click="showChangePassword = true">修改密码</button>
               <button class="btn-logout" @click="handleLogout">退出</button>
             </div>
           </NLayoutHeader>
@@ -45,6 +48,7 @@ async function handleLogout() {
             <RouterView />
           </main>
         </NLayout>
+        <ChangePasswordModal v-model:show="showChangePassword" />
       </NDialogProvider>
     </NMessageProvider>
   </NConfigProvider>

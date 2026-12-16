@@ -23,17 +23,21 @@ export const useAuthStore = defineStore('auth', () => {
     localStorage.setItem(USERNAME_KEY, res.username)
   }
 
-  async function logout() {
-    try {
-      await api.post('/auth/logout')
-    } catch (e) {
-      if (!(e instanceof ApiError && e.status === 401)) throw e
-    }
+  function clearSession() {
     token.value = ''
     username.value = ''
     localStorage.removeItem(TOKEN_KEY)
     localStorage.removeItem(USERNAME_KEY)
   }
 
-  return { token, username, isLoggedIn, login, logout }
+  async function logout() {
+    try {
+      await api.post('/auth/logout')
+    } catch (e) {
+      if (!(e instanceof ApiError && e.status === 401)) throw e
+    }
+    clearSession()
+  }
+
+  return { token, username, isLoggedIn, login, logout, clearSession }
 })

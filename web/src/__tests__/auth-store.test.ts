@@ -57,6 +57,19 @@ describe('auth store', () => {
     expect(auth.isLoggedIn).toBe(false)
   })
 
+  it('clearSession 清除本地状态', () => {
+    localStorage.setItem(TOKEN_KEY, 'test-token')
+    localStorage.setItem(USERNAME_KEY, 'admin')
+
+    const auth = useAuthStore()
+    auth.clearSession()
+
+    expect(auth.isLoggedIn).toBe(false)
+    expect(auth.token).toBe('')
+    expect(localStorage.getItem(TOKEN_KEY)).toBeNull()
+    expect(localStorage.getItem(USERNAME_KEY)).toBeNull()
+  })
+
   it('logout 清除状态', async () => {
     localStorage.setItem(TOKEN_KEY, 'test-token')
     localStorage.setItem(USERNAME_KEY, 'admin')
