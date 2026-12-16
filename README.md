@@ -13,7 +13,7 @@ Gang Piano 是一款面向 **Android 平板**的钢琴谱库与视觉跟练应�
 - **跟着练**：下落音符 + 88 键参考键盘 + 左右手分轨 + 指法/踏板提示 + 示范音频/伴奏播放
 - **五线谱阅谱**：标准 OSMD 渲染，支持缩放、播放高亮、节拍器、分手显示、AB 循环
 
-曲库由本地 Web 后台统一管理，App 内置基础曲库，支持局域网增量更新与手动导入。
+曲库由本地 Web 后台统一管理，App 通过局域网服务器在线浏览并按需下载谱面/音频，也支持手动导入曲库包。
 
 > **设计理念**：不做游戏化判定，专注"看谱、听音频、跟提示在自己钢琴上弹"。
 
@@ -32,7 +32,7 @@ gang/
 
 | 模块 | 技术栈 | 说明 |
 |------|--------|------|
-| **Android** | Kotlin 2.3, Jetpack Compose (M3), Room, Hilt, Oboe + FluidSynth, ExoPlayer, OSMD, Sentry | 平板客户端，支持 Android 8.0+ |
+| **Android** | Kotlin 2.3, Jetpack Compose (M3), Room, Hilt, Oboe + FluidSynth, OSMD, Sentry | 平板客户端，支持 Android 8.0+ |
 | **Server** | Python 3, FastAPI, SQLAlchemy, SQLite (WAL), ffmpeg | 曲库管理、音频转码、打包发布 |
 | **Web** | Vue 3, Vite | 单页管理后台，曲目增删改查 |
 
@@ -70,7 +70,7 @@ gang/
 - 音频延迟校准（-300ms ~ +300ms）
 - 音频按需下载模式
 - 曲库手动导入（ZIP 曲库包，SHA-256 校验）
-- 局域网增量更新
+- 在线曲库按需下载与本地缓存
 - 用户导入曲谱（MusicXML / MIDI）
 
 ### 🌐 Web 管理后台
@@ -88,20 +88,32 @@ gang/
 ### 前置条件
 
 - **Android**: Android Studio, JDK 21+, NDK 28
-- **Server**: Python 3.10+, ffmpeg（音频转码）
-- **Web**: Node.js 18+
+- **Server**: Python 3.12+, ffmpeg（音频转码）
+- **Web**: Node.js 22+
 
-### 1. 启动服务端
+### 1. 构建 Web 管理后台
+
+```bash
+cd web
+npm install       # 首次
+npm run build     # 生成 web/dist，供 Server 托管
+```
+
+### 2. 启动服务端
 
 ```bash
 cd server
-pip install -r requirements.txt  # 首次
-python3 -m uvicorn app.main:app --host 0.0.0.0 --port 8000
+python3 -m venv .venv      # 首次
+source .venv/bin/activate
+pip install -e .           # 首次
+python3 -m uvicorn app.main:app --host 0.0.0.0 --port 9999
 ```
 
-浏览器访问 `http://localhost:8000` 进入 Web 管理后台。
+浏览器访问 `http://localhost:9999` 进入 Web 管理后台。
 
-### 2. 构建 Android App
+首次启动会自动创建管理员账号 `admin / admin123`，请仅在可信局域网内使用。
+
+### 3. 构建 Android App
 
 ```bash
 cd android
@@ -114,13 +126,13 @@ cd android
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
-### 3. 添加曲谱
+### 4. 添加曲谱
 
 **方式一：Web 后台上传**
 1. 启动服务端
-2. 浏览器打开 `http://localhost:8000`
+2. 浏览器打开 `http://localhost:9999`
 3. 上传 MusicXML/MIDI → 确认 → 编辑 → 上传音频/封面 → 发布 → 打包
-4. App 设置页填局域网地址，点"检查更新"
+4. App 设置页填局域网地址，点"测试连接"，返回曲库刷新
 
 **方式二：App 内直接导入**
 - 曲库页右上角 `+` 按钮，选择 `.musicxml` / `.midi` 文件
@@ -134,7 +146,7 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 ## 🧪 测试
 
 ```bash
-# 服务端测试（42 项）
+# 服务端测试（45 项）
 cd server && python3 -m pytest tests/ -q
 
 # Android 单元测试（52 文件）
@@ -178,10 +190,10 @@ playhead（单一时间源）
     ├── 五线谱高亮（当前小节）
     ├── 下落音符（视觉引导）
     ├── 键盘高亮（当前发声音符）
-    └── 音频同步（ExoPlayer + 漂移校正）
+    └── 音频同步（NativeAudioEngine + 漂移校正）
 ```
 
-状态机：`Loading → Ready → CountIn → Playing ⇄ Paused → Finished`
+状态机：`Idle → Paused → CountingIn / Playing ⇄ Paused → Finished / Failed`
 
 ---
 
@@ -190,11 +202,11 @@ playhead（单一时间源）
 | 项 | 值 |
 |----|-----|
 | 最低 Android 版本 | 8.0 (API 26) |
-| 目标 Android 版本 | 15 (API 35) |
+| 目标 Android 版本 | 16 (API 36) |
 | 数据库 | Room (Android) / SQLite WAL (Server) |
 | 音频格式 | M4A (AAC)，转码自 MP3/WAV/FLAC |
 | 谱面格式 | MusicXML, MIDI |
-| 更新机制 | LAN HTTP + manifest 版本比较 + 增量下载 |
+| 更新机制 | 在线 catalog + 按需下载 + 本地缓存 |
 | 安全 | SHA-256 文件校验，原子合并/回滚 |
 
 ---
@@ -214,4 +226,4 @@ playhead（单一时间源）
 
 ## 📄 许可证
 
-本项目仅供个人学习使用。内置曲谱为公共领域作品，导入的曲谱请自行确认版权。
+本项目仅供个人学习使用。导入的曲谱请自行确认版权。
