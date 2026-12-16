@@ -68,8 +68,10 @@ class SettingsRepositoryImpl
                         handColorScheme =
                             prefs[K_HAND_COLOR]?.let { HandColorScheme.ofKey(it) }
                                 ?: base.handColorScheme,
-                        updateUrl = prefs[K_URL]
-                            ?: com.gang.piano.BuildConfig.DEFAULT_SERVER_URL.ifBlank { base.updateUrl },
+                        updateUrl =
+                            prefs[K_URL]
+                                ?: com.gang.piano.BuildConfig.DEFAULT_SERVER_URL
+                                    .ifBlank { base.updateUrl },
                         importedVersion = prefs[K_IMPORTED] ?: base.importedVersion,
                         sf2Filename = prefs[K_SF2] ?: base.sf2Filename,
                         libraryEntry = prefs[K_LIB_ENTRY] ?: base.libraryEntry,

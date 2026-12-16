@@ -1985,25 +1985,67 @@ def app_score_synth(score_id: str, request: Request):
 init_db()
 
 # ------------------------------------------------------------------ Web 管理前端
-# 把 web/dist 挂载为静态文件，访问 / 返回 index.html
+# 把 web/dist 挂载为静态文件；Vue Router 使用 history 模式，非 API 路径回退到 index.html。
 _WEB_DIST = Path(__file__).resolve().parent.parent.parent / "web" / "dist"
-if _WEB_DIST.is_dir():
-    from starlette.responses import FileResponse as _FR
+_WEB_ASSETS = _WEB_DIST / "assets"
+
+if _WEB_ASSETS.is_dir():
     from starlette.staticfiles import StaticFiles as _SF
 
-    app.mount("/assets", _SF(directory=str(_WEB_DIST / "assets")), name="web-assets")
+    app.mount("/assets", _SF(directory=str(_WEB_ASSETS)), name="web-assets")
 
-    @app.get("/download/apk")
-    def _download_apk():
-        apk = Path(__file__).resolve().parent.parent.parent / "android" / "app" / "build" / "outputs" / "apk" / "debug" / "app-debug.apk"
-        if not apk.is_file():
-            from fastapi.responses import JSONResponse
-            return JSONResponse({"detail": "APK 未构建"}, status_code=404)
-        return _FR(str(apk), filename="gang-piano.apk", media_type="application/vnd.android.package-archive")
+# 这些前缀属于 API/静态资源/下载，未命中时应返回 404，不能回退到前端页面。
+_WEB_RESERVED_PREFIXES = {"api", "app", "library", "assets", "download"}
 
-    @app.get("/")
-    def _web_index():
-        return _FR(str(_WEB_DIST / "index.html"))
+
+def _web_index_response() -> FileResponse:
+    index = _WEB_DIST / "index.html"
+    if not index.is_file():
+        raise HTTPException(status_code=404, detail="Web 管理后台尚未构建")
+    return FileResponse(str(index))
+
+
+@app.get("/download/apk", include_in_schema=False)
+def _download_apk():
+    apk = (
+        Path(__file__).resolve().parent.parent.parent
+        / "android"
+        / "app"
+        / "build"
+        / "outputs"
+        / "apk"
+        / "debug"
+        / "app-debug.apk"
+    )
+    if not apk.is_file():
+        return JSONResponse({"detail": "APK 未构建"}, status_code=404)
+    return FileResponse(
+        str(apk),
+        filename="gang-piano.apk",
+        media_type="application/vnd.android.package-archive",
+    )
+
+
+@app.get("/", include_in_schema=False)
+def _web_index():
+    return _web_index_response()
+
+
+@app.get("/{full_path:path}", include_in_schema=False)
+def _web_spa_fallback(full_path: str):
+    """Vue Router history 模式：静态文件未命中时回退到 index.html。"""
+    if full_path.split("/", 1)[0] in _WEB_RESERVED_PREFIXES:
+        raise HTTPException(status_code=404, detail="Not Found")
+
+    root = _WEB_DIST.resolve()
+    candidate = (root / full_path).resolve()
+    if root in candidate.parents and candidate.is_file():
+        return FileResponse(str(candidate))
+
+    # 带扩展名的资源缺失时应 404，避免把 index.html 当成图片/脚本返回。
+    if "." in Path(full_path).name:
+        raise HTTPException(status_code=404, detail="Not Found")
+    return _web_index_response()
 
 
 if __name__ == "__main__":
