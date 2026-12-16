@@ -94,9 +94,11 @@ sealed interface ParseReason {
         ) : MusicXml
 
         /**
-         * 当前平台的 XML 解析器不支持关闭外部实体。
+         * 当前平台的 XML 解析器连兜底的外部实体防护都设置不上。
          *
-         * 导入的是第三方文件，关不掉 XXE 就不能继续解析——这不是可以忽略的小事。
+         * 导入的是第三方文件，XXE 防不住就不能继续解析——这不是可以忽略的小事。
+         * 单个 Xerces 特性名不被平台认识（如 Android）不属于这种情况，
+         * 那时靠 EntityResolver 拦截兜底，见 XmlDocument。
          */
         data class HardeningUnsupported(
             val feature: String,

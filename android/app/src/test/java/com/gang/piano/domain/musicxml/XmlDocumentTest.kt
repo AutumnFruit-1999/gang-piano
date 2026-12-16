@@ -135,8 +135,10 @@ class XmlDocumentTest {
     }
 
     @Test
-    fun `关不掉外部实体时拒绝解析`() {
-        // XXE 关不掉就不能继续：原实现用 runCatching 把这里吞掉了。
+    fun `平台不支持解析器特性名时靠拦截兜底继续解析`() {
+        // Android 自带解析器不认识 Xerces 特性名，setFeature 全部抛异常。
+        // 这时不能拒绝解析（真机上任何谱面都打不开），外部实体改由
+        // EntityResolver 返回空源拦截，见 XmlDocument.hardenedFactory。
         val factory = mockk<DocumentBuilderFactory>(relaxed = true)
         every { factory.setFeature(any(), any()) } throws ParserConfigurationException("不支持")
 
@@ -145,9 +147,8 @@ class XmlDocumentTest {
             every { DocumentBuilderFactory.newInstance() } returns factory
 
             val outcome = XmlDocument.load(xml)
-            val reason = ((outcome as Outcome.Failure).error as AppError.Parse).reason
 
-            assertTrue(reason is ParseReason.MusicXml.HardeningUnsupported)
+            assertTrue(outcome is Outcome.Success)
         } finally {
             unmockkStatic(DocumentBuilderFactory::class)
         }

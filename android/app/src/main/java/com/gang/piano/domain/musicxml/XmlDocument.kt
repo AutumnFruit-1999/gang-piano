@@ -21,8 +21,8 @@ import javax.xml.parsers.ParserConfigurationException
  * 只做两件事：把字符串变成 DOM，以及在 DOM 上按标签名找直接子元素。
  * 业务含义（哪个节点是音符、哪个是踏板）不在这里。
  *
- * 导入的是第三方文件，所以加载前必须关掉外部实体。关不掉就不能继续解析——
- * 这不是「降级也能跑」的小事，XXE 能读本地文件、能让应用发请求。
+ * 导入的是第三方文件，所以加载前必须挡住外部实体——XXE 能读本地文件、
+ * 能让应用发请求。挡法分解析器特性与 EntityResolver 拦截两层，见 [hardenedFactory]。
  */
 internal class XmlDocument(
     val root: Element,
@@ -88,19 +88,42 @@ internal class XmlDocument(
                 .flatMap { builder -> parseRoot(builder, xml) }
                 .map { root -> XmlDocument(root) }
 
-        /** 关掉外部实体。任何一个特性关不掉都不能继续——XXE 能读本地文件、能让应用发请求。 */
+        /**
+         * 关掉外部实体。XXE 能读本地文件、能让应用发请求，所以防护分两层：
+         *
+         * 第一层是下面这些解析器特性（JDK 支持）。但 Android 自带解析器不认识
+         * Xerces 的特性名，`setFeature` 对每个都会抛 [ParserConfigurationException]——
+         * 若据此拒绝解析，真机上任何谱面都打不开（模拟器实测）。所以特性关不掉
+         * 不直接判死刑，改由第二层兜底。
+         *
+         * 第二层是平台无关的强制拦截：[builderOf] 给解析器装的 EntityResolver
+         * 对一切外部 DTD/实体都返回空源，加上这里禁止展开实体引用，外部内容
+         * 既拉不到也进不了文档。模拟器上用 `file://` 外部实体实测过，读不到文件。
+         * 只有连兜底（禁止展开实体）都设置失败时，才返回 [ParseReason.MusicXml.HardeningUnsupported]。
+         */
         private fun hardenedFactory(): Outcome<DocumentBuilderFactory> {
             val factory = DocumentBuilderFactory.newInstance()
             factory.isNamespaceAware = false
             for (feature in HARDENING_FEATURES) {
                 try {
                     factory.setFeature(feature, false)
-                } catch (e: ParserConfigurationException) {
-                    // 原实现用 runCatching 把这里吞掉了，等于「关不掉也没关系」
-                    return Outcome.Failure(
-                        AppError.Parse(ParseReason.MusicXml.HardeningUnsupported(feature, e)),
-                    )
+                } catch (ignored: ParserConfigurationException) {
+                    // 平台不支持该特性名（如 Android），靠 EntityResolver 兜底，见上方说明
                 }
+            }
+            try {
+                factory.isXIncludeAware = false
+            } catch (ignored: UnsupportedOperationException) {
+                // Android 解析器对该开关抛此异常；其默认不处理 XInclude
+            }
+            try {
+                factory.setExpandEntityReferences(false)
+            } catch (e: UnsupportedOperationException) {
+                return Outcome.Failure(
+                    AppError.Parse(
+                        ParseReason.MusicXml.HardeningUnsupported("expandEntityReferences", e),
+                    ),
+                )
             }
             return Outcome.Success(factory)
         }
