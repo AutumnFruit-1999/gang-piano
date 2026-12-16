@@ -100,7 +100,6 @@ class LibraryViewModel
         internal fun saveLibraryPrefs(
             entry: Entry,
             difficulties: Set<com.gang.piano.domain.Difficulty>,
-            tags: Set<String>,
             sort: Sort,
             listMode: Boolean,
         ) {
@@ -109,7 +108,7 @@ class LibraryViewModel
                 current.copy(
                     libraryEntry = entry.key,
                     libraryDifficulties = difficulties.mapTo(mutableSetOf()) { it.key },
-                    libraryTags = tags,
+                    libraryTags = emptySet(),
                     librarySort = sort.key,
                     libraryListMode = listMode,
                 ),

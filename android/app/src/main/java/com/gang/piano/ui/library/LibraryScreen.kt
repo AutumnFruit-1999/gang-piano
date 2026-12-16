@@ -104,12 +104,11 @@ fun LibraryScreen(
     var difficulties by remember {
         mutableStateOf(prefs.libraryDifficulties.mapNotNull { Difficulty.ofKeyOrNull(it) }.toSet())
     }
-    var selectedTags by remember { mutableStateOf(prefs.libraryTags) }
     var sort by remember { mutableStateOf(Sort.ofKey(prefs.librarySort)) }
     var listMode by remember { mutableStateOf(prefs.libraryListMode) }
     // 偏好变更时自动保存（query 不持久化）
-    LaunchedEffect(entry, difficulties, selectedTags, sort, listMode) {
-        vm.saveLibraryPrefs(entry, difficulties, selectedTags, sort, listMode)
+    LaunchedEffect(entry, difficulties, sort, listMode) {
+        vm.saveLibraryPrefs(entry, difficulties, sort, listMode)
     }
     // 长按导入曲谱不直接删，先弹确认——误触代价是整首曲子连同练习记录
     var pendingDelete by remember { mutableStateOf<ScoreMeta?>(null) }
@@ -120,8 +119,6 @@ fun LibraryScreen(
 
     val all = library.catalog.scores
     val userCount = all.count { it.id.startsWith("user-") }
-    // 收集所有不重复的标签，给侧栏筛选用
-    val allTags = remember(all) { all.flatMap { it.tags }.distinct().sorted() }
     // 最近练过的曲目 id，按时间倒序；读取它会订阅练习记录的变化
     val recentIds = vm.recentScoreIds()
     // 收藏和练习记录里会留下已经不在曲库的 id（删掉的导入曲、换过 id 的旧版本曲），
@@ -131,7 +128,7 @@ fun LibraryScreen(
     val favoriteCount = countInLibrary(favIds, libraryIds)
     val recentCount = countInLibrary(recentIds, libraryIds)
     val filtered =
-        remember(query, entry, difficulties, selectedTags, sort, favIds, recentIds) {
+        remember(query, entry, difficulties, sort, favIds, recentIds) {
             var list = all
             if (entry == Entry.FAVORITES) list = list.filter { vm.isFavorite(it.id) }
             if (entry == Entry.IMPORTED) list = list.filter { it.id.startsWith("user-") }
@@ -139,12 +136,6 @@ fun LibraryScreen(
                 list = recentIds.mapNotNull { id -> list.firstOrNull { it.id == id } }
             }
             if (difficulties.isNotEmpty()) list = list.filter { it.difficulty in difficulties }
-            if (selectedTags.isNotEmpty()) {
-                list =
-                    list.filter { score ->
-                        selectedTags.all { tag -> tag in score.tags }
-                    }
-            }
             if (query.isNotBlank()) {
                 val keywords = SearchMatcher.parseKeywords(query)
                 list =
@@ -172,13 +163,8 @@ fun LibraryScreen(
             LibraryTopBar(
                 query = query,
                 onQueryChange = { query = it },
-                sort = sort,
-                onSortChange = { sort = it },
-                listMode = listMode,
-                onToggleListMode = { listMode = !listMode },
                 onOpenSettings = onOpenSettings,
                 onImportScore = { pickScore.launch("*/*") },
-                resultCount = filtered.size,
             )
 
             when (val state = vm.userImportState) {
@@ -224,11 +210,6 @@ fun LibraryScreen(
                 onToggleDifficulty = { d ->
                     difficulties = if (d in difficulties) difficulties - d else difficulties + d
                 },
-                allTags = allTags,
-                selectedTags = selectedTags,
-                onToggleTag = { t ->
-                    selectedTags = if (t in selectedTags) selectedTags - t else selectedTags + t
-                },
                 counts =
                     DrawerCounts(
                         totalCount = all.size,
@@ -238,91 +219,99 @@ fun LibraryScreen(
                     ),
                 modifier = Modifier.fillMaxSize(),
             ) {
-                PullToRefreshBox(
-                    isRefreshing = vm.loading,
-                    onRefresh = { vm.reload() },
-                    modifier = Modifier.weight(1f).fillMaxSize(),
-                ) {
-                    // 显示连接错误
-                    val errMsg = vm.error
-                    if (errMsg != null) {
-                        Column(
-                            Modifier.fillMaxSize().padding(Space.xl),
-                            verticalArrangement = Arrangement.Center,
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                        ) {
-                            Text(
-                                "⚠️ 加载失败",
-                                style = MaterialTheme.typography.titleMedium,
-                                color = MaterialTheme.colorScheme.error,
-                            )
-                            Spacer(Modifier.height(Space.md))
-                            Text(
-                                errMsg,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.error,
-                            )
-                            Spacer(Modifier.height(Space.lg))
-                            OutlinedButton(onClick = { vm.reload() }) {
-                                Text("重试")
-                            }
-                        }
-                    } else if (filtered.isEmpty()) {
-                        Column(Modifier.fillMaxSize()) {
-                            Box(Modifier.weight(1f)) {
-                                EmptyState(
-                                    hasFilter =
-                                        query.isNotBlank() ||
-                                            difficulties.isNotEmpty() ||
-                                            selectedTags.isNotEmpty() ||
-                                            entry != Entry.ALL,
-                                    importedEmpty = entry == Entry.IMPORTED,
-                                    onClear = {
-                                        query = ""
-                                        difficulties = emptySet()
-                                        selectedTags = emptySet()
-                                        entry = Entry.ALL
-                                    },
+                Column(Modifier.weight(1f).fillMaxSize()) {
+                    ContentHeader(
+                        entry = entry,
+                        resultCount = filtered.size,
+                        sort = sort,
+                        onSortChange = { sort = it },
+                        listMode = listMode,
+                        onToggleListMode = { listMode = !listMode },
+                    )
+                    PullToRefreshBox(
+                        isRefreshing = vm.loading,
+                        onRefresh = { vm.reload() },
+                        modifier = Modifier.weight(1f).fillMaxSize(),
+                    ) {
+                        // 显示连接错误
+                        val errMsg = vm.error
+                        if (errMsg != null) {
+                            Column(
+                                Modifier.fillMaxSize().padding(Space.xl),
+                                verticalArrangement = Arrangement.Center,
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                            ) {
+                                Text(
+                                    "⚠️ 加载失败",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = MaterialTheme.colorScheme.error,
                                 )
+                                Spacer(Modifier.height(Space.md))
+                                Text(
+                                    errMsg,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.error,
+                                )
+                                Spacer(Modifier.height(Space.lg))
+                                OutlinedButton(onClick = { vm.reload() }) {
+                                    Text("重试")
+                                }
                             }
-                        }
-                    } else {
-                        LazyVerticalGrid(
-                            columns =
-                                GridCells.Fixed(
-                                    when {
-                                        listMode -> 1
-                                        wide -> 4
-                                        medium -> 3
-                                        else -> 2
-                                    },
-                                ),
-                            contentPadding =
-                                androidx.compose.foundation.layout
-                                    .PaddingValues(Space.xl),
-                            horizontalArrangement = Arrangement.spacedBy(Space.lg),
-                            verticalArrangement = Arrangement.spacedBy(Space.lg),
-                            modifier = Modifier.fillMaxSize(),
-                        ) {
-                            items(filtered, key = { it.id }) { score ->
-                                val state = vm.practiceStateOf(score.id)
-                                ScoreCard(
-                                    score = score,
-                                    favorite = vm.isFavorite(score.id),
-                                    coverUri = vm.coverUriOf(score),
-                                    progress = if (state.hasPracticed) state.lastMeasure + 1 else null,
-                                    listMode = listMode,
-                                    cached = vm.isScoreCached(score.id),
-                                    isOnline = vm.isOnlineMode,
-                                    onClick = { onOpenScore(score) },
-                                    onToggleFavorite = { vm.toggleFavorite(score.id) },
-                                    onLongClick =
-                                        if (score.id.startsWith("user-")) {
-                                            { pendingDelete = score }
-                                        } else {
-                                            null
+                        } else if (filtered.isEmpty()) {
+                            Column(Modifier.fillMaxSize()) {
+                                Box(Modifier.weight(1f)) {
+                                    EmptyState(
+                                        hasFilter =
+                                            query.isNotBlank() ||
+                                                difficulties.isNotEmpty() ||
+                                                entry != Entry.ALL,
+                                        importedEmpty = entry == Entry.IMPORTED,
+                                        onClear = {
+                                            query = ""
+                                            difficulties = emptySet()
+                                            entry = Entry.ALL
                                         },
-                                )
+                                    )
+                                }
+                            }
+                        } else {
+                            LazyVerticalGrid(
+                                columns =
+                                    GridCells.Fixed(
+                                        when {
+                                            listMode -> 1
+                                            wide -> 4
+                                            medium -> 3
+                                            else -> 2
+                                        },
+                                    ),
+                                contentPadding =
+                                    androidx.compose.foundation.layout
+                                        .PaddingValues(Space.xl),
+                                horizontalArrangement = Arrangement.spacedBy(Space.lg),
+                                verticalArrangement = Arrangement.spacedBy(Space.lg),
+                                modifier = Modifier.fillMaxSize(),
+                            ) {
+                                items(filtered, key = { it.id }) { score ->
+                                    val state = vm.practiceStateOf(score.id)
+                                    ScoreCard(
+                                        score = score,
+                                        favorite = vm.isFavorite(score.id),
+                                        coverUri = vm.coverUriOf(score),
+                                        progress = if (state.hasPracticed) state.lastMeasure + 1 else null,
+                                        listMode = listMode,
+                                        cached = vm.isScoreCached(score.id),
+                                        isOnline = vm.isOnlineMode,
+                                        onClick = { onOpenScore(score) },
+                                        onToggleFavorite = { vm.toggleFavorite(score.id) },
+                                        onLongClick =
+                                            if (score.id.startsWith("user-")) {
+                                                { pendingDelete = score }
+                                            } else {
+                                                null
+                                            },
+                                    )
+                                }
                             }
                         }
                     }
@@ -359,13 +348,8 @@ fun LibraryScreen(
 private fun LibraryTopBar(
     query: String,
     onQueryChange: (String) -> Unit,
-    sort: Sort,
-    onSortChange: (Sort) -> Unit,
-    listMode: Boolean,
-    onToggleListMode: () -> Unit,
     onOpenSettings: () -> Unit,
     onImportScore: () -> Unit,
-    resultCount: Int,
 ) {
     Surface(color = MaterialTheme.colorScheme.surface, tonalElevation = 1.dp, shadowElevation = 2.dp) {
         Row(
@@ -379,6 +363,7 @@ private fun LibraryTopBar(
             )
             Spacer(Modifier.width(Space.xl))
 
+            // 网易云式圆角搜索胶囊：浅灰底、无描边
             OutlinedTextField(
                 value = query,
                 onValueChange = onQueryChange,
@@ -394,39 +379,85 @@ private fun LibraryTopBar(
                     }
                 },
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                shape = RoundedCornerShape(14.dp),
+                shape = RoundedCornerShape(24.dp),
+                colors =
+                    androidx.compose.material3.OutlinedTextFieldDefaults.colors(
+                        focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+                        unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+                        focusedBorderColor = Color.Transparent,
+                        unfocusedBorderColor = Color.Transparent,
+                    ),
             )
 
             Spacer(Modifier.width(Space.lg))
 
-            Text(
-                "$resultCount 首",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-
-            Spacer(Modifier.width(Space.sm))
-
-            SortMenu(sort = sort, onSortChange = onSortChange)
-
-            IconButton(onClick = onToggleListMode) {
-                Icon(
-                    @Suppress("DEPRECATION")
-                    if (listMode) Icons.Filled.GridView else Icons.Filled.ViewList,
-                    contentDescription =
-                        stringResource(
-                            if (listMode) R.string.library_toggle_grid else R.string.library_toggle_list,
-                        ),
-                )
-            }
-
-            IconButton(onClick = onImportScore) {
-                Icon(Icons.Filled.Add, contentDescription = stringResource(R.string.cd_import_score))
+            androidx.compose.material3.Button(
+                onClick = onImportScore,
+                shape = RoundedCornerShape(24.dp),
+                modifier = Modifier.height(44.dp),
+            ) {
+                Icon(Icons.Filled.Add, contentDescription = null)
+                Spacer(Modifier.width(Space.xs))
+                Text(stringResource(R.string.cd_import_score))
             }
 
             IconButton(onClick = onOpenSettings) {
                 Icon(Icons.Filled.Settings, contentDescription = stringResource(R.string.cd_settings))
             }
+        }
+    }
+}
+
+/** 网易云式内容标题行：左侧选项卡（下划线强调）+ 计数，右侧排序与视图切换。 */
+@Suppress("LongParameterList")
+@Composable
+private fun ContentHeader(
+    entry: Entry,
+    resultCount: Int,
+    sort: Sort,
+    onSortChange: (Sort) -> Unit,
+    listMode: Boolean,
+    onToggleListMode: () -> Unit,
+) {
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = Space.xl, vertical = Space.md),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column {
+            Row(verticalAlignment = Alignment.Bottom) {
+                Text(
+                    entry.label,
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                )
+                Spacer(Modifier.width(Space.xs))
+                Text(
+                    resultCount.toString(),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(bottom = 2.dp),
+                )
+            }
+            Spacer(Modifier.height(Space.xs))
+            Box(
+                Modifier
+                    .width(28.dp)
+                    .height(3.dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(MaterialTheme.colorScheme.primary),
+            )
+        }
+        Spacer(Modifier.weight(1f))
+        SortMenu(sort = sort, onSortChange = onSortChange)
+        IconButton(onClick = onToggleListMode) {
+            Icon(
+                @Suppress("DEPRECATION")
+                if (listMode) Icons.Filled.GridView else Icons.Filled.ViewList,
+                contentDescription =
+                    stringResource(
+                        if (listMode) R.string.library_toggle_grid else R.string.library_toggle_list,
+                    ),
+            )
         }
     }
 }

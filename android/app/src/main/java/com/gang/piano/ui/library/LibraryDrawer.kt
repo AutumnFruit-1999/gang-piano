@@ -50,9 +50,6 @@ internal fun LibraryDrawer(
     onEntryChange: (Entry) -> Unit,
     difficulties: Set<Difficulty>,
     onToggleDifficulty: (Difficulty) -> Unit,
-    allTags: List<String>,
-    selectedTags: Set<String>,
-    onToggleTag: (String) -> Unit,
     counts: DrawerCounts,
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
@@ -64,9 +61,6 @@ internal fun LibraryDrawer(
                 onEntryChange = onEntryChange,
                 difficulties = difficulties,
                 onToggleDifficulty = onToggleDifficulty,
-                allTags = allTags,
-                selectedTags = selectedTags,
-                onToggleTag = onToggleTag,
                 counts = counts,
                 modifier = Modifier.width(DRAWER_WIDTH),
             )
@@ -83,9 +77,6 @@ internal fun LibraryDrawer(
                         onEntryChange = onEntryChange,
                         difficulties = difficulties,
                         onToggleDifficulty = onToggleDifficulty,
-                        allTags = allTags,
-                        selectedTags = selectedTags,
-                        onToggleTag = onToggleTag,
                         counts = counts,
                     )
                 }
@@ -112,16 +103,13 @@ private fun DrawerContent(
     onEntryChange: (Entry) -> Unit,
     difficulties: Set<Difficulty>,
     onToggleDifficulty: (Difficulty) -> Unit,
-    allTags: List<String>,
-    selectedTags: Set<String>,
-    onToggleTag: (String) -> Unit,
     counts: DrawerCounts,
     modifier: Modifier = Modifier,
 ) {
     Column(
         modifier
             .fillMaxHeight()
-            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f))
+            .background(MaterialTheme.colorScheme.surface)
             .verticalScroll(rememberScrollState())
             .padding(Space.lg),
     ) {
@@ -144,7 +132,7 @@ private fun DrawerContent(
             Surface(
                 color =
                     if (selected) {
-                        MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
+                        MaterialTheme.colorScheme.primary
                     } else {
                         Color.Transparent
                     },
@@ -165,7 +153,7 @@ private fun DrawerContent(
                         style = MaterialTheme.typography.bodyLarge,
                         color =
                             if (selected) {
-                                MaterialTheme.colorScheme.primary
+                                Color.White
                             } else {
                                 MaterialTheme.colorScheme.onSurface
                             },
@@ -174,7 +162,12 @@ private fun DrawerContent(
                     Text(
                         count.toString(),
                         style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color =
+                            if (selected) {
+                                Color.White.copy(alpha = 0.85f)
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
                     )
                 }
             }
@@ -195,25 +188,6 @@ private fun DrawerContent(
                 label = { Text(stringResource(d.labelRes)) },
                 modifier = Modifier.fillMaxWidth().padding(vertical = Space.xs),
             )
-        }
-
-        if (allTags.isNotEmpty()) {
-            Spacer(Modifier.height(Space.xl))
-            Text(
-                "标签",
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Spacer(Modifier.height(Space.sm))
-
-            allTags.forEach { tag ->
-                FilterChip(
-                    selected = tag in selectedTags,
-                    onClick = { onToggleTag(tag) },
-                    label = { Text(tag) },
-                    modifier = Modifier.fillMaxWidth().padding(vertical = Space.xs),
-                )
-            }
         }
     }
 }
