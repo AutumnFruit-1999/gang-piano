@@ -26,8 +26,7 @@ gang/
 ├── android/          # Android 平板客户端（Kotlin + Jetpack Compose）
 ├── server/           # 后台服务（Python + FastAPI + SQLAlchemy + SQLite）
 ├── web/              # Web 管理前端（Vue 3 + Vite）
-├── tools/            # 构建工具脚本
-└── docs/             # 设计文档 & 截图
+└── tools/            # 构建工具脚本
 ```
 
 | 模块 | 技术栈 | 说明 |
@@ -41,7 +40,7 @@ gang/
 ## ✨ 功能特性
 
 ### 📚 曲库管理
-- 曲目浏览：网格/列表视图、搜索、难度筛选、标签筛选、多种排序
+- 曲目浏览：网格/列表视图、搜索、难度筛选、多种排序
 - 收藏夹、导入曲目角标区分
 - 下拉刷新、加载骨架 Shimmer 动画
 - 自适应布局（Compact/Medium/Expanded 三级响应式）
@@ -52,9 +51,9 @@ gang/
 - 3 组色弱友好配色方案可切换
 - 指法数字 & 踏板动画提示
 - 示范音频 / 伴奏 / 节拍器
-- 速度调节（0.5x - 1.0x）
+- 速度调节（真实 BPM：原曲 BPM 的 50%–100%，达原速有标注）
 - AB 循环练习（自由选择起止小节）
-- Count-In 预备拍（声音 + 视觉倒计时）
+- 开始前固定 3 秒倒计时（3→2→1 透明大数字；音符半空预置，倒计时结束后从中央下落）
 - 应用后台自动暂停
 - 全屏模式
 
@@ -77,9 +76,10 @@ gang/
 - 曲目创建、编辑、发布
 - 谱面上传（MusicXML / MIDI，含批量上传）
 - 音频上传与转码（MP3/WAV/FLAC → M4A）
-- 封面图片管理
+- 封面图片管理（曲目操作 →「封面管理」上传/更换，发布后 App 在线曲库自动展示）
 - 曲库打包（全量包 / 增量包）
 - 数据备份与恢复
+- App 安装包内网分发（`GET /download/apk` 下载最新构建的测试包）
 
 ---
 
@@ -146,10 +146,10 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 ## 🧪 测试
 
 ```bash
-# 服务端测试（47 项）
+# 服务端测试（48 项）
 cd server && python3 -m pytest tests/ -q
 
-# Android 单元测试（52 文件）
+# Android 单元测试（461 项）
 cd android && ./gradlew testDebugUnitTest
 
 # Android 截图回归（273 张快照）
@@ -190,7 +190,7 @@ playhead（单一时间源）
     ├── 五线谱高亮（当前小节）
     ├── 下落音符（视觉引导）
     ├── 键盘高亮（当前发声音符）
-    └── 音频同步（NativeAudioEngine + 漂移校正）
+    └── 音频同步（播放头由音频引擎真实渲染帧数驱动，不漂移）
 ```
 
 状态机：`Idle → Paused → CountingIn / Playing ⇄ Paused → Finished / Failed`
@@ -211,16 +211,9 @@ playhead（单一时间源）
 
 ---
 
-## 📚 文档索引
+## 📚 文档
 
-| 文档 | 内容 |
-|------|------|
-| [ARCHITECTURE](docs/ARCHITECTURE.md) | Android 客户端架构总览 |
-| [MIGRATION-B0-B8](docs/MIGRATION-B0-B8.md) | 重构迁移日志 (8 个批次) |
-| [TESTING](docs/TESTING.md) | 测试指南与框架说明 |
-| [RELEASE](docs/RELEASE.md) | 发版清单与 PR 策略 |
-| [ZERO-FALLBACK](docs/ZERO-FALLBACK.md) | 零兜底策略 |
-| [PLAN-B0 ~ B8](docs/) | 各批次设计文档 |
+设计、计划与审查文档位于本地 `docs/` 目录（本地留存，不纳入版本控制）；功能与使用说明以本 README 为准。
 
 ---
 
