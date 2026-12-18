@@ -25,6 +25,7 @@ import {
 import { difficultyOptions } from '@/schemas/score'
 import ScoreEditDrawer from '@/components/ScoreEditDrawer.vue'
 import AudioPanel from '@/components/AudioPanel.vue'
+import CoverPanel from '@/components/CoverPanel.vue'
 import ConfirmDialog from '@/components/ConfirmDialog.vue'
 
 const message = useMessage()
@@ -113,6 +114,10 @@ const editingScore = ref<Score | null>(null)
 const audioPanelShow = ref(false)
 const audioScore = ref<Score | null>(null)
 
+// ─── 封面面板 ───
+const coverPanelShow = ref(false)
+const coverScore = ref<Score | null>(null)
+
 // ─── 删除确认 ───
 const deleteDialogShow = ref(false)
 const deletingScore = ref<Score | null>(null)
@@ -126,6 +131,11 @@ function openEdit(score: Score) {
 function openAudio(score: Score) {
   audioScore.value = score
   audioPanelShow.value = true
+}
+
+function openCover(score: Score) {
+  coverScore.value = score
+  coverPanelShow.value = true
 }
 
 function openDelete(score: Score) {
@@ -183,6 +193,9 @@ function handleAction(key: string, score: Score) {
     case 'audio':
       openAudio(score)
       break
+    case 'cover':
+      openCover(score)
+      break
     case 'publish':
       handlePublish(score)
       break
@@ -198,6 +211,7 @@ function handleAction(key: string, score: Score) {
 const actionOptions = (row: Score) => [
   { label: '编辑', key: 'edit' },
   { label: '音频管理', key: 'audio' },
+  { label: '封面管理', key: 'cover' },
   ...(row.status === 'draft' ? [{ label: '发布', key: 'publish' }] : []),
   ...(row.status === 'published' ? [{ label: '归档', key: 'archive' }] : []),
   { label: '删除', key: 'delete' },
@@ -312,6 +326,11 @@ const columns: DataTableColumns<Score> = [
     <!-- 音频管理弹窗 -->
     <NModal v-model:show="audioPanelShow" preset="card" title="音频管理" style="width: 560px; max-width: 90vw">
       <AudioPanel v-if="audioScore" :score="audioScore" />
+    </NModal>
+
+    <!-- 封面管理弹窗 -->
+    <NModal v-model:show="coverPanelShow" preset="card" title="封面管理" style="width: 560px; max-width: 90vw">
+      <CoverPanel v-if="coverScore" :score="coverScore" />
     </NModal>
 
     <!-- 删除确认 -->

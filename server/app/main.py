@@ -325,6 +325,35 @@ def _save_file(session, score_id, relative_path, data, kind):
     return row
 
 
+# 封面允许的图片类型（扩展名 → media type），上传与取图共用
+_COVER_MEDIA_TYPES = {
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".webp": "image/webp",
+    ".gif": "image/gif",
+}
+
+
+def _cover_media_type(path: str) -> str:
+    return _COVER_MEDIA_TYPES.get(Path(path).suffix.lower(), "application/octet-stream")
+
+
+def _resolve_cover_file(session, score) -> Path:
+    """封面落盘路径。未设置封面、文件记录缺失、文件丢失分别报明确错误，不静默兜底。"""
+    if not score.cover_path:
+        raise HTTPException(status_code=404, detail="该曲目没有封面")
+    row = session.query(ScoreFile).filter_by(
+        score_id=score.id, path=score.cover_path
+    ).first()
+    if row is None:
+        raise HTTPException(status_code=404, detail="封面文件记录不存在")
+    source = FILES_DIR / row.path
+    if not source.is_file():
+        raise HTTPException(status_code=500, detail="封面文件丢失")
+    return source
+
+
 # ------------------------------------------------------------------ 认证
 
 LOGIN_ATTEMPTS: dict[str, list[float]] = {}  # ip → [timestamps]
@@ -832,7 +861,10 @@ async def upload_score_file(
     if kind == "score":
         relative_path = f"scores/{score_id}.musicxml"
     elif kind == "cover":
-        relative_path = f"covers/{score_id}{Path(name).suffix or '.webp'}"
+        suffix = Path(name).suffix.lower()
+        if suffix and suffix not in _COVER_MEDIA_TYPES:
+            raise HTTPException(status_code=400, detail="封面只支持 png/jpg/webp/gif 图片")
+        relative_path = f"covers/{score_id}{suffix or '.webp'}"
     else:
         relative_path = f"midi/{score_id}.mid"
 
@@ -851,6 +883,21 @@ async def upload_score_file(
         session.commit()
         session.refresh(score)
         return score_dict(score)
+
+
+@api.get("/scores/{score_id}/cover")
+def admin_score_cover(score_id: str, _user: str = Depends(require_login)):
+    """后台预览封面（草稿/归档也可看，便于发布前确认）。"""
+    with SessionLocal() as session:
+        score = session.get(Score, score_id)
+        if score is None:
+            raise HTTPException(status_code=404, detail="曲目不存在")
+        source = _resolve_cover_file(session, score)
+    return FileResponse(
+        str(source),
+        media_type=_cover_media_type(source.name),
+        filename=source.name,
+    )
 
 
 # ------------------------------------------------------------------ 音频
@@ -1727,6 +1774,7 @@ def app_catalog():
                 },
                 "tags": tags,
                 "scorePath": s.score_path or "",
+                "coverPath": s.cover_path or "",
                 "hasFingering": bool(s.has_fingering),
                 "hasPedal": bool(s.has_pedal),
                 "copyright": s.copyright or "",
@@ -1755,6 +1803,21 @@ def app_score_xml(score_id: str):
         content=source.read_bytes(),
         media_type="application/xml",
         headers={"Content-Disposition": f'attachment; filename="{score_id}.musicxml"'},
+    )
+
+
+@app.get("/app/scores/{score_id}/cover")
+def app_score_cover(score_id: str):
+    """按需下载单曲封面图（App 在线曲库展示用，无封面返回 404，前端走占位图）。"""
+    with SessionLocal() as session:
+        score = session.get(Score, score_id)
+        if score is None or score.status != "published":
+            raise HTTPException(status_code=404, detail="曲目不存在或未发布")
+        source = _resolve_cover_file(session, score)
+    return FileResponse(
+        str(source),
+        media_type=_cover_media_type(source.name),
+        filename=source.name,
     )
 
 

@@ -68,6 +68,65 @@ def test_上传确认发布闭环():
     assert manifest.json()["latestVersionCode"] == release["versionCode"]
 
 
+def test_封面上传预览与在线取图闭环():
+    headers = login()
+
+    created = client.post(
+        "/api/scores", headers=headers, json={"title": "封面测试曲"}
+    )
+    assert created.status_code == 200, created.text
+    score = created.json()
+    score_id = score["id"]
+    assert score["coverPath"] is None
+
+    # 后台预览：未上传封面 → 404
+    r = client.get(f"/api/scores/{score_id}/cover", headers=headers)
+    assert r.status_code == 404
+
+    # 公开取图：未发布 → 404
+    r = client.get(f"/app/scores/{score_id}/cover")
+    assert r.status_code == 404
+
+    # 非图片文件冒充封面 → 400
+    bad = client.post(
+        f"/api/scores/{score_id}/files",
+        headers=headers,
+        data={"kind": "cover"},
+        files={"file": ("cover.txt", b"not-an-image", "text/plain")},
+    )
+    assert bad.status_code == 400, bad.text
+
+    # 上传 jpg 封面
+    jpeg_bytes = b"\xff\xd8\xff\xe0" + b"cover-test" * 8
+    up = client.post(
+        f"/api/scores/{score_id}/files",
+        headers=headers,
+        data={"kind": "cover"},
+        files={"file": ("cover.jpg", jpeg_bytes, "image/jpeg")},
+    )
+    assert up.status_code == 200, up.text
+    assert up.json()["coverPath"] == f"covers/{score_id}.jpg"
+
+    # 后台预览（草稿可看）→ 200 且字节一致
+    preview = client.get(f"/api/scores/{score_id}/cover", headers=headers)
+    assert preview.status_code == 200
+    assert preview.headers["content-type"].startswith("image/jpeg")
+    assert preview.content == jpeg_bytes
+
+    # 发布后：公开取图 200、目录带 coverPath
+    pub = client.post(f"/api/scores/{score_id}/publish", headers=headers)
+    assert pub.status_code == 200, pub.text
+
+    pub_cover = client.get(f"/app/scores/{score_id}/cover")
+    assert pub_cover.status_code == 200
+    assert pub_cover.content == jpeg_bytes
+
+    catalog = client.get("/app/catalog")
+    assert catalog.status_code == 200
+    item = next(s for s in catalog.json()["scores"] if s["id"] == score_id)
+    assert item["coverPath"] == f"covers/{score_id}.jpg"
+
+
 def test_坏文件上传后任务标记失败():
     headers = login()
     upload = client.post(

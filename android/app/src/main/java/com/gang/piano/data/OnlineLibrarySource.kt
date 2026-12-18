@@ -148,7 +148,14 @@ class OnlineLibrarySource(
         return null
     }
 
-    override fun coverUri(score: ScoreMeta): String? = null
+    /**
+     * 在线封面：目录里带 coverPath 才拼服务端取图地址；没封面返回 null，UI 走占位图。
+     * 注意只按目录字段判断，不预请求图片，避免列表页为每首曲都发一次探活请求。
+     */
+    override fun coverUri(score: ScoreMeta): String? =
+        score.coverPath
+            ?.takeIf { it.isNotBlank() }
+            ?.let { "$serverUrl/app/scores/${score.id}/cover" }
 
     override fun fileBytes(relativePath: String): ByteArray {
         val cached = File(cacheDir, relativePath)
