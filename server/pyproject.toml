@@ -1,6 +1,6 @@
 [project]
 name = "gang-piano-server"
-version = "0.1.0"
+version = "2.0.0"
 description = "Gang Piano 曲库管理后台 API"
 requires-python = ">=3.12"
 dependencies = [

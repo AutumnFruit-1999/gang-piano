@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "钢琴曲库后台",
-    "version": "0.1.0"
+    "version": "2.0.0"
   },
   "paths": {
     "/api/auth/login": {
@@ -802,6 +802,49 @@
         }
       }
     },
+    "/api/scores/{score_id}/cover": {
+      "get": {
+        "summary": "Admin Score Cover",
+        "description": "后台预览封面（草稿/归档也可看，便于发布前确认）。",
+        "operationId": "admin_score_cover_api_scores__score_id__cover_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "score_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Score Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/scores/{score_id}/audio": {
       "post": {
         "summary": "Upload Audio",
@@ -952,8 +995,13 @@
     "/api/scores/{score_id}/audio/{track}/stream": {
       "get": {
         "summary": "Stream Audio",
-        "description": "试听：支持 Range。认证优先级：Cookie > Bearer header > query token（兼容旧版）。",
+        "description": "试听与其余 API 使用同一会话校验，不接受 URL 中的令牌。",
         "operationId": "stream_audio_api_scores__score_id__audio__track__stream_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
         "parameters": [
           {
             "name": "score_id",
@@ -971,22 +1019,6 @@
             "schema": {
               "type": "string",
               "title": "Track"
-            }
-          },
-          {
-            "name": "token",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Token"
             }
           }
         ],
@@ -1781,7 +1813,6 @@
     "/app/catalog": {
       "get": {
         "summary": "App Catalog",
-        "description": "返回所有已发布曲目的元数据（不含文件内容），供 App 在线浏览。",
         "operationId": "app_catalog_app_catalog_get",
         "responses": {
           "200": {
@@ -1798,7 +1829,6 @@
     "/app/scores/{score_id}/xml": {
       "get": {
         "summary": "App Score Xml",
-        "description": "按需下载单曲谱面 MusicXML。",
         "operationId": "app_score_xml_app_scores__score_id__xml_get",
         "parameters": [
           {
@@ -1808,6 +1838,75 @@
             "schema": {
               "type": "string",
               "title": "Score Id"
+            }
+          },
+          {
+            "name": "version",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Version"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/app/scores/{score_id}/cover": {
+      "get": {
+        "summary": "App Score Cover",
+        "operationId": "app_score_cover_app_scores__score_id__cover_get",
+        "parameters": [
+          {
+            "name": "score_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Score Id"
+            }
+          },
+          {
+            "name": "version",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Version"
             }
           }
         ],
@@ -1836,7 +1935,6 @@
     "/app/scores/{score_id}/audio/{track}": {
       "get": {
         "summary": "App Score Audio",
-        "description": "按需下载/流式播放单曲音频（支持 Range）。track: demo / accompaniment / metronome",
         "operationId": "app_score_audio_app_scores__score_id__audio__track__get",
         "parameters": [
           {
@@ -1855,6 +1953,22 @@
             "schema": {
               "type": "string",
               "title": "Track"
+            }
+          },
+          {
+            "name": "version",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Version"
             }
           }
         ],
@@ -2028,7 +2142,7 @@
     "/app/scores/{score_id}/synth": {
       "get": {
         "summary": "App Score Synth",
-        "description": "App 端下载合成音频（无需登录）。如果还没合成过，实时生成。",
+        "description": "Compatibility endpoint: serve only the released demo track.",
         "operationId": "app_score_synth_app_scores__score_id__synth_get",
         "parameters": [
           {
@@ -2038,6 +2152,22 @@
             "schema": {
               "type": "string",
               "title": "Score Id"
+            }
+          },
+          {
+            "name": "version",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Version"
             }
           }
         ],

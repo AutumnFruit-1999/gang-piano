@@ -26,6 +26,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.routing import APIRoute
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
+from app import __version__
 from app.audio import AudioError, normalize_bitrate, probe_audio, transcode_to_m4a
 from app.db import (
     DB_PATH,
@@ -113,7 +114,7 @@ async def lifespan(_app):
     yield
 
 
-app = FastAPI(title="钢琴曲库后台", lifespan=lifespan)
+app = FastAPI(title="钢琴曲库后台", version=__version__, lifespan=lifespan)
 
 CORS_ORIGINS = os.environ.get(
     "CORS_ORIGINS",

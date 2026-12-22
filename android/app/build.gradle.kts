@@ -33,8 +33,8 @@ android {
         applicationId = "com.gang.piano"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "2.0.0"
 
         val localProps =
             run {

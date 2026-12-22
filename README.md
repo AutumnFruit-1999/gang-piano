@@ -1,5 +1,7 @@
 # 🎹 Gang Piano — 钢琴谱收录与跟练 App
 
+当前版本：**2.0.0**（Android versionCode：2）。变更及升级说明见 [CHANGELOG.md](CHANGELOG.md)。
+
 <p align="center">
   <strong>Android 平板钢琴谱库 + 视觉跟练 + 本地 Web 管理后台</strong>
 </p>
