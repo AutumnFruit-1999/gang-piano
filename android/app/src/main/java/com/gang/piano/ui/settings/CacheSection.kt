@@ -39,7 +39,7 @@ internal fun CacheSection(
                 style = MaterialTheme.typography.bodyMedium,
             )
             Text(
-                "包括已下载的谱面、音轨和音色文件",
+                "包括在线谱面与音频缓存；保留导入曲谱、练习记录和钢琴音色",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -52,7 +52,7 @@ internal fun CacheSection(
         AlertDialog(
             onDismissRequest = { showConfirm = false },
             title = { Text("确认清理缓存") },
-            text = { Text("将删除所有已下载的谱面、音轨和音色文件（${sizeMb}MB）。下次使用时需重新下载。") },
+            text = { Text("将清理在线谱面与音频缓存（${sizeMb}MB）。导入曲谱、练习记录和音色会保留。") },
             confirmButton = {
                 TextButton(onClick = {
                     showConfirm = false

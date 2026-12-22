@@ -76,6 +76,14 @@ class AdminUser(Base):
     created_at: Mapped[str] = mapped_column(String(32), default=now_iso)
 
 
+class AuthSession(Base):
+    __tablename__ = "auth_sessions"
+
+    token_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    username: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    expires_at: Mapped[int] = mapped_column(Integer, nullable=False, index=True)
+
+
 class Score(Base):
     __tablename__ = "scores"
 
@@ -103,9 +111,7 @@ class Score(Base):
     created_at: Mapped[str] = mapped_column(String(32), default=now_iso)
     updated_at: Mapped[str] = mapped_column(String(32), default=now_iso)
 
-    files: Mapped[list["ScoreFile"]] = relationship(
-        back_populates="score", cascade="all, delete-orphan"
-    )
+    files: Mapped[list["ScoreFile"]] = relationship(back_populates="score", cascade="all, delete-orphan")
 
 
 class ScoreFile(Base):
@@ -113,9 +119,7 @@ class ScoreFile(Base):
     __table_args__ = (UniqueConstraint("path", name="uq_score_file_path"),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    score_id: Mapped[str] = mapped_column(
-        String(80), ForeignKey("scores.id", ondelete="CASCADE"), nullable=False
-    )
+    score_id: Mapped[str] = mapped_column(String(80), ForeignKey("scores.id", ondelete="CASCADE"), nullable=False)
     kind: Mapped[str] = mapped_column(String(32), nullable=False)
     path: Mapped[str] = mapped_column(String(255), nullable=False)
     sha256: Mapped[str] = mapped_column(String(64), nullable=False)
@@ -162,21 +166,15 @@ class Release(Base):
     notes: Mapped[str] = mapped_column(Text, default="")
     created_at: Mapped[str] = mapped_column(String(32), default=now_iso)
 
-    files: Mapped[list["ReleaseFile"]] = relationship(
-        back_populates="release", cascade="all, delete-orphan"
-    )
-    deleted: Mapped[list["ReleaseDeleted"]] = relationship(
-        back_populates="release", cascade="all, delete-orphan"
-    )
+    files: Mapped[list["ReleaseFile"]] = relationship(back_populates="release", cascade="all, delete-orphan")
+    deleted: Mapped[list["ReleaseDeleted"]] = relationship(back_populates="release", cascade="all, delete-orphan")
 
 
 class ReleaseFile(Base):
     __tablename__ = "release_files"
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    release_id: Mapped[int] = mapped_column(
-        Integer, ForeignKey("releases.id", ondelete="CASCADE"), nullable=False
-    )
+    release_id: Mapped[int] = mapped_column(Integer, ForeignKey("releases.id", ondelete="CASCADE"), nullable=False)
     score_id: Mapped[str] = mapped_column(String(80), default="")
     path: Mapped[str] = mapped_column(String(255), nullable=False)
     sha256: Mapped[str] = mapped_column(String(64), nullable=False)
@@ -190,9 +188,7 @@ class ReleaseDeleted(Base):
     __tablename__ = "release_deleted"
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    release_id: Mapped[int] = mapped_column(
-        Integer, ForeignKey("releases.id", ondelete="CASCADE"), nullable=False
-    )
+    release_id: Mapped[int] = mapped_column(Integer, ForeignKey("releases.id", ondelete="CASCADE"), nullable=False)
     score_id: Mapped[str] = mapped_column(String(80), nullable=False)
     paths_json: Mapped[str] = mapped_column(Text, default="[]")
 

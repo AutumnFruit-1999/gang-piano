@@ -37,7 +37,7 @@ sealed interface ImportState {
 
 /** 曲目详情页选好的练习参数，进跟练页时作为初始值。 */
 data class PracticePreset(
-    val audioSource: AudioSource = AudioSource.DEMO,
+    val audioSource: AudioSource = AudioSource.SYNTH,
     val handMode: HandMode = HandMode.BOTH,
     val speed: Float = 0.9f,
 )

@@ -15,14 +15,39 @@ import java.io.File
  * - 已缓存的可离线使用
  */
 class OnlineLibrarySource(
-    private val serverUrl: String,
-    private val cacheDir: File,
+    serverUrl: String,
+    cacheDir: File,
 ) : LibrarySource {
+    private companion object {
+        const val MAX_RESOURCE_BYTES = 134217728L
+    }
+
+    private val serverUrl = serverUrl.trim().trimEnd('/')
+    private val cacheDir =
+        File(
+            cacheDir,
+            PackVerifier.sha256(this.serverUrl.toByteArray()).take(20),
+        ).also { it.mkdirs() }
+    private var catalog: Catalog? = null
+
+    private fun versionQuery(): String =
+        catalog
+            ?.versionCode
+            ?.takeIf { it > 0 }
+            ?.let { "?version=$it" }
+            .orEmpty()
+
+    override val online: Boolean get() = true
+
+    override fun isCached(scoreId: String): Boolean = isScoreCached(scoreId)
+
+    override fun invalidate(scoreId: String) = clearScoreCache(scoreId)
+
     /** 本地已缓存的谱面 */
-    private val xmlCacheDir = File(cacheDir, "scores").also { it.mkdirs() }
+    private val xmlCacheDir = File(this.cacheDir, "scores").also { it.mkdirs() }
 
     /** 本地已缓存的音频 */
-    private val audioCacheDir = File(cacheDir, "audio").also { it.mkdirs() }
+    private val audioCacheDir = File(this.cacheDir, "audio").also { it.mkdirs() }
 
     override val label: String get() = "在线曲库"
 
@@ -30,6 +55,7 @@ class OnlineLibrarySource(
     var lastError: String? = null
         private set
 
+    @Synchronized
     override fun load(): LibraryLoadResult {
         val begin = System.currentTimeMillis()
         lastError = null
@@ -42,7 +68,7 @@ class OnlineLibrarySource(
                 Timber.w("无法获取在线目录: ${e.message}")
                 // 检查是否有离线缓存
                 val cached = File(cacheDir, "catalog-cache.json")
-                if (cached.isFile) {
+                if (cached.isFile && cached.length() > 0) {
                     Timber.i("使用离线缓存")
                     lastError = "⚠️ 无法连接服务器（${e.message}），使用离线缓存"
                     cached.readText()
@@ -55,40 +81,23 @@ class OnlineLibrarySource(
                 }
             }
 
-        // 缓存目录到本地（离线回退用）。这一处是唯一允许"继续"的失败：
-        // 缓存写不进去不影响本次加载，但必须留日志，不能静默。
-        try {
-            File(cacheDir, "catalog-cache.json").writeText(catalogJson)
-        } catch (e: Exception) {
-            Timber.w(e, "在线目录缓存写入失败，本次仍用实时数据")
+        val parsed = Catalog.fromJson(catalogJson)
+        val catalogFile = File(cacheDir, "catalog-cache.json")
+        val previous =
+            runCatching {
+                Catalog.fromJson(catalogFile.readText()).scores.associateBy { it.id }
+            }.getOrDefault(emptyMap())
+        for (score in parsed.scores) {
+            val old = previous[score.id]
+            if (old != null && old != score) clearScoreCache(score.id)
         }
+        previous.keys.filter { id -> parsed.scores.none { it.id == id } }.forEach(::clearScoreCache)
+        catalog = parsed
+        atomicWrite(catalogFile, catalogJson.toByteArray())
+        val catalog = parsed
 
-        val catalog = Catalog.fromJson(catalogJson)
-
-        // 标记哪些已缓存
-        val cachedIds =
-            xmlCacheDir
-                .listFiles()
-                ?.filter { it.extension == "musicxml" }
-                ?.map { it.nameWithoutExtension }
-                ?.toSet() ?: emptySet()
-
-        Timber.i("在线曲库：${catalog.scores.size} 首，已缓存 ${cachedIds.size} 首")
-
-        // 创建虚拟 manifest（在线模式不需要包校验）
-        val manifest =
-            PackManifest(
-                schemaVersion = 1,
-                libraryId = "online",
-                type = "online",
-                versionCode = 0,
-                versionName = "在线",
-                totalSize = 0,
-                fileCount = catalog.scores.size,
-                catalogPath = "",
-                files = emptyList(),
-            )
-
+        val cachedIds = cachedScoreIds()
+        val manifest = onlineManifest(catalog)
         return LibraryLoadResult(
             manifest = manifest,
             catalog = catalog,
@@ -98,19 +107,41 @@ class OnlineLibrarySource(
         )
     }
 
+    private fun cachedScoreIds(): Set<String> =
+        xmlCacheDir
+            .listFiles()
+            .orEmpty()
+            .filter { it.extension == "musicxml" && it.length() > 0 }
+            .map { it.nameWithoutExtension }
+            .toSet()
+
+    private fun onlineManifest(catalog: Catalog) =
+        PackManifest(
+            schemaVersion = 1,
+            libraryId = "online",
+            type = "online",
+            versionCode = catalog.versionCode,
+            versionName = "在线",
+            totalSize = 0,
+            fileCount = catalog.scores.size,
+            catalogPath = "",
+            files = emptyList(),
+        )
+
+    @Synchronized
     override fun scoreXml(score: ScoreMeta): String {
         // 1. 检查本地缓存
         val cached = File(xmlCacheDir, "${score.id}.musicxml")
-        if (cached.isFile) {
+        if (cached.isFile && cached.length() > 0) {
             Timber.d("scoreXml(${score.id}) → 本地缓存")
             return cached.readText()
         }
 
         // 2. 从服务器下载
         Timber.i("scoreXml(${score.id}) → 从服务器下载...")
-        val xml = httpGet("$serverUrl/app/scores/${score.id}/xml")
+        val xml = httpGet("$serverUrl/app/scores/${score.id}/xml${versionQuery()}")
         // 缓存到本地
-        cached.writeText(xml)
+        atomicWrite(cached, xml.toByteArray())
         Timber.i("scoreXml(${score.id}) → 已缓存 (${xml.length} 字符)")
         return xml
     }
@@ -124,25 +155,13 @@ class OnlineLibrarySource(
         // 1. 有上传的音频 → 优先使用
         if (!path.isNullOrEmpty()) {
             val cached = File(audioCacheDir, "${score.id}-$kind.m4a")
-            if (cached.isFile) {
+            if (cached.isFile && cached.length() > 0) {
                 Timber.d("audioUri(${score.id}, $kind) → 本地缓存")
                 return cached.toURI().toString()
             }
-            val url = "$serverUrl/app/scores/${score.id}/audio/$kind"
+            val url = "$serverUrl/app/scores/${score.id}/audio/$kind${versionQuery()}"
             Timber.d("audioUri(${score.id}, $kind) → 在线: $url")
             return url
-        }
-
-        // 2. 没有上传音频，demo 模式下使用服务器合成音频
-        if (kind == "demo") {
-            val synthCached = File(audioCacheDir, "${score.id}-synth.m4a")
-            if (synthCached.isFile) {
-                Timber.d("audioUri(${score.id}, demo) → 合成缓存")
-                return synthCached.toURI().toString()
-            }
-            val synthUrl = "$serverUrl/app/scores/${score.id}/synth"
-            Timber.d("audioUri(${score.id}, demo) → 合成音频: $synthUrl")
-            return synthUrl
         }
 
         return null
@@ -155,18 +174,52 @@ class OnlineLibrarySource(
     override fun coverUri(score: ScoreMeta): String? =
         score.coverPath
             ?.takeIf { it.isNotBlank() }
-            ?.let { "$serverUrl/app/scores/${score.id}/cover" }
+            ?.let { "$serverUrl/app/scores/${score.id}/cover${versionQuery()}" }
 
+    @Synchronized
     override fun fileBytes(relativePath: String): ByteArray {
-        val cached = File(cacheDir, relativePath)
-        if (cached.isFile) return cached.readBytes()
-        throw IllegalStateException("在线模式不支持 fileBytes: $relativePath")
+        require(PackVerifier.unsafePaths(listOf(relativePath)).isEmpty()) { "非法资源路径" }
+        val scores = (catalog ?: load().catalog).scores
+        val match =
+            scores.firstNotNullOfOrNull { score ->
+                listOf("demo", "accompaniment", "metronome")
+                    .firstOrNull { score.audioPath(it) == relativePath }
+                    ?.let { score to it }
+            } ?: error("目录没有这个音频资源")
+        val cached = File(audioCacheDir, "${match.first.id}-${match.second}.m4a")
+        if (cached.isFile && cached.length() > 0) return cached.readBytes()
+        val bytes = httpGetBytes("$serverUrl/app/scores/${match.first.id}/audio/${match.second}${versionQuery()}")
+        atomicWrite(cached, bytes)
+        return bytes
+    }
+
+    private fun atomicWrite(
+        file: File,
+        bytes: ByteArray,
+    ) {
+        require(bytes.isNotEmpty()) { "下载资源为空" }
+        val temporary = File.createTempFile(file.name, ".tmp", file.parentFile)
+        try {
+            temporary.writeBytes(bytes)
+            java.nio.file.Files.move(
+                temporary.toPath(),
+                file.toPath(),
+                java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+                java.nio.file.StandardCopyOption.ATOMIC_MOVE,
+            )
+        } finally {
+            temporary.delete()
+        }
     }
 
     // ------------------------------------------------- 下载管理
 
     /** 检查谱面是否已缓存到本地 */
-    fun isScoreCached(scoreId: String): Boolean = File(xmlCacheDir, "$scoreId.musicxml").isFile
+    fun isScoreCached(scoreId: String): Boolean =
+        File(xmlCacheDir, "$scoreId.musicxml").let {
+            it.isFile &&
+                it.length() > 0
+        }
 
     /** 检查音频是否已缓存到本地 */
     fun isAudioCached(
@@ -177,8 +230,8 @@ class OnlineLibrarySource(
     /** 预下载谱面到本地（后台调用）*/
     fun downloadScore(scoreId: String): com.gang.piano.domain.Outcome<Unit> =
         try {
-            val xml = httpGet("$serverUrl/app/scores/$scoreId/xml")
-            File(xmlCacheDir, "$scoreId.musicxml").writeText(xml)
+            val xml = httpGet("$serverUrl/app/scores/$scoreId/xml${versionQuery()}")
+            atomicWrite(File(xmlCacheDir, "$scoreId.musicxml"), xml.toByteArray())
             com.gang.piano.domain.Outcome
                 .Success(Unit)
         } catch (e: Exception) {
@@ -196,8 +249,8 @@ class OnlineLibrarySource(
         kind: String,
     ): com.gang.piano.domain.Outcome<Unit> =
         try {
-            val bytes = httpGetBytes("$serverUrl/app/scores/$scoreId/audio/$kind")
-            File(audioCacheDir, "$scoreId-$kind.m4a").writeBytes(bytes)
+            val bytes = httpGetBytes("$serverUrl/app/scores/$scoreId/audio/$kind${versionQuery()}")
+            atomicWrite(File(audioCacheDir, "$scoreId-$kind.m4a"), bytes)
             com.gang.piano.domain.Outcome
                 .Success(Unit)
         } catch (e: Exception) {
@@ -210,6 +263,7 @@ class OnlineLibrarySource(
         }
 
     /** 清除某首曲的缓存 */
+    @Synchronized
     fun clearScoreCache(scoreId: String) {
         File(xmlCacheDir, "$scoreId.musicxml").delete()
         audioCacheDir.listFiles()?.filter { it.name.startsWith("$scoreId-") }?.forEach { it.delete() }
@@ -267,7 +321,21 @@ class OnlineLibrarySource(
             if (code !in SharedOkHttp.HTTP_OK..SharedOkHttp.HTTP_LAST_SUCCESS) {
                 throw IllegalStateException("HTTP $code")
             }
-            return response.body.bytes()
+            require(response.body.contentLength() <= MAX_RESOURCE_BYTES) { "音频资源超过 128MB" }
+            val bytes =
+                response.body.byteStream().use { input ->
+                    val output = java.io.ByteArrayOutputStream()
+                    val buffer = ByteArray(8192)
+                    while (true) {
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        require(output.size().toLong() + count <= MAX_RESOURCE_BYTES) { "音频资源过大" }
+                        output.write(buffer, 0, count)
+                    }
+                    output.toByteArray()
+                }
+            require(bytes.size <= MAX_RESOURCE_BYTES) { "音频资源超过 128MB" }
+            return bytes
         }
     }
 }

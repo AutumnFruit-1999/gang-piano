@@ -50,6 +50,7 @@ class SampleAccurateScheduler(
 
     /** 当前正在发声的 midi 音高 → 对应的 NoteEvent startMs */
     private val sounding = mutableMapOf<Int, Long>()
+    private var resumedNotes: List<NoteEvent> = emptyList()
 
     /**
      * 推进 [frames] 个采样帧，返回这段时间内应该触发的事件。
@@ -73,8 +74,12 @@ class SampleAccurateScheduler(
         val endUs = startUs + deltaUs
 
         val events = mutableListOf<AudioEvent>()
-        collectNoteOffs(events, startUs, endUs, deltaUs, frames)
-        collectNoteOns(events, startUs, endUs, deltaUs, frames)
+        for (note in resumedNotes) {
+            sounding[note.midi] = note.startMs
+            events += AudioEvent.NoteOn(0, note.midi, defaultVelocity)
+        }
+        resumedNotes = emptyList()
+        collectNotes(events, startUs, endUs, deltaUs, frames)
         if (metronomeEnabled) collectClicks(events, startUs, endUs, deltaUs, frames)
 
         scorePositionUs = endUs
@@ -90,6 +95,12 @@ class SampleAccurateScheduler(
         scorePositionUs = ms * MS_PER_S
         remainderNumerator = 0L
         sounding.clear()
+        resumedNotes =
+            notes.filter { it.startMs < ms && it.endMs > ms }.groupBy { it.midi }.values.map {
+                it.maxBy { note ->
+                    note.startMs
+                }
+            }
         noteCursor = notes.binarySearchInsertionPoint { it.startMs * MS_PER_S < scorePositionUs }
         noteOffCursor = noteOffs.binarySearchInsertionPoint { it.endUs < scorePositionUs }
         beatCursor = beatMarksUs.binarySearchInsertionPoint { it < scorePositionUs }
@@ -99,6 +110,7 @@ class SampleAccurateScheduler(
     fun loopBack(targetMs: Long): List<AudioEvent> {
         val offs = sounding.keys.map { midi -> AudioEvent.NoteOff(0, midi) }
         sounding.clear()
+        resumedNotes = emptyList()
         seekTo(targetMs)
         return offs
     }
@@ -111,58 +123,42 @@ class SampleAccurateScheduler(
         noteOffCursor = 0
         beatCursor = 0
         sounding.clear()
+        resumedNotes = emptyList()
     }
 
     // --- 事件收集（从 advance 拆出以降低圈复杂度） ---
 
-    private fun collectNoteOffs(
+    private fun collectNotes(
         events: MutableList<AudioEvent>,
         startUs: Long,
         endUs: Long,
         deltaUs: Long,
         frames: Int,
     ) {
-        while (noteOffCursor < noteOffs.size) {
-            val off = noteOffs[noteOffCursor]
-            if (off.endUs > endUs) break
-            if (off.endUs >= startUs) {
-                val offset = usToFrameOffset(off.endUs - startUs, deltaUs, frames)
-                events += AudioEvent.NoteOff(offset, off.midi)
-                sounding.remove(off.midi)
+        // Merge note-on/off streams chronologically. A superseded note-off must
+        // never stop a later retrigger of the same MIDI pitch.
+        while (true) {
+            val note = notes.getOrNull(noteCursor)
+            val off = noteOffs.getOrNull(noteOffCursor)
+            val onUs = note?.startMs?.times(MS_PER_S) ?: Long.MAX_VALUE
+            val offUs = off?.endUs ?: Long.MAX_VALUE
+            val nextUs = minOf(onUs, offUs)
+            if (nextUs >= endUs) break
+            val offset = usToFrameOffset((nextUs - startUs).coerceAtLeast(0), deltaUs, frames)
+            if (offUs <= onUs && off != null) {
+                if (sounding[off.midi] == off.sourceStartMs) {
+                    events += AudioEvent.NoteOff(offset, off.midi)
+                    sounding.remove(off.midi)
+                }
+                noteOffCursor++
+            } else if (note != null) {
+                if (onUs >= startUs) {
+                    if (sounding.containsKey(note.midi)) events += AudioEvent.NoteOff(offset, note.midi)
+                    sounding[note.midi] = note.startMs
+                    events += AudioEvent.NoteOn(offset, note.midi, defaultVelocity)
+                }
+                noteCursor++
             }
-            noteOffCursor++
-        }
-    }
-
-    private fun collectNoteOns(
-        events: MutableList<AudioEvent>,
-        startUs: Long,
-        endUs: Long,
-        deltaUs: Long,
-        frames: Int,
-    ) {
-        while (noteCursor < notes.size) {
-            val note = notes[noteCursor]
-            val noteStartUs = note.startMs * MS_PER_S
-            if (noteStartUs >= endUs) break
-            if (noteStartUs >= startUs) {
-                val offset = usToFrameOffset(noteStartUs - startUs, deltaUs, frames)
-                handleRetrigger(events, note.midi, offset)
-                sounding[note.midi] = note.startMs
-                events += AudioEvent.NoteOn(offset, note.midi, defaultVelocity)
-            }
-            noteCursor++
-        }
-    }
-
-    /** 同音高重触发：先发 NoteOff 再发 NoteOn（审查 B3-10）。 */
-    private fun handleRetrigger(
-        events: MutableList<AudioEvent>,
-        midi: Int,
-        offset: Int,
-    ) {
-        if (sounding.containsKey(midi)) {
-            events += AudioEvent.NoteOff(offset, midi)
         }
     }
 
@@ -216,27 +212,28 @@ class SampleAccurateScheduler(
         return lo
     }
 
-    private fun buildBeatMarks(): LongArray {
-        val marks = mutableListOf<Long>()
-        for (measure in measures) {
-            val measureStartUs = measure.startMs * MS_PER_S
-            for (beat in 0 until measure.beats) {
-                marks += measureStartUs + beat * beatIntervalUs
-            }
-        }
-        return marks.toLongArray()
-    }
+    private fun buildBeatMarks(): LongArray =
+        measures
+            .flatMap { measure ->
+                if (measure.beatPositionsMs.isNotEmpty()) {
+                    measure.beatPositionsMs.map { it * MS_PER_S }
+                } else {
+                    (0 until measure.beats).map { beat ->
+                        val interval =
+                            if (measure.durationMs > 0 && measure.beats > 0) {
+                                measure.durationMs * MS_PER_S / measure.beats
+                            } else {
+                                beatIntervalUs
+                            }
+                        measure.startMs * MS_PER_S + beat * interval
+                    }
+                }
+            }.distinct()
+            .sorted()
+            .toLongArray()
 
-    private fun isDownbeat(globalBeatIndex: Int): Boolean {
-        var accumulated = 0
-        for (measure in measures) {
-            if (globalBeatIndex < accumulated + measure.beats) {
-                return globalBeatIndex == accumulated
-            }
-            accumulated += measure.beats
-        }
-        return false
-    }
+    private fun isDownbeat(globalBeatIndex: Int): Boolean =
+        measures.any { it.startMs * MS_PER_S == beatMarksUs[globalBeatIndex] }
 
     private data class NoteOffEntry(
         val endUs: Long,

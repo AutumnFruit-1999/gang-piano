@@ -8,7 +8,7 @@
 
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 # ------------------------------------------------------------------ 枚举
 
@@ -17,6 +17,7 @@ AudioTrack = Literal["demo", "accompaniment", "metronome"]
 
 
 # ------------------------------------------------------------------ 认证
+
 
 class LoginRequest(BaseModel):
     username: str = Field(..., min_length=1, max_length=64)
@@ -36,6 +37,7 @@ class ChangePasswordRequest(BaseModel):
 
 
 # ------------------------------------------------------------------ 曲目
+
 
 class CreateScoreRequest(BaseModel):
     title: str = Field(..., min_length=1, max_length=200, description="曲目标题")
@@ -62,6 +64,26 @@ class PatchScoreRequest(BaseModel):
     tags: list[str] | None = None
 
     model_config = {"populate_by_name": True}
+
+    @field_validator(
+        "title",
+        "composer",
+        "difficulty",
+        "key_signature",
+        "time_signature",
+        "bpm",
+        "duration_sec",
+        "pitch_low",
+        "pitch_high",
+        "copyright",
+        "sort_weight",
+        "tags",
+    )
+    @classmethod
+    def reject_explicit_null(cls, value):
+        if value is None:
+            raise ValueError("该字段不能显式设置为空")
+        return value
 
 
 class ScoreResponse(BaseModel):
@@ -97,6 +119,7 @@ class ScoreResponse(BaseModel):
 
 # ------------------------------------------------------------------ 音频
 
+
 class PatchAudioRequest(BaseModel):
     offset_ms: int | None = Field(None, alias="offsetMs")
     default_track: AudioTrack | None = Field(None, alias="defaultTrack")
@@ -107,11 +130,13 @@ class PatchAudioRequest(BaseModel):
 
 # ------------------------------------------------------------------ 校验
 
+
 class ResolveValidationRequest(BaseModel):
     resolved: bool = True
 
 
 # ------------------------------------------------------------------ 设置
+
 
 class PatchSettingsRequest(BaseModel):
     """设置是自由 key-value，但做基本约束"""

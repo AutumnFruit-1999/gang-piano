@@ -55,7 +55,7 @@ describe('api client', () => {
     expect(callArgs[1].body).toBe(JSON.stringify({ title: '测试' }))
   })
 
-  it('请求附带 Authorization header', async () => {
+  it('旧本地 token 不再覆盖 HttpOnly Cookie 会话', async () => {
     localStorage.setItem('piano-admin-token', 'my-token')
 
     mockFetch.mockResolvedValueOnce({
@@ -66,6 +66,7 @@ describe('api client', () => {
     await api.get('/scores')
 
     const callArgs = mockFetch.mock.calls[0]
-    expect(callArgs[1].headers['Authorization']).toBe('Bearer my-token')
+    expect(callArgs[1].headers['Authorization']).toBeUndefined()
+    expect(callArgs[1].credentials).toBe('include')
   })
 })

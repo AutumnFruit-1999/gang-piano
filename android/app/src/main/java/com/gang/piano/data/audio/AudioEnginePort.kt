@@ -26,9 +26,16 @@ interface AudioEnginePort {
 
     fun submitEvents(events: List<AudioEvent>): Int
 
+    fun submitEventsAt(
+        events: List<AudioEvent>,
+        startFrame: Long,
+    ): Int = submitEvents(events)
+
     fun allNotesOff()
 
     fun loadSoundFont(path: String): Int
+
+    fun hasSoundFont(): Boolean = false
 
     fun unloadSoundFonts()
 

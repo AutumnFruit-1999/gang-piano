@@ -7,7 +7,7 @@
 <title>谱面</title>
 <style>
   html, body {
-    margin: 0; padding: 0; background: #FDFBF7; color: #1B1B1F;
+    margin: 0; padding: 0; background: #F5F2EA; color: #30372F;
     -webkit-text-size-adjust: 100%;
     transition: background-color .18s ease;
   }
@@ -25,11 +25,14 @@
   /* 当前小节高亮：自己画，不用 OSMD 的 cursor */
   #seek {
     position: absolute; display: none; z-index: 1;
-    background: rgba(59, 130, 246, .13);
-    border-left: 2px solid rgba(37, 99, 235, .55);
+    background: rgba(169, 83, 61, .10);
+    border-left: 2px solid rgba(169, 83, 61, .55);
     border-radius: 3px;
     pointer-events: none;
   }
+
+  #score > div { min-width: 0; }
+  #score svg { display: block; width: 100%; height: auto; }
 
   body.dark g.vf-measure path, body.dark g.vf-measure text,
   body.dark g.vf-stavenote path, body.dark g.vf-stavenote text,
@@ -50,6 +53,7 @@
   var wantedIndex = 0;     // 外界希望停在的小节，重排后要重新应用
   var measureNodes = [];   // 小节序号 -> 该小节在各谱表上的 g.vf-measure 节点
   var lastXml = null;
+  var handMode = "both";
   var lastOpts = { fingering: true, pedal: false };
   var zoom = 0.9;
   var renderToken = 0;
@@ -107,82 +111,30 @@
 
   // ---------------------------------------------------------------- 小节索引
 
-  function collectMeasures() {
-    var svg = document.querySelector('#score svg');
-    if (!svg) return [];
-    var sels = ['g.vf-measure', 'g[id^="measure-"]', '.vf-measure', 'g.measure'];
-    for (var i = 0; i < sels.length; i++) {
-      var nodes = svg.querySelectorAll(sels[i]);
-      if (nodes.length > 0) return Array.prototype.slice.call(nodes);
-    }
-    return [];
-  }
-
-  /**
-   * OSMD 按「行(谱表) → 小节」的顺序输出 g.vf-measure。
-   * 一行里 x 递增，换行时 x 会跳回左侧，据此切行；
-   * 同一系统的高低两个谱表行长度相同，据此把行并成系统。
-   *
-   * 行的纵向位置用该行各小节的「中位数」而不是最小值：每个系统第一个小节的
-   * 包围盒会把谱号、小节号都算进去，比谱表本身高一截，直接用会让高亮框冒到谱表外面。
-   */
+  // Source-measure order comes from OSMD, geometry from each VexFlow stave.
+  // VexFlow's attrs.el is null for staves in the bundled OSMD version.
   function buildMeasureIndex() {
-    var nodes = collectMeasures();
-    if (!nodes.length) return [];
-
-    var rows = [];
-    var cur = null;
-    var lastLeft = -1;
-    for (var i = 0; i < nodes.length; i++) {
-      var r = nodes[i].getBoundingClientRect();
-      if (!cur || r.left <= lastLeft + 1) {
-        cur = { top: [], height: [], nodes: [], left: [], right: [] };
-        rows.push(cur);
-      }
-      cur.nodes.push(nodes[i]);
-      cur.top.push(r.top);
-      cur.height.push(r.height);
-      cur.left.push(r.left + window.scrollX);
-      cur.right.push(r.right + window.scrollX);
-      lastLeft = r.left;
-    }
-
-    // 行 → 系统：连续的、小节数相同的行属于同一系统
-    var systems = [];
-    for (var k = 0; k < rows.length; k++) {
-      var lastRow = systems[systems.length - 1];
-      if (lastRow && lastRow[0].nodes.length === rows[k].nodes.length) {
-        lastRow.push(rows[k]);
-      } else {
-        systems.push([rows[k]]);
-      }
-    }
-
-    var scrollY = window.scrollY || 0;
-    var out = [];
-    for (var s = 0; s < systems.length; s++) {
-      var count = systems[s][0].nodes.length;
-      for (var m = 0; m < count; m++) {
-        var left = Infinity, right = -Infinity, top = Infinity, bottom = -Infinity;
-        for (var row = 0; row < systems[s].length; row++) {
-          var rr = systems[s][row];
-          var rowTop = median(rr.top);
-          var rowH = median(rr.height);
-          if (rr.left[m] < left) left = rr.left[m];
-          if (rr.right[m] > right) right = rr.right[m];
-          if (rowTop < top) top = rowTop;
-          if (rowTop + rowH > bottom) bottom = rowTop + rowH;
-        }
-        out.push({ left: left, right: right, top: top + scrollY, bottom: bottom + scrollY });
-      }
-    }
-    return out;
-  }
-
-  function median(list) {
-    var a = list.slice().sort(function (x, y) { return x - y; });
-    var mid = a.length >> 1;
-    return a.length % 2 ? a[mid] : (a[mid - 1] + a[mid]) / 2;
+    if (!osmd || !osmd.GraphicSheet) return [];
+    return osmd.GraphicSheet.MeasureList.map(function (staves) {
+      var rectangles = [];
+      staves.forEach(function (measure) {
+        if (!measure || !measure.getVFStave) return;
+        var stave = measure.getVFStave();
+        var svg = stave.context && stave.context.svg;
+        var transform = svg && svg.getScreenCTM();
+        if (!transform) return;
+        var start = new DOMPoint(stave.getX(), stave.getYForLine(0) - 6).matrixTransform(transform);
+        var end = new DOMPoint(stave.getX() + stave.getWidth(), stave.getYForLine(4) + 6).matrixTransform(transform);
+        rectangles.push({left:start.x, right:end.x, top:start.y, bottom:end.y});
+      });
+      if (!rectangles.length) return null;
+      return {
+        left: Math.min.apply(null, rectangles.map(function (r) { return r.left + window.scrollX; })),
+        right: Math.max.apply(null, rectangles.map(function (r) { return r.right + window.scrollX; })),
+        top: Math.min.apply(null, rectangles.map(function (r) { return r.top + window.scrollY; })),
+        bottom: Math.max.apply(null, rectangles.map(function (r) { return r.bottom + window.scrollY; }))
+      };
+    });
   }
 
   // ---------------------------------------------------------------- 高亮
@@ -196,8 +148,9 @@
     }
 
     box.style.display = 'block';
-    box.style.left = c.left + 'px';
-    box.style.top = c.top + 'px';
+    var parentRect = box.offsetParent.getBoundingClientRect();
+    box.style.left = (c.left - parentRect.left - window.scrollX) + 'px';
+    box.style.top = (c.top - parentRect.top - window.scrollY) + 'px';
     box.style.width = Math.max(2, c.right - c.left) + 'px';
     box.style.height = Math.max(2, c.bottom - c.top) + 'px';
     return c;
@@ -257,7 +210,7 @@
     });
     if (token !== renderToken) return;
 
-    osmd = new opensheetmusicdisplay.OpenSheetMusicDisplay('score', {
+    var renderer = new opensheetmusicdisplay.OpenSheetMusicDisplay('score', {
       // 关掉内置 autoResize：它会在我们定位之后自己再排一次，
       // 重排统一由 renderScore / resize 负责
       autoResize: false,
@@ -272,7 +225,19 @@
     });
 
     try {
-      await osmd.load(xml);
+      var documentXml = new DOMParser().parseFromString(xml, 'application/xml');
+      var parts = Array.from(documentXml.querySelectorAll('score-partwise > part'));
+      parts.forEach(function(part, partIndex) {
+        part.querySelectorAll('note').forEach(function(note) {
+          var staff = note.querySelector('staff');
+          var isLeft = parts.length > 1 ? partIndex > 0 : staff && Number(staff.textContent) > 1;
+          if ((handMode === 'left' && !isLeft) || (handMode === 'right' && isLeft)) {
+            var pitch = note.querySelector('pitch');
+            if (pitch) { pitch.remove(); note.insertBefore(documentXml.createElement('rest'), note.firstChild); }
+          }
+        });
+      });
+      await renderer.load(new XMLSerializer().serializeToString(documentXml));
     } catch (e) {
       var msg = (e && e.message) ? e.message : String(e);
       setStatus('谱面渲染失败：' + msg);
@@ -283,18 +248,28 @@
 
     // 左右留白交给 #wrap，页边距清零让谱面用满宽度；页顶留白是 OSMD 的默认值，
     // 显式写出来，避免以后默认值变动又把首行推到画布顶上。
-    var rules = osmd.EngravingRules;
+    var rules = renderer.EngravingRules;
     rules.PageTopMargin = 2;
     rules.PageTopMarginNarrow = 2;
     rules.PageLeftMargin = 0;
     rules.PageRightMargin = 0;
     // 踏板记号是不是画，交给开关；切换时走 applyOptions 重排一次
     rules.RenderPedals = !!lastOpts.pedal;
+    if (doublePage) {
+      renderer.setOptions({pageFormat: 'A4_P', renderSingleHorizontalStaffline: false});
+    } else {
+      renderer.setOptions({pageFormat: 'Endless'});
+    }
 
     // Zoom 必须在 render 之前再设一次：load() 会把缩放重置掉
-    osmd.Zoom = zoom;
-    osmd.render();
+    renderer.Zoom = zoom;
+    try { renderer.render(); } catch(e) {
+      bridge('onScoreError', e.message || String(e));
+      setStatus('谱面排版失败');
+      return;
+    }
 
+    osmd = renderer;
     // 画布高度也要稳定下来，否则量到的位置还是中间态
     await whenStable(function () {
       var svg = el.querySelector('svg');
@@ -371,14 +346,16 @@
   var doublePage = false;
   window.setDoublePage = function (on) {
     doublePage = !!on;
-    var wrap = document.getElementById('wrap');
-    if (doublePage) {
-      wrap.style.maxWidth = '50%';
-      wrap.style.margin = '0 auto';
-    } else {
-      wrap.style.maxWidth = '';
-      wrap.style.margin = '';
-    }
+    var el = scoreEl();
+    el.style.display = doublePage ? 'grid' : 'block';
+    el.style.gridTemplateColumns = doublePage ? 'repeat(2, minmax(0, 1fr))' : '';
+    el.style.gap = doublePage ? '18px' : '';
+    scheduleRender();
+  };
+
+  window.setHandMode = function(mode) {
+    if (['both','left','right'].indexOf(mode) < 0 || mode === handMode) return;
+    handMode = mode;
     scheduleRender();
   };
 
@@ -422,7 +399,7 @@
     // 找到点击位置对应的音符：遍历所有 SourceMeasure 和 notes
     var x = evt.clientX + window.scrollX;
     var y = evt.clientY + window.scrollY;
-    var svg = document.querySelector('#score svg');
+    var svg = document.getElementById("score");
     if (!svg) return;
     // 用 elementFromPoint 找被点击的 SVG 元素
     var target = document.elementFromPoint(evt.clientX, evt.clientY);
@@ -457,7 +434,7 @@
               for (var n = 0; n < noteList.length; n++) {
                 var gNote = noteList[n];
                 if (gNote.vfnote && gNote.vfnote[0]) {
-                  var vfEl = gNote.vfnote[0].attrs && gNote.vfnote[0].attrs.el;
+                  var vfEl = gNote.getSVGGElement ? gNote.getSVGGElement() : gNote.vfnote[0].getAttribute("el");
                   if (vfEl === closest && gNote.sourceNote && gNote.sourceNote.halfTone !== undefined) {
                     playMidiNote(gNote.sourceNote.halfTone + 12);
                     return;

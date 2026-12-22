@@ -1,92 +1,56 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { setActivePinia, createPinia } from 'pinia'
 import { useAuthStore } from '@/stores/auth'
-
-const TOKEN_KEY = 'piano-admin-token'
-const USERNAME_KEY = 'piano-admin-username'
-
+import { api } from '@/api'
 const mockFetch = vi.fn()
 vi.stubGlobal('fetch', mockFetch)
+const success = (data: unknown) => ({ ok: true, json: async () => data })
+const unauthorized = () => ({ ok: false, status: 401, json: async () => ({ detail: '会话过期' }) })
 
-describe('auth store', () => {
-  beforeEach(() => {
-    setActivePinia(createPinia())
-    localStorage.clear()
-    mockFetch.mockReset()
-  })
-
-  it('初始状态 — 未登录', () => {
+describe('cookie session', () => {
+  beforeEach(() => { setActivePinia(createPinia()); localStorage.clear(); mockFetch.mockReset() })
+  it('删除旧的本地凭据并向服务器恢复身份', async () => {
+    localStorage.setItem('piano-admin-token', 'stale')
+    mockFetch.mockResolvedValueOnce(success({ username: 'admin' }))
     const auth = useAuthStore()
     expect(auth.isLoggedIn).toBe(false)
-    expect(auth.token).toBe('')
-    expect(auth.username).toBe('')
-  })
-
-  it('localStorage 恢复 token', () => {
-    localStorage.setItem(TOKEN_KEY, 'test-token')
-    localStorage.setItem(USERNAME_KEY, 'admin')
-    const auth = useAuthStore()
-    expect(auth.isLoggedIn).toBe(true)
-    expect(auth.token).toBe('test-token')
+    await auth.restoreSession()
     expect(auth.username).toBe('admin')
+    expect(localStorage.getItem('piano-admin-token')).toBeNull()
   })
-
-  it('login 成功', async () => {
-    mockFetch.mockResolvedValueOnce({
-      ok: true,
-      json: () => Promise.resolve({ token: 'new-token', username: 'admin' }),
-    })
-
+  it('会话过期清除登录状态', async () => {
+    mockFetch.mockResolvedValueOnce(success({ username: 'admin', token: 'never-store' }))
     const auth = useAuthStore()
     await auth.login('admin', 'pass')
-
     expect(auth.isLoggedIn).toBe(true)
-    expect(auth.token).toBe('new-token')
-    expect(localStorage.getItem(TOKEN_KEY)).toBe('new-token')
-  })
-
-  it('login 失败抛出错误', async () => {
-    mockFetch.mockResolvedValueOnce({
-      ok: false,
-      status: 401,
-      json: () => Promise.resolve({ detail: '密码错误' }),
-    })
-
-    const auth = useAuthStore()
-    await expect(auth.login('admin', 'wrong')).rejects.toThrow('密码错误')
+    expect(localStorage.length).toBe(0)
+    mockFetch.mockResolvedValueOnce(unauthorized())
+    await expect(api.get('/scores')).rejects.toThrow('会话过期')
     expect(auth.isLoggedIn).toBe(false)
   })
-
-  it('clearSession 清除本地状态', () => {
-    localStorage.setItem(TOKEN_KEY, 'test-token')
-    localStorage.setItem(USERNAME_KEY, 'admin')
-
+  it('暂时网络错误保留重试恢复机会', async () => {
     const auth = useAuthStore()
-    auth.clearSession()
-
-    expect(auth.isLoggedIn).toBe(false)
-    expect(auth.token).toBe('')
-    expect(localStorage.getItem(TOKEN_KEY)).toBeNull()
-    expect(localStorage.getItem(USERNAME_KEY)).toBeNull()
-  })
-
-  it('logout 清除状态', async () => {
-    localStorage.setItem(TOKEN_KEY, 'test-token')
-    localStorage.setItem(USERNAME_KEY, 'admin')
-
-    // Mock logout API (might 401 or succeed)
-    mockFetch.mockResolvedValueOnce({
-      ok: true,
-      status: 204,
-      json: () => Promise.resolve({}),
-    })
-
-    const auth = useAuthStore()
+    mockFetch.mockRejectedValueOnce(new Error('offline'))
+    await expect(auth.restoreSession()).rejects.toThrow('offline')
+    expect(auth.checked).toBe(false)
+    mockFetch.mockResolvedValueOnce(success({ username: 'admin' }))
+    await auth.restoreSession()
     expect(auth.isLoggedIn).toBe(true)
-
+  })
+  it('未登录恢复与失败登录均保留匿名状态', async () => {
+    const auth = useAuthStore()
+    mockFetch.mockResolvedValueOnce(unauthorized())
+    await auth.restoreSession()
+    mockFetch.mockResolvedValueOnce(unauthorized())
+    await expect(auth.login('admin', 'wrong')).rejects.toThrow()
+    expect(auth.isLoggedIn).toBe(false)
+  })
+  it('退出后清除会话', async () => {
+    const auth = useAuthStore()
+    mockFetch.mockResolvedValueOnce(success({ username: 'admin' }))
+    await auth.restoreSession()
+    mockFetch.mockResolvedValueOnce({ ok: true, status: 204 })
     await auth.logout()
     expect(auth.isLoggedIn).toBe(false)
-    expect(auth.token).toBe('')
-    expect(localStorage.getItem(TOKEN_KEY)).toBeNull()
   })
 })

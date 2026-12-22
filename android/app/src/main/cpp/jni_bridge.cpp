@@ -76,10 +76,10 @@ JNIEXPORT jint JNICALL
 Java_com_gang_piano_data_audio_NativeAudioEngine_nativeSubmitEvents(
     JNIEnv* env, jobject,
     jobject byteBuffer, jint count) {
-    if (!gEngine || !byteBuffer) return 0;
+    if (!gEngine || !byteBuffer || count < 0) return 0;
 
     auto* data = static_cast<uint8_t*>(env->GetDirectBufferAddress(byteBuffer));
-    if (!data) return 0;
+    if (!data || static_cast<int64_t>(count) * 8 > env->GetDirectBufferCapacity(byteBuffer)) return 0;
 
     int submitted = 0;
     for (int i = 0; i < count; i++) {
@@ -89,10 +89,30 @@ Java_com_gang_piano_data_audio_NativeAudioEngine_nativeSubmitEvents(
         event.velocity = data[2];
         event.reserved = 0;
         event.frameOffset = static_cast<int32_t>(
-            data[4] | (data[5] << 8) | (data[6] << 16) | (data[7] << 24));
+            static_cast<uint32_t>(data[4]) | (static_cast<uint32_t>(data[5]) << 8) |
+            (static_cast<uint32_t>(data[6]) << 16) | (static_cast<uint32_t>(data[7]) << 24));
         if (!gEngine->submitEvent(event)) break;
         submitted++;
         data += 8;
+    }
+    return submitted;
+}
+
+JNIEXPORT jint JNICALL
+Java_com_gang_piano_data_audio_NativeAudioEngine_nativeSubmitEventsAt(
+    JNIEnv* env, jobject, jobject byteBuffer, jint count, jlong startFrame) {
+    if (!gEngine || !byteBuffer || count < 0) return 0;
+    auto* data = static_cast<uint8_t*>(env->GetDirectBufferAddress(byteBuffer));
+    const auto capacity = env->GetDirectBufferCapacity(byteBuffer);
+    if (!data || static_cast<int64_t>(count) * 8 > capacity) return 0;
+    int submitted = 0;
+    for (int i = 0; i < count; ++i, data += 8) {
+        AudioEventData event{};
+        event.type = data[0]; event.midi = data[1]; event.velocity = data[2];
+        const uint32_t offset = static_cast<uint32_t>(data[4]) | (static_cast<uint32_t>(data[5]) << 8) |
+            (static_cast<uint32_t>(data[6]) << 16) | (static_cast<uint32_t>(data[7]) << 24);
+        if (!gEngine->submitEventAt(event, startFrame + offset)) break;
+        ++submitted;
     }
     return submitted;
 }
@@ -134,9 +154,8 @@ Java_com_gang_piano_data_audio_NativeAudioEngine_nativeActiveVoiceCount(JNIEnv*,
 JNIEXPORT void JNICALL
 Java_com_gang_piano_data_audio_NativeAudioEngine_nativeSetSynthMode(
     JNIEnv*, jobject, jint mode) {
-    if (gEngine) {
-        gEngine->setSynthMode(mode);
-    }
+    if (!gEngine) gEngine = new AudioEngine();
+    gEngine->setSynthMode(mode);
 }
 
 /** 获取当前合成器模式 */

@@ -16,9 +16,9 @@ object Space {
 
 /** 圆角 Token。 */
 object Radius {
-    val sm = 8.dp
-    val md = 12.dp
-    val lg = 16.dp
+    val sm = 4.dp
+    val md = 8.dp
+    val lg = 12.dp
     val pill = 999.dp
 }
 

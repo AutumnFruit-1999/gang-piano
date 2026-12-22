@@ -26,9 +26,7 @@ def new_score(headers):
         headers=headers,
         files={"file": ("ode-to-joy.musicxml", FIXTURE.read_bytes(), "application/xml")},
     )
-    confirm = client.post(
-        f"/api/import/jobs/{upload.json()['id']}/confirm", headers=headers
-    )
+    confirm = client.post(f"/api/import/jobs/{upload.json()['id']}/confirm", headers=headers)
     return confirm.json()
 
 
@@ -74,3 +72,14 @@ def test_完整时间轴预览带小节信息():
     data = r.json()
     assert data["measures"][0]["index"] == 1
     assert data["durationSec"] > 0
+
+
+def test_多part和延音与客户端时序一致():
+    data = build_timeline(FIXTURE.with_name("polyphonic-ties.musicxml").read_text("utf-8"))
+    assert data["durationSec"] == 6.0
+    assert len(data["measures"]) == 2
+    assert data["measures"][1]["startSec"] == 2.0
+    assert len(data["notes"]) == 5
+    tied = next(note for note in data["notes"] if note["midi"] == 60)
+    assert tied["durSec"] == 6.0
+    assert next(note for note in data["notes"] if note["midi"] == 48)["hand"] == "left"

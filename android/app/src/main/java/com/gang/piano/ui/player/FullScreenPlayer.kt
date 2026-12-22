@@ -1,18 +1,24 @@
+@file:Suppress("UnnecessaryBracesAroundTrailingLambda") // Explicit callback arguments in Compose.
+
 package com.gang.piano.ui.player
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Replay
@@ -22,6 +28,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -35,13 +42,14 @@ import com.gang.piano.domain.audio.PlaybackState
 import com.gang.piano.domain.audio.effectiveBpm
 import com.gang.piano.domain.audio.speedForBpm
 import com.gang.piano.ui.component.GangSlider
+import com.gang.piano.ui.component.QuietScoreCover
+import com.gang.piano.ui.playback.label
 import com.gang.piano.ui.theme.Space
 import java.util.Locale
 import kotlin.math.roundToInt
 
-private val COVER_ICON_SIZE = 96.dp
 private val PLAY_BUTTON_SIZE = 64.dp
-private val SECONDARY_BUTTON_SIZE = 40.dp
+private val SECONDARY_BUTTON_SIZE = 48.dp
 private const val MS_PER_SECOND = 1000L
 private const val SECONDS_PER_MINUTE = 60
 
@@ -51,6 +59,7 @@ private const val SECONDS_PER_MINUTE = 60
  * 决策（B7-D1）：先只放播放/暂停（无队列）。
  * 包含 seek 滑块和变速控制。
  */
+@Suppress("LongMethod", "MagicNumber") // Responsive screen composition; playback stays in the controller.
 @Composable
 fun FullScreenPlayer(
     controller: PlaybackController,
@@ -61,10 +70,11 @@ fun FullScreenPlayer(
     val state by controller.state.collectAsState()
     val playheadMs by controller.playheadMs.collectAsState()
     val speed by controller.speed.collectAsState()
+    val source by controller.audioSource.collectAsState()
 
     val info = trackInfo
     if (info == null) {
-        onBack()
+        LaunchedEffect(Unit) { onBack() }
         return
     }
 
@@ -72,28 +82,72 @@ fun FullScreenPlayer(
     val posMs = playheadMs.coerceIn(0, info.durationMs)
 
     Surface(modifier = modifier.fillMaxSize()) {
-        Column(
-            modifier = Modifier.padding(Space.xl),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
+        Column(Modifier.padding(Space.xl)) {
             PlayerTopBar(onBack)
-            Spacer(Modifier.weight(1f))
-            PlayerCoverAndTitle(info)
-            Spacer(Modifier.height(Space.xxl))
-            PlayerSeekBar(posMs, info.durationMs, onSeek = { controller.seekTo(it) })
-            Spacer(Modifier.height(Space.xl))
-            PlayerControls(
-                isPlaying = isPlaying,
-                onPlayPause = { if (isPlaying) controller.pause() else controller.play() },
-                onRestart = { controller.seekTo(0) },
-            )
-            Spacer(Modifier.height(Space.xl))
-            PlayerSpeedControl(
-                bpm = effectiveBpm(info.bpm.toDouble(), speed),
-                originalBpm = info.bpm,
-                onBpmChange = { controller.setSpeed(speedForBpm(info.bpm.toDouble(), it)) },
-            )
-            Spacer(Modifier.weight(1f))
+            BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+                val wide = maxWidth >= 720.dp
+                val controls: @Composable () -> Unit = {
+                    Column(
+                        Modifier.widthIn(max = 560.dp).fillMaxWidth(),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Text(
+                            "专注聆听",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                        Spacer(Modifier.height(Space.lg))
+                        PlayerCoverAndTitle(info)
+                        Spacer(Modifier.height(Space.xl))
+                        Text(
+                            source.label,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Spacer(Modifier.height(Space.xl))
+                        PlayerSeekBar(posMs, info.durationMs, onSeek = { controller.seekTo(it) })
+                        Spacer(Modifier.height(Space.lg))
+                        PlayerControls(
+                            isPlaying,
+                            { if (isPlaying) controller.pause() else controller.play() },
+                            { controller.seekTo(0) },
+                        )
+                        Spacer(Modifier.height(Space.xl))
+                        PlayerSpeedControl(
+                            effectiveBpm(info.bpm.toDouble(), speed),
+                            info.bpm,
+                            { controller.setSpeed(speedForBpm(info.bpm.toDouble(), it)) },
+                        )
+                        if (state is PlaybackState.Failed) {
+                            Text("音频暂不可用，请返回曲目详情检查音轨或切换音源。", color = MaterialTheme.colorScheme.error)
+                        }
+                    }
+                }
+                if (wide) {
+                    Row(
+                        Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(48.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        QuietScoreCover(null, info.scoreId, info.title, Modifier.weight(1f).aspectRatio(1f))
+                        Box(Modifier.weight(1f)) { controls() }
+                    }
+                } else {
+                    Column(
+                        Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(Space.xl),
+                    ) {
+                        QuietScoreCover(
+                            null,
+                            info.scoreId,
+                            info.title,
+                            Modifier.widthIn(max = 360.dp).fillMaxWidth().aspectRatio(1.2f),
+                        )
+                        controls()
+                    }
+                }
+            }
         }
     }
 }
@@ -107,18 +161,12 @@ private fun PlayerTopBar(onBack: () -> Unit) {
         IconButton(onClick = onBack) {
             Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
         }
+        Text("琴房 / 播放中", style = MaterialTheme.typography.titleMedium)
     }
 }
 
 @Composable
 private fun PlayerCoverAndTitle(info: TrackInfo) {
-    Icon(
-        imageVector = Icons.Filled.MusicNote,
-        contentDescription = null,
-        modifier = Modifier.size(COVER_ICON_SIZE),
-        tint = MaterialTheme.colorScheme.primary,
-    )
-    Spacer(Modifier.height(Space.xxl))
     Text(
         info.title,
         style = MaterialTheme.typography.headlineSmall,

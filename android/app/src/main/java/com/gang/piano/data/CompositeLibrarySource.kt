@@ -5,9 +5,15 @@ package com.gang.piano.data
  * 用户曲目不参与包校验与增量更新，所以只在这里追加，不碰 pack.json。
  */
 class CompositeLibrarySource(
-    private val base: LibrarySource,
+    val base: LibrarySource,
     private val store: UserScoreStore,
 ) : LibrarySource {
+    override val online: Boolean get() = base.online
+
+    override fun isCached(scoreId: String): Boolean = scoreId.startsWith("user-") || base.isCached(scoreId)
+
+    override fun invalidate(scoreId: String) = base.invalidate(scoreId)
+
     override val label: String get() = base.label
 
     override fun load(): LibraryLoadResult {

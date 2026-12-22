@@ -60,3 +60,20 @@ def test_没有音符时抛出可读错误():
     with pytest.raises(ScoreParseError) as e:
         inspect_xml(xml)
     assert "音符" in str(e.value)
+
+
+def test_多声部对齐和速度变化():
+    fixture = FIXTURE.with_name("polyphonic-ties.musicxml")
+    meta = inspect_xml(fixture.read_text("utf-8"))
+    assert meta["duration_sec"] == 6.0
+    assert meta["measures"] == 2
+    assert meta["bpm"] == 120
+    assert meta["pitch_low"] == 43
+
+
+def test_反复记号需展开后导入():
+    xml = FIXTURE.read_text("utf-8").replace(
+        "</measure>", '<barline><repeat direction="backward"/></barline></measure>'
+    )
+    with pytest.raises(ScoreParseError, match="展开"):
+        inspect_xml(xml)

@@ -32,7 +32,8 @@ def ensure_data():
         files={"file": ("ode-to-joy.musicxml", FIXTURE.read_bytes(), "application/xml")},
     )
     assert upload.status_code == 200, upload.text
-    client.post(f"/api/import/jobs/{upload.json()['id']}/confirm", headers=headers)
+    confirmed = client.post(f"/api/import/jobs/{upload.json()['id']}/confirm", headers=headers)
+    assert client.post(f"/api/scores/{confirmed.json()['id']}/publish", headers=headers).status_code == 200
     build = client.post("/api/releases/build", headers=headers, json={"notes": "备份测试"})
     assert build.status_code == 200, build.text
     return headers
@@ -76,6 +77,7 @@ def test_导入备份恢复曲目():
     assert result["ok"] is True
     assert result["scoreCount"] >= 1
 
+    headers = login()
     after = client.get("/api/scores", headers=headers).json()["items"]
     assert len(after) == len(before)
     assert any(score["id"] == victim["id"] for score in after)

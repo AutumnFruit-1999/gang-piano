@@ -35,6 +35,8 @@ public:
 
     /** 提交一个事件到 SPSC 队列。UI 线程调用。 */
     bool submitEvent(const AudioEventData& event);
+    bool submitEventAt(AudioEventData event, int64_t frame);
+    void silence();
 
     /** 已渲染的总帧数。原子读，UI 线程安全。 */
     int64_t framesRendered() const {
@@ -86,6 +88,12 @@ private:
 
     /** 在渲染线程消费一个事件。 */
     void processEvent(const AudioEventData& event);
+    void render(float* output, int32_t frames);
+    std::atomic<uint64_t> generation_{0};
+    uint64_t renderedGeneration_ = 0;
+    int32_t clickRemaining_ = 0;
+    double clickPhase_ = 0.0;
+    double clickFrequency_ = 1000.0;
 
     std::shared_ptr<oboe::AudioStream> stream_;
     std::atomic<int64_t> framesRendered_{0};
@@ -101,7 +109,7 @@ private:
 
     // ModalSynth (物理模型钢琴)
     ModalSynth modalSynth_;
-    std::atomic<int> synthMode_{0}; // 0=FluidSynth, 1=ModalSynth
+    std::atomic<int> synthMode_{1}; // 0=FluidSynth, 1=ModalSynth
 
     // 1024 slots should be more than enough for one buffer's events
     SpscQueue<1024> eventQueue_;

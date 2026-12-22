@@ -43,6 +43,7 @@ data class MeasureInfo(
     val startMs: Long,
     val durationMs: Long,
     val beats: Int,
+    val beatPositionsMs: List<Long> = emptyList(),
 ) {
     val endMs: Long get() = startMs + durationMs
 }

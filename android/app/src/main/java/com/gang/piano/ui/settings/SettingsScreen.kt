@@ -3,9 +3,7 @@ package com.gang.piano.ui.settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -17,14 +15,14 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.dp
 import com.gang.piano.R
 import com.gang.piano.domain.AudioSource
 import com.gang.piano.domain.HandColorScheme
@@ -33,6 +31,7 @@ import com.gang.piano.ui.playback.label
 import com.gang.piano.ui.theme.Space
 import kotlin.math.roundToInt
 
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Suppress("LongMethod", "CyclomaticComplexMethod")
 @Composable
 fun SettingsScreen(
@@ -47,27 +46,51 @@ fun SettingsScreen(
             if (uri != null) vm.importPack(uri)
         }
 
-    Column(Modifier.fillMaxSize()) {
-        Surface(color = MaterialTheme.colorScheme.surface, tonalElevation = 1.dp, shadowElevation = 2.dp) {
-            Box(Modifier.fillMaxWidth().padding(horizontal = Space.sm, vertical = Space.sm)) {
-                TextButton(onClick = onBack, modifier = Modifier.align(Alignment.CenterStart)) {
-                    Text("返回")
-                }
-                Text("设置", style = MaterialTheme.typography.titleLarge, modifier = Modifier.align(Alignment.Center))
+    var selected by remember { mutableStateOf("播放偏好") }
+    val sections = listOf("播放偏好", "显示偏好", "曲库与连接", "音色管理", "存储空间", "关于")
+    Column(Modifier.fillMaxSize().padding(Space.xl)) {
+        Text(
+            "A ROOM OF YOUR OWN",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(Space.sm))
+        androidx.compose.material3.TextButton(onClick = onBack) { Text("返回曲库") }
+        Text("让琴房，合你心意。", style = MaterialTheme.typography.headlineMedium)
+        Spacer(Modifier.height(Space.xl))
+        androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+            items(sections.size) { index ->
+                FilterChip(
+                    selected = selected == sections[index],
+                    onClick = { selected = sections[index] },
+                    label = { Text(sections[index]) },
+                )
             }
         }
-
-        Column(
-            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(Space.lg),
-            verticalArrangement = Arrangement.spacedBy(Space.xl),
+        Spacer(Modifier.height(Space.lg))
+        androidx.compose.material3.OutlinedCard(
+            modifier = Modifier.fillMaxWidth().weight(1f),
+            colors =
+                androidx.compose.material3.CardDefaults.outlinedCardColors(
+                    containerColor = MaterialTheme.colorScheme.surface,
+                ),
         ) {
-            LibrarySection(libraryVm, vm, pickZip = { pickZip.launch("application/zip") })
-            PlaybackSection(settings, vm)
-            DisplaySection(settings, vm)
-            ServerSection(settings, vm, libraryVm)
-            SoundFontSection(vm, libraryVm)
-            CacheSection(cacheSizeBytes = vm.cacheSizeBytes, onClearCache = { vm.clearCache() })
-            AboutSection()
+            Column(
+                Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(Space.xl),
+                verticalArrangement = Arrangement.spacedBy(Space.xl),
+            ) {
+                when (selected) {
+                    "播放偏好" -> PlaybackSection(settings, vm)
+                    "显示偏好" -> DisplaySection(settings, vm)
+                    "曲库与连接" -> {
+                        LibrarySection(libraryVm, vm, pickZip = { pickZip.launch("application/zip") })
+                        ServerSection(settings, vm, libraryVm)
+                    }
+                    "音色管理" -> SoundFontSection(vm, libraryVm)
+                    "存储空间" -> CacheSection(vm.cacheSizeBytes, vm::clearCache)
+                    else -> AboutSection()
+                }
+            }
         }
     }
 }
@@ -82,7 +105,7 @@ private fun PlaybackSection(
         HintText("开启后音轨不直接播放，需要在曲目详情页点「下载音频」。")
         Spacer(Modifier.height(Space.sm))
         Text("默认播放类型", style = MaterialTheme.typography.bodyMedium)
-        Row(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+        androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
             for (source in AudioSource.entries) {
                 FilterChip(
                     selected = settings.defaultAudio == source,
@@ -115,7 +138,7 @@ private fun DisplaySection(
         HintText("没有练习记录的曲目按默认值显示；练过之后以练习记录为准。")
         Spacer(Modifier.height(Space.sm))
         Text("左右手配色", style = MaterialTheme.typography.bodyMedium)
-        Row(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+        androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
             val labels =
                 mapOf(
                     "blue_orange" to stringResource(R.string.settings_color_blue_orange),

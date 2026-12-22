@@ -89,16 +89,16 @@ async function handleSave() {
   const data = result.data
   const payload: Record<string, unknown> = {}
   if (data.title) payload.title = data.title
-  if (data.composer) payload.composer = data.composer
-  if (data.arranger) payload.arranger = data.arranger
+  if (data.composer !== undefined) payload.composer = data.composer
+  if (data.arranger !== undefined) payload.arranger = data.arranger
   if (data.difficulty) payload.difficulty = data.difficulty
-  if (data.keySignature) payload.keySignature = data.keySignature
-  if (data.timeSignature) payload.timeSignature = data.timeSignature
+  if (data.keySignature !== undefined) payload.keySignature = data.keySignature
+  if (data.timeSignature !== undefined) payload.timeSignature = data.timeSignature
   if (data.bpm !== undefined) payload.bpm = data.bpm
   if (data.durationSec !== undefined) payload.durationSec = data.durationSec
   if (data.pitchLow !== undefined) payload.pitchLow = data.pitchLow
   if (data.pitchHigh !== undefined) payload.pitchHigh = data.pitchHigh
-  if (data.copyright) payload.copyright = data.copyright
+  if (data.copyright !== undefined) payload.copyright = data.copyright
   if (data.sortWeight !== undefined) payload.sortWeight = data.sortWeight
   if (data.tags !== undefined) {
     payload.tags = data.tags

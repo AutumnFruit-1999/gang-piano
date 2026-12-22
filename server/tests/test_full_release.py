@@ -31,7 +31,8 @@ def ensure_release():
         headers=headers,
         files={"file": ("ode-to-joy.musicxml", FIXTURE.read_bytes(), "application/xml")},
     )
-    client.post(f"/api/import/jobs/{upload.json()['id']}/confirm", headers=headers)
+    confirmed = client.post(f"/api/import/jobs/{upload.json()['id']}/confirm", headers=headers)
+    assert client.post(f"/api/scores/{confirmed.json()['id']}/publish", headers=headers).status_code == 200
     client.post("/api/releases/build", headers=headers, json={"notes": "全量包测试"})
     return json.loads(manifest.read_text("utf-8"))
 
@@ -39,9 +40,7 @@ def ensure_release():
 def test_强制全量发布产出full包():
     ensure_release()
     headers = login()
-    build = client.post(
-        "/api/releases/build", headers=headers, json={"notes": "强制全量", "full": True}
-    )
+    build = client.post("/api/releases/build", headers=headers, json={"notes": "强制全量", "full": True})
     assert build.status_code == 200, build.text
     release = build.json()
     assert release["type"] == "full"
@@ -57,9 +56,7 @@ def test_强制全量发布产出full包():
 def test_catalog不引用包内缺失文件():
     ensure_release()
     headers = login()
-    build = client.post(
-        "/api/releases/build", headers=headers, json={"notes": "全量一致性", "full": True}
-    )
+    build = client.post("/api/releases/build", headers=headers, json={"notes": "全量一致性", "full": True})
     assert build.status_code == 200, build.text
     package = build.json()["package"]
 
@@ -81,7 +78,8 @@ def test_增量包只含变更文件():
     """增量包不应把整库塞进去，否则「增量」和全量一样大。"""
     ensure_release()
     headers = login()
-    target = sorted((DATA_DIR / "files" / "scores").glob("*.musicxml"))[0]
+    published = client.get("/app/catalog").json()["scores"][0]
+    target = DATA_DIR / "files" / published["scorePath"]
     original = target.read_bytes()
     target.write_bytes(original + b"\n")  # 模拟谱面被修正
     try:

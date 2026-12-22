@@ -8,7 +8,7 @@ package com.gang.piano.domain
  */
 data class Settings(
     // ---- 播放 ----
-    val defaultAudio: AudioSource = AudioSource.DEMO,
+    val defaultAudio: AudioSource = AudioSource.SYNTH,
     val fingeringDefault: Boolean = true,
     val pedalDefault: Boolean = true,
     val audioOffsetMs: Int = 0,

@@ -20,6 +20,11 @@ import javax.inject.Singleton
 object AppModule {
     @Provides
     @Singleton
+    fun provideAudioFocus(impl: com.gang.piano.data.audio.PianoAudioFocus): com.gang.piano.data.audio.AudioFocusPort =
+        impl
+
+    @Provides
+    @Singleton
     fun settingsStore(
         @ApplicationContext context: Context,
     ): SettingsStore = SettingsStore(context)
@@ -43,6 +48,12 @@ object AppModule {
     @Provides
     @Singleton
     fun audioEnginePort(engine: NativeAudioEngine): AudioEnginePort = engine
+
+    @Provides
+    @Singleton
+    fun recordedAudioPort(
+        player: com.gang.piano.data.audio.RecordedAudioPlayer,
+    ): com.gang.piano.data.audio.RecordedAudioPort = player
 
     /** 与未纳入 Hilt 的同步调用方共用同一个实例，避免两套连接池。 */
     @Provides

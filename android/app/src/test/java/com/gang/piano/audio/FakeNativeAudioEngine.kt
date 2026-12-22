@@ -18,6 +18,15 @@ class FakeNativeAudioEngine : AudioEnginePort {
     private var running = false
     private var frames = 0L
     private var mSynthMode = 0
+    val submitted = mutableListOf<Pair<Long, List<AudioEvent>>>()
+
+    override fun submitEventsAt(
+        events: List<AudioEvent>,
+        startFrame: Long,
+    ): Int {
+        submitted += startFrame to events
+        return events.size
+    }
 
     override fun start(): Boolean {
         if (!shouldStartSuccessfully) return false

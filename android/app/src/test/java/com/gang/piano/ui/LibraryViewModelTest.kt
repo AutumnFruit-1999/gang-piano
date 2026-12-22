@@ -92,6 +92,8 @@ class LibraryViewModelTest {
             every { sourceFactory.create(any()) } returns source
             every { source.load() } returns loadResult
             every { source.label } returns "在线"
+            every { source.online } returns false
+            every { source.isCached(any()) } returns true
 
             val vm = createVm()
 
@@ -134,6 +136,8 @@ class LibraryViewModelTest {
             every { sourceFactory.create(any()) } returns source
             every { source.load() } returns loadResult
             every { source.label } returns "在线"
+            every { source.online } returns false
+            every { source.isCached(any()) } returns true
 
             val vm = createVm()
 
@@ -152,6 +156,8 @@ class LibraryViewModelTest {
             every { sourceFactory.create(any()) } returns source
             every { source.load() } returns loadResult
             every { source.label } returns "在线"
+            every { source.online } returns false
+            every { source.isCached(any()) } returns true
 
             val vm = createVm()
 

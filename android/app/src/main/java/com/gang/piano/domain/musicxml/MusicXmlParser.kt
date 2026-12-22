@@ -10,7 +10,6 @@ import com.gang.piano.domain.PedalSegment
 import com.gang.piano.domain.ScoreTimeline
 import com.gang.piano.domain.flatMap
 import com.gang.piano.domain.map
-import com.gang.piano.domain.orFail
 import org.w3c.dom.Element
 import java.io.InputStream
 
@@ -35,38 +34,67 @@ class MusicXmlParser {
             is Outcome.Success -> parseDocument(loaded.value)
         }
 
-    private fun parseDocument(doc: XmlDocument): Outcome<ScoreTimeline> =
-        doc.root
-            .takeIf { it.tagName == ROOT_TAG }
-            .orFail { AppError.Parse(ParseReason.MusicXml.UnsupportedRoot(doc.rootTag)) }
-            .flatMap { root ->
-                doc
-                    .child(root, "part")
-                    .orFail { AppError.Parse(ParseReason.MusicXml.NoPart) }
-                    .flatMap { part ->
-                        doc
-                            .children(part, "measure")
-                            .takeIf { it.isNotEmpty() }
-                            .orFail { AppError.Parse(ParseReason.MusicXml.NoMeasure) }
-                    }
-            }.flatMap { measureNodes -> collect(doc, measureNodes) }
-            .flatMap { collected -> build(collected) }
+    @Suppress("ReturnCount") // Reject unsupported document structures before collecting time data.
+    private fun parseDocument(doc: XmlDocument): Outcome<ScoreTimeline> {
+        if (doc.rootTag != ROOT_TAG) return parseFailure(ParseReason.MusicXml.UnsupportedRoot(doc.rootTag))
+        if (doc.descendant(doc.root, "repeat") != null || doc.descendant(doc.root, "ending") != null) {
+            return parseFailure(ParseReason.MusicXml.UnsupportedFeature("反复记号，请先展开反复段落"))
+        }
+        val sounds = doc.root.getElementsByTagName("sound")
+        for (i in 0 until sounds.length) {
+            val sound = sounds.item(i) as Element
+            if (listOf("dacapo", "dalsegno", "tocoda", "fine").any { sound.hasAttribute(it) }) {
+                return parseFailure(ParseReason.MusicXml.UnsupportedFeature("D.C./D.S./Coda，请先展开跳转段落"))
+            }
+        }
+        val parts = doc.children(doc.root, "part")
+        if (parts.isEmpty()) return parseFailure(ParseReason.MusicXml.NoPart)
+        val measures = parts.map { doc.children(it, "measure") }
+        if (measures.any { it.isEmpty() }) return parseFailure(ParseReason.MusicXml.NoMeasure)
+        return collect(doc, measures).flatMap { build(it) }
+    }
 
-    /** 第一遍：按文档顺序把每个小节里的音符、小节边界、速度与踏板标记收齐。 */
+    /** Parts share measure boundaries; each part keeps its own divisions and voices. */
     private fun collect(
         doc: XmlDocument,
-        measureNodes: List<Element>,
+        parts: List<List<Element>>,
     ): Outcome<Collected> {
-        val sink = CollectSink()
-        for ((index, measure) in measureNodes.withIndex()) {
-            val measureStart = sink.cursor
-            for (child in doc.children(measure)) {
-                val failure = sink.read(doc, child, index)
-                if (failure != null) return failure
+        val sinks = parts.indices.map { CollectSink(if (it == 0) Hand.RIGHT else Hand.LEFT) }
+        val starts = mutableListOf<Double>()
+        val ends = mutableListOf<Double>()
+        val beats = mutableListOf<Int>()
+        val units = mutableListOf<Double>()
+        var position = 0.0
+        for (index in 0 until parts.maxOf { it.size }) {
+            starts.add(position)
+            for ((partIndex, measures) in parts.withIndex()) {
+                val sink = sinks[partIndex]
+                sink.beginMeasure(position)
+                val measure = measures.getOrNull(index) ?: continue
+                for (child in doc.children(measure)) {
+                    val failure = sink.read(doc, child, index)
+                    if (failure != null) return failure
+                }
             }
-            sink.closeMeasure(measureStart)
+            position = sinks.maxOf { it.measureEnd }
+            ends.add(position)
+            beats.add(sinks.first().beatsPerMeasure)
+            units.add(sinks.first().beatQuarter)
         }
-        return Outcome.Success(sink.toCollected())
+        val all = sinks.map { it.toCollected() }
+        return Outcome.Success(
+            Collected(
+                rawNotes = all.flatMap { it.rawNotes },
+                measureStarts = starts,
+                measureEnds = ends,
+                measureBeats = beats,
+                measureBeatQuarters = units,
+                tempoChanges = all.flatMap { it.tempoChanges }.distinct(),
+                pedalMarks = all.flatMap { it.pedalMarks },
+                hasFingering = all.any { it.hasFingering },
+                hasPedal = all.any { it.hasPedal },
+            ),
+        )
     }
 
     /** 第二遍：把四分音符位置积分成毫秒，组装成时间轴。 */
@@ -102,6 +130,12 @@ class MusicXmlParser {
                     startMs = startMs,
                     durationMs = maxOf(1L, endMs - startMs),
                     beats = collected.measureBeats[i],
+                    beatPositionsMs =
+                        (0 until collected.measureBeats[i])
+                            .map {
+                                collected.measureStarts[i] + it * collected.measureBeatQuarters[i]
+                            }.filter { it < collected.measureEnds[i] }
+                            .map { tempoMap.msAt(it) },
                 )
             }
 
@@ -110,7 +144,7 @@ class MusicXmlParser {
                 notes = notes,
                 measures = measures,
                 bpm = tempoMap.bpmAt(0.0),
-                durationMs = notes.maxOf { it.endMs },
+                durationMs = maxOf(notes.maxOf { it.endMs }, measures.last().endMs),
                 hasFingering = collected.hasFingering,
                 hasPedal = collected.hasPedal,
                 pedalSegments = pedalSegmentsOf(collected.pedalMarks, tempoMap, collected.rawNotes),
@@ -155,14 +189,29 @@ class MusicXmlParser {
      * `cursor` 以四分音符为单位前后移动：backup / forward 改它，每个非和弦音符也推进它。
      * 把这些状态收在一个对象里，[collect] 才只剩「按顺序走一遍」这件事。
      */
-    private class CollectSink {
+    private class CollectSink(
+        private val defaultHand: Hand,
+    ) {
         var divisions: Double = 1.0
             private set
 
         var cursor: Double = 0.0
             private set
 
-        private var beatsPerMeasure = 4
+        var beatsPerMeasure = 4
+            private set
+        var beatQuarter = 1.0
+            private set
+        var measureEnd = 0.0
+            private set
+        private val openTies = mutableMapOf<Triple<Int, Int, Int>, Int>()
+
+        fun beginMeasure(start: Double) {
+            cursor = start
+            measureEnd = start
+            lastStartByVoice.clear()
+        }
+
         private var hasFingering = false
         private var hasPedal = false
 
@@ -229,7 +278,11 @@ class MusicXmlParser {
                     ?.textContent
                     ?.trim()
                     ?.toIntOrNull()
-                    ?.let { beatsPerMeasure = it }
+                    ?.let { if (it in MIN_BEATS..MAX_BEATS) beatsPerMeasure = it }
+                doc.child(time, "beat-type")?.textContent?.trim()?.toIntOrNull()?.takeIf { it > 0 }?.let {
+                    beatQuarter =
+                        QUARTERS_PER_WHOLE / it
+                }
             }
         }
 
@@ -258,6 +311,7 @@ class MusicXmlParser {
         ) {
             val quarters = durationOf(doc, node) / divisions
             cursor += if (backwards) -quarters else quarters
+            measureEnd = maxOf(measureEnd, cursor)
         }
 
         /**
@@ -291,6 +345,7 @@ class MusicXmlParser {
                 cursor += quarters
             }
 
+            measureEnd = maxOf(measureEnd, start + quarters, cursor)
             val producesNothing = (!hasChord && isGrace) || doc.child(node, "rest") != null
             if (producesNothing) return Outcome.Success(Unit)
 
@@ -310,12 +365,22 @@ class MusicXmlParser {
                         ?.toIntOrNull()
                         ?.takeIf { it in FINGERING_RANGE }
                 if (fingering != null) hasFingering = true
+                val tieKey = Triple(voice, staff, midi)
+                val ties = doc.children(node, "tie").map { it.getAttribute("type") }.toSet()
+                val prior = openTies[tieKey]?.takeIf { "stop" in ties }
+                if (prior != null) {
+                    val original = rawNotes[prior]
+                    rawNotes[prior] = original.copy(durationQuarter = start + quarters - original.startQuarter)
+                    if ("start" !in ties) openTies.remove(tieKey)
+                    return@map
+                }
+                if ("start" in ties) openTies[tieKey] = rawNotes.size
                 rawNotes.add(
                     RawNote(
                         startQuarter = start,
                         durationQuarter = quarters,
                         midi = midi,
-                        hand = if (staff >= 2) Hand.LEFT else Hand.RIGHT,
+                        hand = if (staff >= 2) Hand.LEFT else defaultHand,
                         fingering = fingering,
                         measureIndex = measureIndex,
                         voice = voice,
@@ -325,18 +390,13 @@ class MusicXmlParser {
             }
         }
 
-        fun closeMeasure(measureStart: Double) {
-            measureStarts.add(measureStart)
-            measureEnds.add(cursor)
-            measureBeats.add(beatsPerMeasure)
-        }
-
         fun toCollected() =
             Collected(
                 rawNotes = rawNotes,
                 measureStarts = measureStarts,
                 measureEnds = measureEnds,
                 measureBeats = measureBeats,
+                measureBeatQuarters = emptyList(),
                 tempoChanges = tempoChanges,
                 pedalMarks = pedalMarks,
                 hasFingering = hasFingering,
@@ -349,6 +409,7 @@ class MusicXmlParser {
         val measureStarts: List<Double>,
         val measureEnds: List<Double>,
         val measureBeats: List<Int>,
+        val measureBeatQuarters: List<Double>,
         val tempoChanges: List<TempoChange>,
         val pedalMarks: List<PedalMark>,
         val hasFingering: Boolean,
@@ -372,6 +433,9 @@ class MusicXmlParser {
     )
 
     private companion object {
+        private const val MIN_BEATS = 1
+        private const val MAX_BEATS = 64
+        private const val QUARTERS_PER_WHOLE = 4.0
         private const val ROOT_TAG = "score-partwise"
         private val MIDI_RANGE = 0..127
         private val FINGERING_RANGE = 1..5

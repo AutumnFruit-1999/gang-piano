@@ -98,6 +98,15 @@ android {
     }
 }
 
+// Paparazzi changes Android platform detection inside the test JVM. Use OkHttp's
+// JVM artifact so network tests do not try to load Android's Conscrypt classes.
+configurations.matching { it.name.endsWith("UnitTestRuntimeClasspath") }.configureEach {
+    resolutionStrategy.dependencySubstitution {
+        substitute(module("com.squareup.okhttp3:okhttp-android"))
+            .using(module("com.squareup.okhttp3:okhttp-jvm:5.5.1"))
+    }
+}
+
 dependencies {
     implementation(platform(libs.compose.bom))
     implementation(libs.bundles.compose)

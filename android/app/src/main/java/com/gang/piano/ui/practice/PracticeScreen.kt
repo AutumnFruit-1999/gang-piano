@@ -62,12 +62,16 @@ fun PracticeScreen(
 
     // 注册生命周期观察者：后台自动暂停 + 保存
     val lifecycleOwner = LocalLifecycleOwner.current
-    LaunchedEffect(lifecycleOwner) {
-        practiceVm.observeLifecycle(lifecycleOwner)
+    DisposableEffect(lifecycleOwner) {
+        val remove = practiceVm.observeLifecycle(lifecycleOwner)
+        onDispose {
+            practiceVm.persistLatestSnapshot()
+            remove()
+        }
     }
 
     val saved = remember(score.id) { practiceVm.practiceStateOf(score.id) }
-    val practicedBase = saved.practicedMs
+    val practicedBase = practiceVm.practicedBaseOf(score.id)
 
     // 收集 PlaybackController 状态
     val playbackState by practiceVm.controller.state.collectAsState()
@@ -84,6 +88,11 @@ fun PracticeScreen(
     val currentMeasure = timeline.measureIndexAt(playhead)
 
     var handMode by remember { mutableStateOf(saved.handMode) }
+    LaunchedEffect(handMode) { practiceVm.controller.setHandMode(handMode) }
+    LaunchedEffect(settingsVm.settings.audioOffsetMs, score.audio.offsetMs) {
+        practiceVm.controller.setOffsets(settingsVm.settings.audioOffsetMs, score.audio.offsetMs)
+    }
+
     var rangeMode by remember { mutableStateOf(saved.keyboardRange) }
     var customLow by remember { mutableStateOf(timeline.lowestMidi - 2) }
     var customHigh by remember { mutableStateOf(timeline.highestMidi + 2) }
@@ -99,6 +108,7 @@ fun PracticeScreen(
     var fullscreen by remember { mutableStateOf(false) }
     var loopA by remember { mutableStateOf(saved.loopStart.takeIf { it >= 0 }) }
     var loopB by remember { mutableStateOf(saved.loopEnd.takeIf { it >= 0 }) }
+    var loopPickerOpen by remember { mutableStateOf(false) }
 
     // 应用保存的设置到 controller
     LaunchedEffect(score.id) {
@@ -120,6 +130,8 @@ fun PracticeScreen(
         currentMeasure,
         playhead,
         speed,
+        practicedMs,
+        metronomeEnabled,
         handMode,
         audioSource,
         rangeMode,
@@ -162,7 +174,7 @@ fun PracticeScreen(
             KeyboardRange.FULL -> 21
             KeyboardRange.AUTO -> autoLowestKey(timeline.lowestMidi)
             KeyboardRange.CUSTOM -> customLow
-        }.coerceIn(21, 108)
+        }.coerceIn(21, 102)
 
     val high =
         when (rangeMode) {
@@ -190,7 +202,34 @@ fun PracticeScreen(
         val isPortrait = maxHeight > maxWidth
         val keyboardHeight = if (isPortrait) PracticeMetrics.KeyboardPortrait else KeyboardHeight
         Column(Modifier.fillMaxSize()) {
+            if (playbackState is PlaybackState.Failed) {
+                androidx.compose.material3.Text(
+                    "音频播放失败，请检查音轨或切换合成音色后重试。",
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
             if (!fullscreen) {
+                PracticeTools(
+                    handMode,
+                    audioSource,
+                    metronomeEnabled,
+                    loopA != null && loopB != null,
+                    onHand = { handMode = it },
+                    onSource = { practiceVm.controller.setAudioSource(it) },
+                    onMetronome = { practiceVm.controller.setMetronome(it) },
+                    onLoop = {
+                        loopPickerOpen =
+                            !loopPickerOpen
+                    },
+                )
+                if (loopPickerOpen) {
+                    LoopRangePicker(loopA, loopB, timeline.measures.size, onLoopChange = { a, b ->
+                        loopA = a
+                        loopB = b
+                        practiceVm.setLoop(timeline, a, b)
+                    })
+                }
                 TopStatusBar(
                     title = score.title,
                     currentMeasure = currentMeasure,
@@ -217,6 +256,7 @@ fun PracticeScreen(
                     com.gang.piano.ui.score.ScoreWebView(
                         xml = libraryVm.scoreXmlOf(score),
                         currentMeasure = currentMeasure,
+                        handMode = handMode,
                         fingeringVisible = fingeringVisible,
                         pedalVisible = pedalVisible,
                         dark = false,
@@ -276,7 +316,6 @@ fun PracticeScreen(
             )
 
             var morePanelOpen by remember { mutableStateOf(false) }
-            var loopPickerOpen by remember { mutableStateOf(false) }
 
             if (!fullscreen) {
                 PracticeControlBar(
@@ -290,18 +329,6 @@ fun PracticeScreen(
                     },
                     onMoreClick = { morePanelOpen = true },
                 )
-                if (loopPickerOpen) {
-                    LoopRangePicker(
-                        loopA = loopA,
-                        loopB = loopB,
-                        measureCount = timeline.measures.size,
-                        onLoopChange = { a, b ->
-                            loopA = a
-                            loopB = b
-                            practiceVm.setLoop(timeline, a, b)
-                        },
-                    )
-                }
             } else {
                 FloatingPlayButton(
                     playing = playing,

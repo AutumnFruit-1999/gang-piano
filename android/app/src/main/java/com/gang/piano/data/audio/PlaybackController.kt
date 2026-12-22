@@ -2,8 +2,11 @@ package com.gang.piano.data.audio
 
 import android.os.SystemClock
 import com.gang.piano.di.IoDispatcher
+import com.gang.piano.di.MainDispatcher
 import com.gang.piano.domain.AppError
 import com.gang.piano.domain.AudioSource
+import com.gang.piano.domain.AudioTrackKind
+import com.gang.piano.domain.Outcome
 import com.gang.piano.domain.ScoreTimeline
 import com.gang.piano.domain.audio.AudioResolver
 import com.gang.piano.domain.audio.PlaybackMode
@@ -20,43 +23,29 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import timber.log.Timber
 import javax.inject.Inject
 import javax.inject.Singleton
 
-/** 当前曲目的元信息（迷你播放条 / 全屏播放页使用）。 */
 data class TrackInfo(
     val scoreId: String,
     val title: String,
     val composer: String,
     val durationMs: Long,
-    /** 原曲 BPM，全屏播放页按真实 BPM 调速用。 */
     val bpm: Int = 120,
 )
 
-/**
- * 播放控制器（@Singleton，跨曲目复用）。
- *
- * 核心设计：
- * 1. 音频线程是唯一时钟源，UI 只读 [playheadMs]。
- * 2. 时间轴（timeline）运行时 [load]，不放构造参数（审查 F2）。
- * 3. 任何失败中断功能 + 报错，不降级（零兜底铁律）。
- * 4. 变速 0.25–1.5x，越界抛异常。
- * 5. 预备拍保留（审查 B3-9）。
- *
- * 架构（方案 B）：
- * - Kotlin 侧用 [SampleAccurateScheduler] 预计算当前 buffer 的事件
- * - 经 [NativeAudioEngine.submitEvents] 提交到 C++ SPSC 队列
- * - C++ onAudioReady 消费事件、推进帧计数
- * - Kotlin 读 framesRendered 换算 playheadMs
- */
-@Suppress("TooManyFunctions") // 播放控制器需要完整的播放状态管理接口
+@Suppress("TooManyFunctions")
 @Singleton
 class PlaybackController
     @Inject
     constructor(
         private val audioEngine: AudioEnginePort,
         @IoDispatcher private val ioDispatcher: CoroutineDispatcher,
+        private val recordedAudio: RecordedAudioPort? = null,
+        @MainDispatcher private val mainDispatcher: CoroutineDispatcher = ioDispatcher,
+        private val audioFocus: AudioFocusPort? = null,
     ) {
         val state: StateFlow<PlaybackState> get() = _state.asStateFlow()
         val playheadMs: StateFlow<Long> get() = _playheadMs.asStateFlow()
@@ -72,7 +61,7 @@ class PlaybackController
         private val _playheadMs = MutableStateFlow(0L)
         private val _practicedMs = MutableStateFlow(0L)
         private val _speed = MutableStateFlow(1.0f)
-        private val _audioSource = MutableStateFlow(AudioSource.DEMO)
+        private val _audioSource = MutableStateFlow(AudioSource.SYNTH)
         private val _metronomeEnabled = MutableStateFlow(false)
         private val _countInEnabled = MutableStateFlow(false)
         private val _mode = MutableStateFlow(PlaybackMode.PRACTICE)
@@ -84,15 +73,38 @@ class PlaybackController
         private var controllerScope: CoroutineScope? = null
         private var tickJob: Job? = null
         private var countInJob: Job? = null
-        private var practiceStartRealtime: Long = 0L
+        private var practiceStartRealtime: Long? = null
+        private var completedPracticeMs = 0L
         private var loopStartMs: Long? = null
         private var loopEndMs: Long? = null
         private var framesAtPlayStart: Long = 0L
+        private var preparing: Job? = null
+        private var preparedSource: AudioSource? = null
+        private var originPositionMs = 0L
+        private var scheduledThroughFrame = 0L
+        private var renderedOriginFrame = 0L
+        private var audioOffsetMs = 0
+        private var trackOffsetMs = 0
+        private var handMode = com.gang.piano.domain.HandMode.BOTH
+        private val isRecorded: Boolean get() =
+            _audioSource.value == AudioSource.DEMO ||
+                _audioSource.value == AudioSource.ACCOMPANIMENT
 
-        /** 上一轮播放循环已消费的渲染帧数（播放头按渲染帧增量推进的基准）。 */
+        fun setOffsets(
+            deviceMs: Int,
+            trackMs: Int = 0,
+        ) {
+            audioOffsetMs = deviceMs
+            trackOffsetMs = trackMs
+        }
+
+        fun setHandMode(value: com.gang.piano.domain.HandMode) {
+            handMode = value
+            reconfigure()
+        }
+
         private var lastFramesRendered: Long = 0L
 
-        /** 加载一首曲子。卸载旧时间轴、停音频、装新时间轴。 */
         fun load(
             newTimeline: ScoreTimeline,
             resolver: AudioResolver,
@@ -101,16 +113,22 @@ class PlaybackController
             release()
             timeline = newTimeline
             audioResolver = resolver
-            controllerScope = CoroutineScope(ioDispatcher + SupervisorJob())
+            controllerScope = CoroutineScope(mainDispatcher + SupervisorJob())
             _playheadMs.value = 0L
             _practicedMs.value = 0L
+            completedPracticeMs = 0L
+            practiceStartRealtime = null
             _trackInfo.value = info
             _state.value = PlaybackState.Paused
             Timber.i("PlaybackController: loaded timeline, duration=${newTimeline.durationMs}ms")
         }
 
-        /** 释放当前曲目的所有资源。 */
         fun release() {
+            audioFocus?.release()
+            preparing?.cancel()
+            preparing = null
+            recordedAudio?.stop()
+            preparedSource = null
             tickJob?.cancel()
             tickJob = null
             countInJob?.cancel()
@@ -133,19 +151,54 @@ class PlaybackController
 
         fun play() {
             val tl = timeline ?: return
-            if (_state.value is PlaybackState.Playing) return
-            // 预备拍只在从头开始时倒数：暂停续播（进度不在开头）直接播放
-            // 开头待机位是 -LEAD_IN_MS（音符悬空），也按「从头开始」处理
-            val atStart = _playheadMs.value <= 0L
-            if (_countInEnabled.value && atStart && _state.value !is PlaybackState.CountingIn) {
+            val busy = _state.value is PlaybackState.Playing || _state.value is PlaybackState.CountingIn
+            if (!busy && preparing?.isActive != true) {
+                if (_state.value is PlaybackState.Finished) seekTo(0)
+                if (isRecorded && preparedSource != _audioSource.value) {
+                    prepareRecording()
+                } else {
+                    beginWithCountIn(tl)
+                }
+            }
+        }
+
+        private fun beginWithCountIn(tl: ScoreTimeline) {
+            if (_countInEnabled.value && _playheadMs.value <= 0) {
                 startCountIn(tl)
             } else {
                 startPlayback(tl)
             }
         }
 
+        @Suppress("TooGenericExceptionCaught") // Decoder and resolver failures share the playback error boundary.
+        private fun prepareRecording() {
+            preparing =
+                controllerScope?.launch {
+                    try {
+                        val resolver = checkNotNull(audioResolver)
+                        val source = _audioSource.value
+                        val kind = if (source == AudioSource.DEMO) AudioTrackKind.DEMO else AudioTrackKind.ACCOMPANIMENT
+                        when (val result = withContext(ioDispatcher) { resolver.uriFor(kind) }) {
+                            is Outcome.Success -> {
+                                checkNotNull(recordedAudio).prepare(result.value)
+                                preparedSource = source
+                                preparing = null
+                                timeline?.let(::beginWithCountIn)
+                            }
+                            is Outcome.Failure -> _state.value = PlaybackState.Failed(result.error)
+                        }
+                    } catch (e: Exception) {
+                        if (e is kotlinx.coroutines.CancellationException) throw e
+                        _state.value = PlaybackState.Failed(AppError.AudioUnavailable(e))
+                    }
+                }
+        }
+
         fun pause() {
-            // 倒计时中暂停：取消倒计时，停在开头
+            preparing?.cancel()
+            preparing = null
+            recordedAudio?.pause()
+
             if (_state.value is PlaybackState.CountingIn) {
                 countInJob?.cancel()
                 countInJob = null
@@ -156,14 +209,12 @@ class PlaybackController
             tickJob?.cancel()
             tickJob = null
             audioEngine.allNotesOff()
+            audioEngine.stop()
+            audioFocus?.release()
             accumulatePracticedTime()
             _state.value = PlaybackState.Paused
         }
 
-        /**
-         * 把开头的播放头预置到 -[LEAD_IN_MS]：未播放时音符就悬在落键区中央，
-         * 与倒计时期间的画面一致。仅在已加载且播放头位于起点时生效。
-         */
         fun primeLeadIn() {
             if (timeline == null) return
             if (_playheadMs.value != 0L) return
@@ -173,27 +224,45 @@ class PlaybackController
         fun seekTo(ms: Long) {
             val tl = timeline ?: return
             val clampedMs = ms.coerceIn(0, tl.durationMs)
-            scheduler?.seekTo(clampedMs)
+            val wasPlaying = _state.value is PlaybackState.Playing
+            if (wasPlaying) pause()
+            audioEngine.allNotesOff()
             _playheadMs.value = clampedMs
+            recordedAudio?.seekTo((clampedMs + trackOffsetMs).coerceAtLeast(0))
+            if (wasPlaying) play()
         }
 
         fun setSpeed(v: Float) {
             require(v in SampleAccurateScheduler.MIN_SPEED..SampleAccurateScheduler.MAX_SPEED) {
                 "变速范围 ${SampleAccurateScheduler.MIN_SPEED}–${SampleAccurateScheduler.MAX_SPEED}，收到 $v"
             }
+            if (_speed.value == v) return
+            val resume = _state.value is PlaybackState.Playing
+            if (resume) pause()
             _speed.value = v
+            recordedAudio?.setSpeed(v)
+            if (resume) timeline?.let(::startPlayback)
         }
 
         fun setAudioSource(source: AudioSource) {
+            if (_audioSource.value == source) return
+            val resume = _state.value is PlaybackState.Playing
+            pause()
+            preparedSource = null
+            recordedAudio?.stop()
             _audioSource.value = source
+            if (resume) play()
         }
 
         fun setMode(newMode: PlaybackMode) {
+            if (_mode.value != newMode) pause()
             _mode.value = newMode
         }
 
         fun setMetronome(on: Boolean) {
+            if (_metronomeEnabled.value == on) return
             _metronomeEnabled.value = on
+            reconfigure()
         }
 
         fun setCountIn(on: Boolean) {
@@ -208,13 +277,30 @@ class PlaybackController
             loopEndMs = endMs
         }
 
-        // --- 内部实现 ---
+        private fun reconfigure() {
+            if (_state.value is PlaybackState.Playing) {
+                pause()
+                timeline?.let(::startPlayback)
+            }
+        }
 
-        @Suppress("ReturnCount") // 多个提前返回是错误检查链
+        @Suppress("ReturnCount")
         private fun startPlayback(tl: ScoreTimeline) {
             val scope = controllerScope ?: return
+            if (_audioSource.value == AudioSource.SF2 && !audioEngine.hasSoundFont()) {
+                _state.value =
+                    PlaybackState.Failed(AppError.AudioUnavailable(IllegalStateException("请先在设置中加载 SF2 音色")))
+                return
+            }
+            if (!isRecorded && audioFocus?.acquire { pause() } == false) {
+                _state.value = PlaybackState.Failed(AppError.AudioUnavailable(IllegalStateException("无法获取音频焦点")))
+                return
+            }
             val engineReady = ensureEngineRunning()
-            if (!engineReady) return
+            if (!engineReady) {
+                audioFocus?.release()
+                return
+            }
 
             val sr = audioEngine.sampleRate()
             if (sr <= 0) {
@@ -225,22 +311,44 @@ class PlaybackController
                 return
             }
 
-            val metroEnabled = _metronomeEnabled.value && _mode.value == PlaybackMode.PRACTICE
-            scheduler =
-                SampleAccurateScheduler(
-                    sampleRate = sr,
-                    notes = tl.notes,
-                    measures = tl.measures,
-                    bpm = tl.bpm,
-                    metronomeEnabled = metroEnabled,
-                ).also { it.seekTo(_playheadMs.value) }
+            scheduler = createScheduler(tl, sr)
 
+            audioEngine.setSynthMode(if (_audioSource.value == AudioSource.SF2) 0 else 1)
             framesAtPlayStart = audioEngine.framesRendered()
-            // 播放头以音频引擎真实渲染帧数为时钟源，从此刻的帧数开始累计
+            renderedOriginFrame = framesAtPlayStart + sr * OUTPUT_LEAD_MS / MS_PER_SECOND
+            scheduledThroughFrame = renderedOriginFrame
+            originPositionMs = _playheadMs.value
+            if (isRecorded) {
+                recordedAudio?.setSpeed(_speed.value)
+                recordedAudio?.seekTo((_playheadMs.value + trackOffsetMs).coerceAtLeast(0))
+            }
+
             lastFramesRendered = framesAtPlayStart
-            practiceStartRealtime = SystemClock.elapsedRealtime()
+            practiceStartRealtime = if (_mode.value == PlaybackMode.PRACTICE) SystemClock.elapsedRealtime() else null
             _state.value = PlaybackState.Playing
             tickJob = scope.launch { runPlaybackLoop(tl) }
+        }
+
+        private fun createScheduler(
+            tl: ScoreTimeline,
+            sampleRate: Int,
+        ): SampleAccurateScheduler =
+            SampleAccurateScheduler(
+                sampleRate,
+                tl.notes.filter(::shouldSynthesize),
+                tl.measures,
+                tl.bpm,
+                _metronomeEnabled.value && _mode.value == PlaybackMode.PRACTICE,
+            ).also { it.seekTo(_playheadMs.value) }
+
+        private fun shouldSynthesize(note: com.gang.piano.domain.NoteEvent): Boolean {
+            val handAllowed =
+                when (handMode) {
+                    com.gang.piano.domain.HandMode.BOTH -> true
+                    com.gang.piano.domain.HandMode.LEFT -> note.hand == com.gang.piano.domain.Hand.LEFT
+                    com.gang.piano.domain.HandMode.RIGHT -> note.hand == com.gang.piano.domain.Hand.RIGHT
+                }
+            return handAllowed && !isRecorded && _audioSource.value != AudioSource.OFF
         }
 
         @Suppress("ReturnCount")
@@ -256,59 +364,106 @@ class PlaybackController
             return true
         }
 
+        @Suppress("TooGenericExceptionCaught") // Native output and decoder failures stop playback together.
         private suspend fun runPlaybackLoop(tl: ScoreTimeline) {
             val sched = scheduler ?: return
-
-            while (controllerScope?.isActive == true && _state.value is PlaybackState.Playing) {
-                // 时钟源＝音频引擎真实渲染帧数：轮询间隔再不准也不会让速度漂移，
-                // 引擎这一轮多渲染了多少帧，谱面就按倍率补推进多少。
-                val nowFrames = audioEngine.framesRendered()
-                val deltaFrames = (nowFrames - lastFramesRendered).coerceAtLeast(0L)
-                if (deltaFrames > 0L) {
-                    lastFramesRendered = nowFrames
-                    val events =
-                        sched.advance(
-                            deltaFrames.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
-                            _speed.value,
-                        )
-                    if (events.isNotEmpty()) audioEngine.submitEvents(events)
+            val sr = audioEngine.sampleRate()
+            var recordingStarted = false
+            var continuePlaying = true
+            try {
+                while (continuePlaying && controllerScope?.isActive == true && _state.value is PlaybackState.Playing) {
+                    check(audioEngine.isRunning()) { "音频输出已断开，请重新播放" }
+                    val nowFrames = audioEngine.framesRendered()
+                    val pos =
+                        originPositionMs +
+                            ((nowFrames - renderedOriginFrame).coerceAtLeast(0) * 1000.0 / sr * _speed.value).toLong()
+                    recordingStarted = startRecordingIfDue(recordingStarted, nowFrames, pos)
+                    recordedAudio?.error()?.let { throw it }
+                    if (isRecorded && recordingStarted && recordedAudio?.interrupted() == true) {
+                        pause()
+                        continuePlaying = false
+                    } else {
+                        refreshPracticedTime()
+                        val actual =
+                            if (isRecorded &&
+                                recordingStarted
+                            ) {
+                                checkNotNull(recordedAudio).positionMs() - trackOffsetMs
+                            } else {
+                                pos
+                            }
+                        _playheadMs.value = actual - (audioOffsetMs * _speed.value).toLong()
+                        scheduleAhead(sched, sr, nowFrames)
+                        continuePlaying = !handlePlaybackBoundary(tl, actual)
+                    }
+                    if (continuePlaying) delay(POLL_INTERVAL_MS)
                 }
-
-                val posMs = sched.positionMs
-                _playheadMs.value = posMs
-
-                handleLoopIfNeeded(sched, posMs)
-
-                if (posMs >= tl.durationMs) {
-                    delay(TAIL_DECAY_MS)
-                    _state.value = PlaybackState.Finished
-                    audioEngine.allNotesOff()
-                    accumulatePracticedTime()
-                    return
-                }
-                delay(POLL_INTERVAL_MS)
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                stopOutputs()
+                _state.value = PlaybackState.Failed(AppError.AudioUnavailable(e))
             }
         }
 
-        private fun handleLoopIfNeeded(
-            sched: SampleAccurateScheduler,
-            posMs: Long,
-        ) {
-            val loopEnd = loopEndMs ?: return
-            if (posMs < loopEnd) return
-            val loopStart = loopStartMs ?: 0L
-            val offs = sched.loopBack(loopStart)
-            if (offs.isNotEmpty()) audioEngine.submitEvents(offs)
-            _playheadMs.value = loopStart
+        private fun startRecordingIfDue(
+            started: Boolean,
+            frame: Long,
+            position: Long,
+        ): Boolean {
+            val reachedStart = frame >= renderedOriginFrame && position + trackOffsetMs >= 0
+            if (isRecorded && !started && reachedStart) {
+                recordedAudio?.play()
+                return true
+            }
+            return started
         }
 
-        /**
-         * 固定 3 秒预备拍：界面显示 3→2→1，每秒一跳，与乐曲速度无关，结束后才开始落音符。
-         * [PlaybackState.CountingIn.beat] 表示当前显示的倒计时数字（3、2、1）。
-         *
-         * 倒计时期间把播放头置于 -[LEAD_IN_MS]：第一个音符悬在落键区中央等待，
-         * 倒计时结束播放头从负位置推进，音符从中央开始下落，到达判定线时正好发声。
-         */
+        private fun scheduleAhead(
+            sched: SampleAccurateScheduler,
+            sampleRate: Int,
+            nowFrames: Long,
+        ) {
+            val end = nowFrames + sampleRate * SCHEDULE_AHEAD_MS / 1000
+            if (scheduledThroughFrame < end) {
+                val frames = (end - scheduledThroughFrame).toInt().coerceAtMost(sampleRate)
+                val events = sched.advance(frames, _speed.value)
+                if (events.isNotEmpty()) {
+                    check(audioEngine.submitEventsAt(events, scheduledThroughFrame) == events.size) { "音频事件队列已满" }
+                }
+                scheduledThroughFrame += frames
+            }
+        }
+
+        private fun handlePlaybackBoundary(
+            tl: ScoreTimeline,
+            position: Long,
+        ): Boolean {
+            val loopEnd = loopEndMs
+            return when {
+                loopEnd != null && position >= loopEnd -> {
+                    val destination = loopStartMs ?: 0L
+                    pause()
+                    _playheadMs.value = destination
+                    startPlayback(tl)
+                    true
+                }
+                position >= tl.durationMs -> {
+                    stopOutputs()
+                    _state.value = PlaybackState.Finished
+                    true
+                }
+                else -> false
+            }
+        }
+
+        private fun stopOutputs() {
+            recordedAudio?.pause()
+            audioEngine.allNotesOff()
+            audioEngine.stop()
+            audioFocus?.release()
+            accumulatePracticedTime()
+        }
+
         private fun startCountIn(tl: ScoreTimeline) {
             val scope = controllerScope ?: return
             countInJob?.cancel()
@@ -318,7 +473,7 @@ class PlaybackController
                 scope.launch {
                     for (remaining in COUNT_IN_SECONDS - 1 downTo 1) {
                         delay(COUNT_IN_STEP_MS)
-                        // 倒计时中被暂停/切歌则不再推进
+
                         if (_state.value !is PlaybackState.CountingIn) return@launch
                         _state.value = PlaybackState.CountingIn(remaining, COUNT_IN_SECONDS)
                     }
@@ -329,26 +484,26 @@ class PlaybackController
         }
 
         private fun accumulatePracticedTime() {
-            if (practiceStartRealtime > 0) {
-                _practicedMs.value += SystemClock.elapsedRealtime() - practiceStartRealtime
-                practiceStartRealtime = 0L
-            }
+            refreshPracticedTime()
+            completedPracticeMs = _practicedMs.value
+            practiceStartRealtime = null
+        }
+
+        private fun refreshPracticedTime() {
+            val start = practiceStartRealtime ?: return
+            _practicedMs.value = completedPracticeMs + (SystemClock.elapsedRealtime() - start).coerceAtLeast(0)
         }
 
         companion object {
-            private const val POLL_INTERVAL_MS = 4L
-            private const val TAIL_DECAY_MS = 1500L
+            private const val OUTPUT_LEAD_MS = 40L
+            private const val MS_PER_SECOND = 1000L
+            private const val SCHEDULE_AHEAD_MS = 83L
+            private const val POLL_INTERVAL_MS = 16L
 
-            /**
-             * 预备拍期间播放头的预置位置（毫秒，负值）。
-             * 取落键区基准提前量（2800ms）的一半，使首个音符约在区域中央开始下落。
-             */
             private const val LEAD_IN_MS = 1400L
 
-            /** 预备拍固定总时长（秒），显示 3→2→1。 */
             private const val COUNT_IN_SECONDS = 3
 
-            /** 预备拍每跳间隔（毫秒），每秒一个数字。 */
             private const val COUNT_IN_STEP_MS = 1000L
         }
     }

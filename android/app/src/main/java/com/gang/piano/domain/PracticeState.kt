@@ -15,7 +15,7 @@ data class PracticeState(
     val practicedMs: Long = 0L,
     val speed: Float = 0.9f,
     val handMode: HandMode = HandMode.BOTH,
-    val audioSource: AudioSource = AudioSource.DEMO,
+    val audioSource: AudioSource = AudioSource.SYNTH,
     val metronome: Boolean = false,
     // 默认整架 88 键：键位与真琴一致，换曲子不用重建空间记忆
     val keyboardRange: KeyboardRange = KeyboardRange.FULL,
@@ -31,5 +31,5 @@ data class PracticeState(
     /** 有没有真的练过。只改预设不算，避免"最近练习"里冒出没练过的曲子。 */
     val hasPracticed: Boolean get() = practicedMs > 0L || lastMeasure > 0
 
-    val hasLoop: Boolean get() = loopStart >= 0 && loopEnd > loopStart
+    val hasLoop: Boolean get() = loopStart >= 0 && loopEnd >= loopStart
 }

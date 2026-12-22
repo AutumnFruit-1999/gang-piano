@@ -46,7 +46,7 @@ class PracticeOptionsTest {
         val state = PracticeState()
 
         assertEquals(HandMode.BOTH, state.handMode)
-        assertEquals(AudioSource.DEMO, state.audioSource)
+        assertEquals(AudioSource.SYNTH, state.audioSource)
         assertEquals(KeyboardRange.FULL, state.keyboardRange)
         assertEquals(false, state.hasRecord)
         assertEquals(false, state.hasPracticed)
@@ -70,9 +70,10 @@ class PracticeOptionsTest {
     }
 
     @Test
-    fun `循环区间要起点有效且终点更大`() {
+    fun `循环区间包含端点并允许单小节`() {
         assertEquals(true, PracticeState(loopStart = 2, loopEnd = 4).hasLoop)
-        assertEquals(false, PracticeState(loopStart = 4, loopEnd = 4).hasLoop)
+        assertEquals(true, PracticeState(loopStart = 4, loopEnd = 4).hasLoop)
+        assertEquals(false, PracticeState(loopStart = 4, loopEnd = 3).hasLoop)
         assertEquals(false, PracticeState(loopStart = -1, loopEnd = 4).hasLoop)
     }
 

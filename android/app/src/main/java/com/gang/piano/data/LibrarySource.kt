@@ -4,6 +4,12 @@ package com.gang.piano.data
 interface LibrarySource {
     val label: String
 
+    val online: Boolean get() = false
+
+    fun isCached(scoreId: String): Boolean = true
+
+    fun invalidate(scoreId: String) = Unit
+
     fun load(): LibraryLoadResult
 
     fun scoreXml(score: ScoreMeta): String

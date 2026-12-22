@@ -34,6 +34,7 @@ fun ScoreWebView(
     onReady: (Int) -> Unit,
     onError: (String) -> Unit,
     modifier: Modifier = Modifier,
+    handMode: com.gang.piano.domain.HandMode = com.gang.piano.domain.HandMode.BOTH,
 ) {
     val context = LocalContext.current
     var pageReady by remember { mutableStateOf(false) }
@@ -126,6 +127,11 @@ fun ScoreWebView(
         webView.evaluateJavascript("setZoom($zoom)", null)
     }
 
+    LaunchedEffect(pageReady, handMode) {
+        if (!pageReady) return@LaunchedEffect
+        webView.evaluateJavascript("setHandMode('${handMode.key}')", null)
+    }
+
     LaunchedEffect(pageReady, doublePage) {
         if (!pageReady) return@LaunchedEffect
         webView.evaluateJavascript("setDoublePage($doublePage)", null)
@@ -137,10 +143,14 @@ private class AndroidBridge(
     private val onError: (String) -> Unit,
 ) {
     @JavascriptInterface
-    fun onScoreReady(measureCount: Int) = onReady(measureCount)
+    fun onScoreReady(measureCount: Int) {
+        android.os.Handler(android.os.Looper.getMainLooper()).post { onReady(measureCount) }
+    }
 
     @JavascriptInterface
-    fun onScoreError(message: String) = onError(message)
+    fun onScoreError(message: String) {
+        android.os.Handler(android.os.Looper.getMainLooper()).post { onError(message) }
+    }
 
     @JavascriptInterface
     fun onScoreLoading() {

@@ -220,3 +220,29 @@ playhead（单一时间源）
 ## 📄 许可证
 
 本项目仅供个人学习使用。导入的曲谱请自行确认版权。
+
+
+## 琴房重构
+
+原生 Android 界面采用 `ui-prototypes/app.html?theme=paper` 的暖纸色、衬线标题、山月封面和响应式导航。
+实现和验收记录见 [REFACTOR.md](REFACTOR.md)。
+
+后台发布流程调整为：上传/导入 → 校验 → **发布曲目** → **打包发布版本**。
+草稿、编辑中的文件不会立即对 App 可见；在线目录、谱面、封面和音频统一读取已发布快照。
+回滚会以旧内容创建一个版本号递增的全量版本，在线与离线客户端均能正常更新。
+升级前已有的发布记录没有资源快照时，请先发布一次完整曲库；这类旧记录不支持直接回滚。
+
+Web 管理端仅使用 HttpOnly Cookie，旧 localStorage 凭据自动清除；刷新时通过 `/api/auth/me` 恢复身份。
+会话保存在 SQLite，支持多个工作进程；备份不包含有效会话，恢复后需重新登录。
+生产 HTTPS 部署设置 `COOKIE_SECURE=true`，并配置实际 `CORS_ORIGINS`。
+
+MusicXML 支持多 part、多声部、backup/forward、divisions 和速度变化、跨小节延音线。
+反复、房子和 D.C./D.S./Coda 需先在制谱软件中展开，再导入。
+
+谱面浏览器回归检查（需要 `web/node_modules` 的 Playwright 及 Chromium）：
+
+```powershell
+node tools/verify-viewer.cjs
+```
+
+可通过 `PIANO_PREVIEW_BROWSER` 指定已有 Chromium 路径。报告和截图写入 `output/viewer/`。

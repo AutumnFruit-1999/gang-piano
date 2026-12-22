@@ -2,6 +2,7 @@ package com.gang.piano.ui.theme
 
 import androidx.compose.material3.Typography
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 
@@ -13,16 +14,18 @@ internal val AppTypography =
     Typography(
         displaySmall =
             TextStyle(
+                fontFamily = FontFamily.Serif,
                 fontSize = 34.sp,
                 lineHeight = 42.sp,
-                fontWeight = FontWeight.SemiBold,
+                fontWeight = FontWeight.Normal,
                 letterSpacing = (-0.25).sp,
             ),
         headlineMedium =
             TextStyle(
+                fontFamily = FontFamily.Serif,
                 fontSize = 26.sp,
                 lineHeight = 34.sp,
-                fontWeight = FontWeight.SemiBold,
+                fontWeight = FontWeight.Normal,
                 letterSpacing = 0.sp,
             ),
         titleLarge =

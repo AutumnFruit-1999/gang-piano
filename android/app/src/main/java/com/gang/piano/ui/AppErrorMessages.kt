@@ -61,6 +61,7 @@ private fun ParseReason.MusicXml.musicXmlMessage(context: Context): String =
         is ParseReason.MusicXml.UnsupportedRoot ->
             context.getString(R.string.parse_unsupported_root, rootTag)
 
+        is ParseReason.MusicXml.UnsupportedFeature -> "暂不支持：$feature"
         ParseReason.MusicXml.NoPart -> context.getString(R.string.parse_no_part)
         ParseReason.MusicXml.NoMeasure -> context.getString(R.string.parse_no_measure)
         ParseReason.MusicXml.NoNote -> context.getString(R.string.parse_no_note)

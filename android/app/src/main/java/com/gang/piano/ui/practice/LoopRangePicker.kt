@@ -55,7 +55,7 @@ fun LoopRangePicker(
     modifier: Modifier = Modifier,
 ) {
     val a = loopA ?: 0
-    val b = loopB ?: (measureCount - 1).coerceAtLeast(1)
+    val b = loopB ?: (measureCount - 1).coerceAtLeast(0)
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
     Column(modifier.padding(horizontal = Space.lg, vertical = Space.sm)) {
@@ -159,8 +159,8 @@ fun LoopRangePicker(
                     draggingA = false
                     val newA = xToMeasure(dragA)
                     val newB = xToMeasure(dragB)
-                    if (newA >= newB) {
-                        errorMessage = "A 必须早于 B"
+                    if (newA > newB) {
+                        errorMessage = "A 不能晚于 B"
                         dragA = savedA.floatValue
                     } else {
                         errorMessage = null
@@ -186,8 +186,8 @@ fun LoopRangePicker(
                     draggingB = false
                     val newA = xToMeasure(dragA)
                     val newB = xToMeasure(dragB)
-                    if (newB <= newA) {
-                        errorMessage = "A 必须早于 B"
+                    if (newB < newA) {
+                        errorMessage = "A 不能晚于 B"
                         dragB = savedB.floatValue
                     } else {
                         errorMessage = null

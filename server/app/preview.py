@@ -1,149 +1,118 @@
-"""后台预览数据：把 MusicXML 摊平成时间轴，供五线谱/下落预览使用。
-
-只产出 JSON 友好的 dict；App 端仍从包内读谱面，不依赖这里的输出。
-"""
+"""MusicXML timeline shared by admin preview and rendered recordings."""
 
 import xml.etree.ElementTree as ET
 
-from app.parser import ScoreParseError
+from app.parser import inspect_xml
 
-STEP_SEMITONE = {"C": 0, "D": 2, "E": 4, "F": 5, "G": 7, "A": 9, "B": 11}
+STEPS = {"C": 0, "D": 2, "E": 4, "F": 5, "G": 7, "A": 9, "B": 11}
 
 
-def _text(node, tag, default=None):
-    child = node.find(tag)
-    if child is None or child.text is None:
-        return default
-    return child.text.strip()
+def text(node, tag, default="0"):
+    return node.findtext(tag, default).strip()
 
 
 def build_timeline(xml_text):
-    """解析成 {bpm, durationSec, measures, notes}。"""
-    try:
-        root = ET.fromstring(xml_text)
-    except ET.ParseError as exc:
-        raise ScoreParseError(f"谱面损坏：XML 无法解析（{exc}）") from exc
-
-    if root.tag != "score-partwise":
-        raise ScoreParseError(f"谱面格式不支持：只支持 score-partwise（当前 {root.tag}）")
-
-    measure_nodes = list(root.iter("measure"))
-    if not measure_nodes:
-        raise ScoreParseError("谱面缺少小节，可能是空文件或已损坏")
-
-    divisions = 1.0
-    tempo = 120.0
-    cursor = 0.0
-    max_pos = 0.0
-    raw_notes = []
-    measures = []
-
-    for index, measure in enumerate(measure_nodes, start=1):
-        start = cursor
-        beats = 4
-        for child in measure:
-            tag = child.tag
-            if tag == "attributes":
-                div = _text(child, "divisions")
-                if div:
-                    divisions = max(1.0, float(div))
-                time_node = child.find("time")
-                if time_node is not None:
-                    b = _text(time_node, "beats")
-                    if b:
-                        beats = int(float(b))
+    # Keep support checks consistent with publication and import.
+    metadata = inspect_xml(xml_text)
+    root = ET.fromstring(xml_text)
+    parts = [part.findall("measure") for part in root.findall("part")]
+    divisions = [1.0] * len(parts)
+    beats = [4] * len(parts)
+    position = 0.0
+    changes = {0.0: 120.0}
+    notes, measures = [], []
+    ties = {}
+    for measure_index in range(max(map(len, parts))):
+        end = position
+        for part_index, part in enumerate(parts):
+            if measure_index >= len(part):
                 continue
-            if tag == "direction":
-                sound = child.find("sound")
-                if sound is not None and sound.get("tempo"):
-                    tempo = float(sound.get("tempo"))
-                continue
-            if tag == "backup":
-                duration = _text(child, "duration")
-                if duration:
-                    cursor -= float(duration)
-                continue
-            if tag == "forward":
-                duration = _text(child, "duration")
-                if duration:
-                    cursor += float(duration)
-                    max_pos = max(max_pos, cursor)
-                continue
-            if tag != "note":
-                continue
+            cursor = position
+            starts = {}
+            for node in part[measure_index]:
+                if node.tag == "attributes":
+                    divisions[part_index] = max(1.0, float(text(node, "divisions", str(divisions[part_index]))))
+                    beats[part_index] = int(text(node, "time/beats", str(beats[part_index])))
+                elif node.tag == "direction":
+                    sound = node.find("sound")
+                    if sound is not None and sound.get("tempo"):
+                        changes[cursor + float(text(node, "offset")) / divisions[part_index]] = float(
+                            sound.get("tempo")
+                        )
+                elif node.tag in {"backup", "forward"}:
+                    cursor += (
+                        float(text(node, "duration")) / divisions[part_index] * (-1 if node.tag == "backup" else 1)
+                    )
+                    end = max(end, cursor)
+                elif node.tag == "note":
+                    duration = float(text(node, "duration")) / divisions[part_index]
+                    voice = text(node, "voice", "1")
+                    chord = node.find("chord") is not None
+                    start = starts.get(voice, cursor) if chord else cursor
+                    if not chord:
+                        starts[voice] = cursor
+                        cursor += duration
+                    end = max(end, cursor, start + duration)
+                    pitch = node.find("pitch")
+                    if pitch is None or node.find("grace") is not None:
+                        continue
+                    midi = (
+                        (int(text(pitch, "octave")) + 1) * 12 + STEPS[text(pitch, "step")] + int(text(pitch, "alter"))
+                    )
+                    staff = int(text(node, "staff", "1"))
+                    key = (part_index, voice, staff, midi)
+                    tie = {mark.get("type") for mark in node.findall("tie")}
+                    if "stop" in tie and key in ties:
+                        prior = notes[ties[key]]
+                        prior["end"] = start + duration
+                        if "start" not in tie:
+                            del ties[key]
+                        continue
+                    if "start" in tie:
+                        ties[key] = len(notes)
+                    notes.append(
+                        {
+                            "start": start,
+                            "end": start + duration,
+                            "midi": midi,
+                            "hand": "left" if staff >= 2 or part_index > 0 else "right",
+                            "fingering": node.findtext("./notations/technical/fingering"),
+                            "measure": measure_index + 1,
+                        }
+                    )
+        measures.append({"index": measure_index + 1, "start": position, "end": end, "beats": beats[0]})
+        position = end
 
-            duration_text = _text(child, "duration") or "0"
-            duration = float(duration_text)
-            is_chord = child.find("chord") is not None
-            note_start = cursor - duration if is_chord else cursor
-            if not is_chord:
-                cursor += duration
-                max_pos = max(max_pos, cursor)
+    def seconds(quarter):
+        elapsed, previous, tempo = 0.0, 0.0, 120.0
+        for at, bpm in sorted(changes.items()):
+            if at > quarter:
+                break
+            elapsed += (at - previous) * 60 / tempo
+            previous, tempo = at, bpm
+        return round(elapsed + (quarter - previous) * 60 / tempo, 4)
 
-            if child.find("rest") is not None:
-                continue
-            pitch = child.find("pitch")
-            if pitch is None:
-                continue
-            step = _text(pitch, "step")
-            octave = _text(pitch, "octave")
-            if not step or not octave:
-                continue
-            alter = _text(pitch, "alter") or "0"
-            midi = (int(octave) + 1) * 12 + STEP_SEMITONE.get(step, 0) + int(float(alter))
-            staff = _text(child, "staff") or "1"
-            fingering_node = child.find("./notations/technical/fingering")
-            fingering = None
-            if fingering_node is not None and fingering_node.text:
-                fingering = fingering_node.text.strip()
-
-            raw_notes.append(
-                {
-                    "start_div": note_start,
-                    "dur_div": duration,
-                    "div_base": divisions,
-                    "midi": midi,
-                    "hand": "left" if staff == "2" else "right",
-                    "fingering": fingering,
-                    "measure": index,
-                }
-            )
-        measures.append(
-            {
-                "index": index,
-                "start_div": start,
-                "dur_div": cursor - start,
-                "div_base": divisions,
-                "beats": beats,
-            }
-        )
-
-    def to_sec(div, base):
-        return round(div / base * 60.0 / tempo, 4)
-
-    notes = [
-        {
-            "startSec": to_sec(item["start_div"], item["div_base"]),
-            "durSec": to_sec(item["dur_div"], item["div_base"]),
-            "midi": item["midi"],
-            "hand": item["hand"],
-            "fingering": item["fingering"],
-            "measure": item["measure"],
-        }
-        for item in raw_notes
-    ]
-    out_measures = [
-        {
-            "index": item["index"],
-            "startSec": to_sec(item["start_div"], item["div_base"]),
-            "durSec": to_sec(item["dur_div"], item["div_base"]),
-            "beats": item["beats"],
-        }
-        for item in measures
-    ]
     return {
-        "bpm": round(tempo),
-        "durationSec": to_sec(max_pos, divisions),
-        "measures": out_measures,
-        "notes": notes,
+        "bpm": metadata["bpm"],
+        "durationSec": seconds(position),
+        "notes": [
+            {
+                "startSec": seconds(note["start"]),
+                "durSec": round(seconds(note["end"]) - seconds(note["start"]), 4),
+                "midi": note["midi"],
+                "hand": note["hand"],
+                "fingering": note["fingering"],
+                "measure": note["measure"],
+            }
+            for note in sorted(notes, key=lambda note: note["start"])
+        ],
+        "measures": [
+            {
+                "index": bar["index"],
+                "startSec": seconds(bar["start"]),
+                "durSec": round(seconds(bar["end"]) - seconds(bar["start"]), 4),
+                "beats": bar["beats"],
+            }
+            for bar in measures
+        ],
     }

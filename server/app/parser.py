@@ -4,8 +4,6 @@ App 端已经有一份 Kotlin 解析器；后台这份只负责告诉管理员
 "这个文件能不能用、大概多长、有没有指法和踏板"。
 """
 
-import contextlib
-import struct
 import xml.etree.ElementTree as ET
 
 
@@ -51,71 +49,85 @@ def inspect_xml(xml_text, fallback_title="未命名曲目"):
             composer = creator.text.strip()
             break
 
-    divisions = 1
-    tempo = 120.0
+    parts = [list(part.findall("measure")) for part in root.findall("part")]
+    if not parts or any(not part for part in parts):
+        raise ScoreParseError("谱面缺少声部或小节")
+    if root.find(".//repeat") is not None or root.find(".//ending") is not None:
+        raise ScoreParseError("暂不支持反复记号，请先展开反复段落")
+    if any(
+        any(key in sound.attrib for key in ("dacapo", "dalsegno", "tocoda", "fine")) for sound in root.iter("sound")
+    ):
+        raise ScoreParseError("暂不支持 D.C./D.S./Coda，请先展开跳转段落")
+    divisions = [1.0] * len(parts)
     note_count = 0
-    has_fingering = False
-    has_pedal = False
-    pitch_low = None
-    pitch_high = None
-    total_half = 0
-    last_half = 0
-
-    for measure in measures:
-        attrs = measure.find("attributes")
-        if attrs is not None:
-            div = _text(attrs, "divisions")
-            if div:
-                divisions = max(1, int(float(div)))
-
-        for child in measure:
-            if child.tag == "direction":
-                sound = child.find("sound")
-                if sound is not None and sound.get("tempo"):
-                    tempo = float(sound.get("tempo"))
-                if child.find(".//pedal") is not None:
-                    has_pedal = True
+    pitch_low, pitch_high = None, None
+    has_fingering = root.find(".//fingering") is not None
+    has_pedal = root.find(".//pedal") is not None
+    position = 0.0
+    tempo_changes = {0.0: 120.0}
+    for index in range(max(map(len, parts))):
+        measure_end = position
+        for part_index, part in enumerate(parts):
+            if index >= len(part):
                 continue
-
-            if child.tag != "note":
-                continue
-
-            duration_node = child.find("duration")
-            if child.find("chord") is None and duration_node is not None:
-                last_half += int(float(duration_node.text))
-                total_half = max(total_half, last_half)
-
-            if child.find("rest") is not None:
-                continue
-            pitch = child.find("pitch")
-            if pitch is None:
-                continue
-
-            step = _text(pitch, "step")
-            octave = _text(pitch, "octave")
-            if not step or not octave:
-                continue
-            alter = _text(pitch, "alter") or "0"
-            midi = _midi_of(step, alter, octave)
-            pitch_low = midi if pitch_low is None else min(pitch_low, midi)
-            pitch_high = midi if pitch_high is None else max(pitch_high, midi)
-            note_count += 1
-
-            fingering = child.find("./notations/technical/fingering")
-            if fingering is not None and fingering.text:
-                has_fingering = True
-
+            cursor = position
+            last_start = position
+            for child in part[index]:
+                if child.tag == "attributes":
+                    div = _text(child, "divisions")
+                    if div:
+                        divisions[part_index] = max(1.0, float(div))
+                elif child.tag == "direction":
+                    sound = child.find("sound")
+                    if sound is not None and sound.get("tempo"):
+                        value = float(sound.get("tempo"))
+                        if not 0 < value < 1000:
+                            raise ScoreParseError("谱面速度无效")
+                        offset = float(_text(child, "offset", "0")) / divisions[part_index]
+                        tempo_changes[max(position, cursor + offset)] = value
+                elif child.tag in {"backup", "forward"}:
+                    duration = float(_text(child, "duration", "0")) / divisions[part_index]
+                    cursor += duration * (-1 if child.tag == "backup" else 1)
+                    measure_end = max(measure_end, cursor)
+                elif child.tag == "note":
+                    duration = float(_text(child, "duration", "0")) / divisions[part_index]
+                    start = last_start if child.find("chord") is not None else cursor
+                    if child.find("chord") is None:
+                        last_start = start
+                        cursor += duration
+                    measure_end = max(measure_end, cursor, start + duration)
+                    if child.find("rest") is not None:
+                        continue
+                    pitch = child.find("pitch")
+                    if pitch is None:
+                        continue
+                    step, octave = _text(pitch, "step"), _text(pitch, "octave")
+                    if not step or not octave:
+                        raise ScoreParseError("谱面音符缺少音高")
+                    midi = _midi_of(step, _text(pitch, "alter", "0"), octave)
+                    if not 0 <= midi <= 127:
+                        raise ScoreParseError("谱面音高超出 MIDI 范围")
+                    pitch_low = midi if pitch_low is None else min(pitch_low, midi)
+                    pitch_high = midi if pitch_high is None else max(pitch_high, midi)
+                    note_count += 1
+        position = measure_end
     if note_count == 0:
         raise ScoreParseError("谱面里没有可演奏的音符，请检查是否选错了文件")
-
-    duration_sec = round(total_half / divisions * 60.0 / tempo, 3)
+    duration_sec, previous, tempo = 0.0, 0.0, 120.0
+    for quarter, bpm in sorted(tempo_changes.items()):
+        if quarter > position:
+            break
+        duration_sec += (quarter - previous) * 60 / tempo
+        previous, tempo = quarter, bpm
+    duration_sec = round(duration_sec + (position - previous) * 60 / tempo, 3)
+    tempo = tempo_changes[0.0]
 
     return {
         "title": title,
         "composer": composer or "未知作曲家",
         "bpm": round(tempo),
         "notes": note_count,
-        "measures": len(measures),
+        "measures": max(map(len, parts)),
         "duration_sec": duration_sec,
         "pitch_low": pitch_low if pitch_low is not None else 21,
         "pitch_high": pitch_high if pitch_high is not None else 108,
@@ -125,132 +137,32 @@ def inspect_xml(xml_text, fallback_title="未命名曲目"):
 
 
 def inspect_midi(data: bytes, fallback_title="未命名曲目"):
-    """解析 MIDI 文件，返回曲目元数据 dict。失败抛 ScoreParseError。
+    """Use mido's merged tempo map and note-off/end-of-track duration."""
+    import io
 
-    只做基础统计（音符数、音域、时长、BPM），不转 MusicXML——
-    App 端自己有 MidiParser + MidiToMusicXml，这里给管理员看导入概况就够了。
-    """
-    if len(data) < 14:
-        raise ScoreParseError("MIDI 文件太短，无法解析")
-    if data[:4] != b"MThd":
-        raise ScoreParseError("不是有效的 MIDI 文件（缺少 MThd 头部）")
+    import mido
 
     try:
-        header_len = struct.unpack(">I", data[4:8])[0]
-        _fmt, ntracks, division = struct.unpack(">HHH", data[8:14])
-    except struct.error as exc:
-        raise ScoreParseError(f"MIDI 头部损坏：{exc}") from exc
-
-    if division == 0:
-        raise ScoreParseError("MIDI 分辨率为 0，文件已损坏")
-
-    ticks_per_beat = division if division > 0 else 480
-    tempo = 500000
-    note_count = 0
-    pitch_low = None
-    pitch_high = None
-    max_tick = 0
-    track_name = None
-
-    offset = 8 + header_len
-    for _ in range(ntracks):
-        if offset + 8 > len(data):
-            break
-        chunk_id = data[offset : offset + 4]
-        chunk_len = struct.unpack(">I", data[offset + 4 : offset + 8])[0]
-        if chunk_id != b"MTrk":
-            offset += 8 + chunk_len
-            continue
-        pos = offset + 8
-        end = pos + chunk_len
-        tick = 0
-        running_status = 0
-        while pos < end:
-            delta = 0
-            while pos < end:
-                b = data[pos]
-                pos += 1
-                delta = (delta << 7) | (b & 0x7F)
-                if b < 0x80:
-                    break
-            tick += delta
-            if pos >= end:
-                break
-            status = data[pos]
-            if status < 0x80:
-                status = running_status
-            else:
-                pos += 1
-                if status >= 0x80 and status < 0xF0:
-                    running_status = status
-            msg_type = status & 0xF0
-            if msg_type == 0x90:
-                if pos + 1 >= end:
-                    break
-                note = data[pos]
-                vel = data[pos + 1]
-                pos += 2
-                if vel > 0:
-                    note_count += 1
-                    pitch_low = note if pitch_low is None else min(pitch_low, note)
-                    pitch_high = note if pitch_high is None else max(pitch_high, note)
-                    max_tick = max(max_tick, tick)
-            elif msg_type in (0x80, 0xA0, 0xB0, 0xE0):
-                if pos + 1 >= end:
-                    break
-                pos += 2
-            elif msg_type == 0xC0 or msg_type == 0xD0:
-                if pos >= end:
-                    break
-                pos += 1
-            elif status == 0xFF:
-                if pos >= end:
-                    break
-                meta_type = data[pos]
-                pos += 1
-                meta_len = 0
-                while pos < end:
-                    b = data[pos]
-                    pos += 1
-                    meta_len = (meta_len << 7) | (b & 0x7F)
-                    if b < 0x80:
-                        break
-                meta_data = data[pos : pos + meta_len]
-                pos += meta_len
-                if meta_type == 0x51 and len(meta_data) == 3:
-                    tempo = (meta_data[0] << 16) | (meta_data[1] << 8) | meta_data[2]
-                elif meta_type == 0x03 and track_name is None:
-                    with contextlib.suppress(Exception):
-                        track_name = meta_data.decode("utf-8", errors="replace").strip()
-            elif status == 0xF0 or status == 0xF7:
-                sysex_len = 0
-                while pos < end:
-                    b = data[pos]
-                    pos += 1
-                    sysex_len = (sysex_len << 7) | (b & 0x7F)
-                    if b < 0x80:
-                        break
-                pos += sysex_len
-            else:
-                pass
-        offset = end
-
-    if note_count == 0:
+        midi = mido.MidiFile(file=io.BytesIO(data))
+        if midi.type == 2 or midi.ticks_per_beat <= 0:
+            raise ScoreParseError("暂不支持 MIDI Type 2 或 SMPTE 时间码")
+        messages = list(midi)
+    except (OSError, EOFError, ValueError, KeyError, IndexError) as exc:
+        raise ScoreParseError(f"MIDI 文件无效：{exc}") from exc
+    notes = [msg.note for msg in messages if msg.type == "note_on" and msg.velocity > 0]
+    if not notes:
         raise ScoreParseError("MIDI 里没有可演奏的音符，请检查是否选错了文件")
-
-    bpm = round(60_000_000 / tempo) if tempo > 0 else 120
-    duration_sec = round(max_tick / ticks_per_beat * (tempo / 1_000_000), 3)
-    title = track_name if track_name else fallback_title
-
+    tempo = next((msg.tempo for msg in messages if msg.type == "set_tempo"), 500000)
+    title = next((msg.name for msg in messages if msg.type == "track_name" and msg.name.strip()), fallback_title)
     return {
         "title": title,
         "composer": "未知作曲家",
-        "bpm": bpm,
-        "notes": note_count,
+        "bpm": round(60_000_000 / tempo),
+        "notes": len(notes),
         "measures": 0,
-        "duration_sec": duration_sec,
-        "pitch_low": pitch_low if pitch_low is not None else 21,
-        "pitch_high": pitch_high if pitch_high is not None else 108,
+        "duration_sec": round(sum(msg.time for msg in messages), 3),
+        "pitch_low": min(notes),
+        "pitch_high": max(notes),
         "has_fingering": False,
         "has_pedal": False,
     }

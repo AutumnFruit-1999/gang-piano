@@ -1,6 +1,8 @@
 #include "audio_engine.h"
 #include <android/log.h>
 #include <cstring>
+#include <algorithm>
+#include <cmath>
 
 #define LOG_TAG "AudioEngine"
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, LOG_TAG, __VA_ARGS__)
@@ -60,6 +62,7 @@ void AudioEngine::destroyFluidSynth() {
 }
 
 int AudioEngine::loadSoundFont(const char* path) {
+    if (running_.load()) return -1;
     if (!synth_ && !initFluidSynth(sampleRate_ > 0 ? sampleRate_ : 48000)) {
         return -1;
     }
@@ -75,6 +78,7 @@ int AudioEngine::loadSoundFont(const char* path) {
         return -1;
     }
 
+    synthMode_.store(0, std::memory_order_release);
     int voiceCount = fluid_synth_get_active_voice_count(synth_);
     LOGI("SoundFont loaded: id=%d path=%s activeVoices=%d", fontId_, path, voiceCount);
     return fontId_;
@@ -160,14 +164,26 @@ void AudioEngine::stop() {
         stream_.reset();
     }
 
-    if (synth_) {
-        fluid_synth_all_notes_off(synth_, -1);
-    }
-
+    if (synth_) fluid_synth_all_sounds_off(synth_, -1);
+    modalSynth_.allNotesOff();
+    AudioEventData discarded{};
+    while (eventQueue_.tryPop(discarded)) {}
+    clickRemaining_ = 0;
     LOGI("Stream stopped");
 }
 
+void AudioEngine::silence() {
+    generation_.fetch_add(1, std::memory_order_acq_rel);
+}
+
 bool AudioEngine::submitEvent(const AudioEventData& event) {
+    if (event.type == EVENT_ALL_NOTES_OFF) { silence(); return true; }
+    return submitEventAt(event, framesRendered() + event.frameOffset);
+}
+
+bool AudioEngine::submitEventAt(AudioEventData event, int64_t frame) {
+    event.targetFrame = frame;
+    event.generation = generation_.load(std::memory_order_acquire);
     return eventQueue_.tryPush(event);
 }
 
@@ -189,7 +205,10 @@ void AudioEngine::processEvent(const AudioEventData& event) {
                 fluid_synth_noteoff(synth_, 0, event.midi);
             }
             break;
-        case 2: // Click — handled by Kotlin side ClickPcm
+        case 2:
+            clickRemaining_ = std::max(1, sampleRate_ / 30);
+            clickPhase_ = 0.0;
+            clickFrequency_ = event.midi ? 1500.0 : 1000.0;
             break;
         case 3: // AllNotesOff
             if (mode == 1) {
@@ -203,38 +222,48 @@ void AudioEngine::processEvent(const AudioEventData& event) {
     }
 }
 
-oboe::DataCallbackResult AudioEngine::onAudioReady(
-    oboe::AudioStream* /*stream*/,
-    void* audioData,
-    int32_t numFrames) {
-    // 铁律：这里零分配、零加锁（FluidSynth 除外）、零 JNI、零日志
-
-    auto* output = static_cast<float*>(audioData);
-
-    int mode = synthMode_.load(std::memory_order_acquire);
-
-    if (mode == 1) {
-        // ModalSynth 渲染（物理模型钢琴）
-        modalSynth_.render(output, numFrames);
+void AudioEngine::render(float* output, int32_t frames) {
+    if (frames <= 0) return;
+    if (synthMode_.load(std::memory_order_acquire) == 1) {
+        modalSynth_.render(output, frames);
     } else if (synth_) {
-        // FluidSynth 渲染立体声浮点 PCM
-        // fluid_synth_write_float 是渲染线程唯一的 FluidSynth 调用点
-        fluid_synth_write_float(synth_, numFrames,
-                                output, 0, 2,   // left: offset 0, stride 2
-                                output, 1, 2);  // right: offset 1, stride 2
+        fluid_synth_write_float(synth_, frames, output, 0, 2, output, 1, 2);
     } else {
-        std::memset(output, 0, sizeof(float) * numFrames * 2);
+        std::memset(output, 0, sizeof(float) * frames * 2);
     }
+    for (int32_t i = 0; i < frames && clickRemaining_ > 0; ++i, --clickRemaining_) {
+        const float sample = static_cast<float>(std::sin(clickPhase_) * 0.22 * clickRemaining_ / std::max(1, sampleRate_ / 30));
+        clickPhase_ += 6.283185307179586 * clickFrequency_ / sampleRate_;
+        output[2 * i] += sample;
+        output[2 * i + 1] += sample;
+    }
+}
 
-    // 消费队列中的事件
+oboe::DataCallbackResult AudioEngine::onAudioReady(
+    oboe::AudioStream*, void* audioData, int32_t numFrames) {
+    auto* output = static_cast<float*>(audioData);
+    const int64_t start = framesRendered_.load(std::memory_order_acquire);
+    const int64_t end = start + numFrames;
+    const auto currentGeneration = generation_.load(std::memory_order_acquire);
+    if (renderedGeneration_ != currentGeneration) {
+        modalSynth_.allNotesOff();
+        if (synth_) fluid_synth_all_sounds_off(synth_, -1);
+        clickRemaining_ = 0;
+        renderedGeneration_ = currentGeneration;
+    }
+    int32_t cursor = 0;
     AudioEventData event{};
-    while (eventQueue_.tryPop(event)) {
+    while (eventQueue_.peek(event)) {
+        if (event.generation != currentGeneration) { eventQueue_.tryPop(event); continue; }
+        if (event.targetFrame >= end) break;
+        eventQueue_.tryPop(event);
+        const auto offset = static_cast<int32_t>(std::clamp<int64_t>(event.targetFrame - start, cursor, numFrames));
+        render(output + cursor * 2, offset - cursor);
+        cursor = offset;
         processEvent(event);
     }
-
-    // 推进帧计数（原子写，UI 线程原子读）
+    render(output + cursor * 2, numFrames - cursor);
     framesRendered_.fetch_add(numFrames, std::memory_order_release);
-
     return oboe::DataCallbackResult::Continue;
 }
 

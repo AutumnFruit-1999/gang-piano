@@ -106,6 +106,7 @@ class SoundFontSynth(
 
     /** 通过 NativeAudioEngine 加载 SF2 文件 */
     private fun loadViaNativeEngine(path: String): Boolean {
+        if (audioEngine.isRunning()) audioEngine.stop()
         val fontId = audioEngine.loadSoundFont(path)
         if (fontId >= 0) {
             sf2Loaded = true
@@ -267,6 +268,8 @@ class SoundFontSynth(
 
     /** 外部标记 SF2 为未加载（切回合成音色时调用）。 */
     fun markUnloaded() {
+        audioEngine.allNotesOff()
+        audioEngine.setSynthMode(1)
         sf2Loaded = false
         loadStatus = "未加载"
     }

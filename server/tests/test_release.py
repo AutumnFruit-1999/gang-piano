@@ -33,7 +33,8 @@ def ensure_baseline(headers):
         files={"file": ("ode-to-joy.musicxml", FIXTURE.read_bytes(), "application/xml")},
     )
     assert upload.status_code == 200, upload.text
-    client.post(f"/api/import/jobs/{upload.json()['id']}/confirm", headers=headers)
+    confirmed = client.post(f"/api/import/jobs/{upload.json()['id']}/confirm", headers=headers)
+    assert client.post(f"/api/scores/{confirmed.json()['id']}/publish", headers=headers).status_code == 200
     baseline = client.post("/api/releases/build", headers=headers, json={"notes": "基线"})
     assert baseline.status_code == 200, baseline.text
     assert baseline.json()["type"] == "full"
@@ -54,6 +55,7 @@ def test_第二次发布生成增量包且哈希自洽():
 
     confirm = client.post(f"/api/import/jobs/{job['id']}/confirm", headers=headers)
     assert confirm.status_code == 200, confirm.text
+    assert client.post(f"/api/scores/{confirm.json()['id']}/publish", headers=headers).status_code == 200
 
     build = client.post("/api/releases/build", headers=headers, json={"notes": "第二首"})
     assert build.status_code == 200, build.text
@@ -99,11 +101,12 @@ def test_回滚后清单指向旧版本():
 
     r = client.post(f"/api/releases/{old['id']}/rollback", headers=headers)
     assert r.status_code == 200, r.text
-    assert r.json()["versionCode"] == old["versionCode"]
+    assert r.json()["versionCode"] > max(item["versionCode"] for item in releases)
 
     manifest = json.loads((DATA_DIR / "library" / "manifest.json").read_text("utf-8"))
-    assert manifest["latestVersionCode"] == old["versionCode"]
-    assert manifest["package"] == old["package"]
+    assert manifest["latestVersionCode"] == r.json()["versionCode"]
+    assert manifest["package"] != old["package"]
+    assert manifest["type"] == "full"
 
 
 def test_发布历史标记当前版本并可切换():
@@ -121,7 +124,8 @@ def test_发布历史标记当前版本并可切换():
     assert r.status_code == 200, r.text
 
     switched = client.get("/api/releases/current", headers=headers).json()
-    assert switched["id"] == target["id"]
+    assert switched["id"] == r.json()["activeReleaseId"]
+    assert switched["versionCode"] > max(item["versionCode"] for item in releases)
     assert switched["active"] is True
     after = client.get("/api/releases", headers=headers).json()
     assert len([item for item in after if item["active"]]) == 1

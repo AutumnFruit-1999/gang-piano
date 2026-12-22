@@ -29,12 +29,15 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import timber.log.Timber
 import java.io.File
-import java.io.IOException
 import javax.inject.Inject
 
 /**
@@ -65,7 +68,7 @@ class LibraryViewModel
 
         /** 在线源引用，供设置页读取 lastError 等状态。 */
         val onlineSource: com.gang.piano.data.OnlineLibrarySource?
-            get() = source as? com.gang.piano.data.OnlineLibrarySource
+            get() = (source as? CompositeLibrarySource)?.base as? com.gang.piano.data.OnlineLibrarySource
 
         var library by mutableStateOf<LibraryLoadResult?>(null)
             private set
@@ -81,20 +84,14 @@ class LibraryViewModel
             private set
 
         /** 是否需要配置服务器地址。 */
-        val needsServerConfig: Boolean
-            get() =
-                settingsStore
-                    .load()
-                    .updateUrl
-                    .trim()
-                    .isEmpty()
+        private var settingsSnapshot by mutableStateOf(
+            com.gang.piano.domain
+                .Settings(),
+        )
 
-        /** 当前设置快照，供 UI 层读取 audioOnDemand 等设置。 */
-        val settings: com.gang.piano.domain.Settings
-            get() = settingsStore.load()
-
-        /** 曲库偏好的初始值（首次读取后缓存，避免重复 IO）。 */
-        val initialLibraryPrefs: com.gang.piano.domain.Settings by lazy { settingsStore.load() }
+        val needsServerConfig: Boolean get() = settingsSnapshot.updateUrl.isBlank()
+        val settings: com.gang.piano.domain.Settings get() = settingsSnapshot
+        val initialLibraryPrefs: com.gang.piano.domain.Settings get() = settingsSnapshot
 
         /** 保存曲库偏好变更。 */
         internal fun saveLibraryPrefs(
@@ -103,16 +100,16 @@ class LibraryViewModel
             sort: Sort,
             listMode: Boolean,
         ) {
-            val current = settingsStore.load()
-            settingsStore.save(
-                current.copy(
+            val next =
+                settingsSnapshot.copy(
                     libraryEntry = entry.key,
                     libraryDifficulties = difficulties.mapTo(mutableSetOf()) { it.key },
                     libraryTags = emptySet(),
                     librarySort = sort.key,
                     libraryListMode = listMode,
-                ),
-            )
+                )
+            settingsSnapshot = next
+            viewModelScope.launch(ioDispatcher) { settingsStore.save(next) }
         }
 
         val favorites = mutableStateListOf<String>()
@@ -135,9 +132,10 @@ class LibraryViewModel
                 .recentScoreIds()
                 .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
-        private val practiceStatesCache = mutableMapOf<String, PracticeState>()
+        private val practiceStatesCache = androidx.compose.runtime.mutableStateMapOf<String, PracticeState>()
 
         init {
+            loadPracticeStates()
             loadLocal()
             reload()
         }
@@ -151,62 +149,65 @@ class LibraryViewModel
             }
         }
 
+        private var reloadJob: kotlinx.coroutines.Job? = null
+
         fun reload() {
+            reloadJob?.cancel()
             loading = true
             error = null
-            timelines.clear()
-            parseErrors.clear()
-            scoreXmlCache.clear()
-
             val settings = settingsStore.load()
-            isOnlineMode = settings.updateUrl.trim().isNotEmpty() && settings.importedVersion == 0
-
-            viewModelScope.launch {
-                try {
-                    val currentSource =
-                        withContext(ioDispatcher) {
-                            val base = sourceFactory.create(settings)
-                            CompositeLibrarySource(base, userScoreStore).also { source = it }
-                        }
-
-                    Timber.i("reload: 开始加载...")
-                    val result = withContext(ioDispatcher) { currentSource.load() }
-                    Timber.i("reload: 成功, ${result.catalog.scores.size} 首曲目")
-
-                    withContext(ioDispatcher) {
-                        for (score in result.catalog.scores) {
-                            if (isOnlineMode && !isScoreCachedInternal(score) && !score.id.startsWith("user-")) {
-                                continue
+            reloadJob =
+                viewModelScope.launch {
+                    try {
+                        val currentSource =
+                            withContext(ioDispatcher) {
+                                CompositeLibrarySource(sourceFactory.create(settings), userScoreStore)
                             }
-                            try {
-                                val xml = currentSource.scoreXml(score)
-                                scoreXmlCache[score.id] = xml
-                                when (val parsed = parser.parseString(xml)) {
-                                    is Outcome.Success -> timelines[score.id] = parsed.value
-                                    is Outcome.Failure -> {
-                                        parseErrors[score.id] = parsed.error.toUserMessage(context)
+                        val parsedTimelines = mutableMapOf<String, ScoreTimeline>()
+                        val parsedErrors = mutableMapOf<String, String>()
+                        val xmls = mutableMapOf<String, String>()
+                        val result =
+                            withContext(ioDispatcher) {
+                                val result = currentSource.load()
+                                for (score in result.catalog.scores) {
+                                    if (currentSource.online && !currentSource.isCached(score.id)) continue
+                                    try {
+                                        val xml = currentSource.scoreXml(score)
+                                        xmls[score.id] = xml
+                                        when (val parsed = parser.parseString(xml)) {
+                                            is Outcome.Success -> parsedTimelines[score.id] = parsed.value
+                                            is Outcome.Failure ->
+                                                parsedErrors[score.id] =
+                                                    parsed.error.toUserMessage(context)
+                                        }
+                                    } catch (e: Exception) {
+                                        if (e is kotlinx.coroutines.CancellationException) throw e
+                                        Timber.w(e, "reload: 跳过 ${score.id}")
                                     }
                                 }
-                            } catch (e: Exception) {
-                                Timber.w(e, "reload: 跳过 ${score.id}")
+                                result
                             }
-                        }
+                        source = currentSource
+                        isOnlineMode = currentSource.online
+                        timelines.clear()
+                        timelines.putAll(parsedTimelines)
+                        parseErrors.clear()
+                        parseErrors.putAll(parsedErrors)
+                        scoreXmlCache.clear()
+                        scoreXmlCache.putAll(xmls)
+                        library = result
+                    } catch (e: MissingServerConfig) {
+                        source = null
+                        library = null
+                        Timber.i("reload: 未配置服务器")
+                    } catch (e: Exception) {
+                        if (e is kotlinx.coroutines.CancellationException) throw e
+                        Timber.e(e, "reload failed")
+                        error = context.getString(R.string.error_network)
+                    } finally {
+                        if (kotlinx.coroutines.currentCoroutineContext().isActive) loading = false
                     }
-                    library = result
-                } catch (e: MissingServerConfig) {
-                    Timber.i("reload: 未配置服务器")
-                } catch (e: Exception) {
-                    Timber.e(e, "reload: 失败 - ${e.javaClass.simpleName}: ${e.message}")
-                    error = context.getString(R.string.error_network)
-                } finally {
-                    loading = false
                 }
-            }
-        }
-
-        private fun isScoreCachedInternal(score: ScoreMeta): Boolean {
-            val src = source
-            return src is CompositeLibrarySource || timelines.containsKey(score.id)
         }
 
         fun isFavorite(id: String): Boolean = favorites.contains(id)
@@ -221,7 +222,14 @@ class LibraryViewModel
 
         fun loadPracticeStates() {
             viewModelScope.launch {
-                practiceRepo.recentScoreIds().collect { _ -> }
+                practiceRepo.recentScoreIds().collectLatest { ids ->
+                    if (ids.isEmpty()) {
+                        practiceStatesCache.clear()
+                    } else {
+                        combine(ids.map { id -> practiceRepo.practiceState(id).map { id to it } }) { it.toMap() }
+                            .collect { states -> practiceStatesCache.putAll(states) }
+                    }
+                }
             }
         }
 
@@ -229,22 +237,22 @@ class LibraryViewModel
 
         fun parseErrorOf(id: String): String? = parseErrors[id]
 
-        fun scoreXmlOf(score: ScoreMeta): String =
-            scoreXmlCache[score.id] ?: source?.scoreXml(score)?.also { scoreXmlCache[score.id] = it } ?: ""
+        fun scoreXmlOf(score: ScoreMeta): String = scoreXmlCache[score.id].orEmpty()
 
         fun isScoreCached(scoreId: String): Boolean {
             if (!isOnlineMode) return true
-            return timelines.containsKey(scoreId)
+            return source?.isCached(scoreId) == true
         }
 
         fun audioUriOf(
             score: ScoreMeta,
             kind: String,
         ): String? {
-            val path = score.audioPath(kind) ?: return null
+            val path = score.audioPath(kind) ?: return source?.audioUri(score, kind)
             val settings = settingsStore.load()
             if (!settings.audioOnDemand) return source?.audioUri(score, kind)
-            return audioCache.cachedFile(path)?.let { "file://${it.absolutePath}" }
+            return source?.audioUri(score, kind)?.takeIf { it.startsWith("file:") }
+                ?: if (!isOnlineMode) audioCache.cachedFile(path)?.let { "file://${it.absolutePath}" } else null
         }
 
         fun audioCached(
@@ -252,10 +260,11 @@ class LibraryViewModel
             kind: String,
         ): Boolean {
             val path = score.audioPath(kind) ?: return false
-            return audioCache.has(path)
+            return source?.audioUri(score, kind)?.startsWith("file:") == true || (!isOnlineMode && audioCache.has(path))
         }
 
-        fun downloadAudio(
+        @Suppress("ReturnCount") // Stop immediately when a track or its download is unavailable.
+        private fun downloadAudioNow(
             score: ScoreMeta,
             kind: String,
         ): Boolean {
@@ -268,9 +277,20 @@ class LibraryViewModel
                     Timber.e(e, "下载音频失败: ${score.id}/$kind")
                     return false
                 }
-            val ok = audioCache.save(path, bytes)
-            if (ok) audioCacheTick++
+            val ok = if (isOnlineMode) bytes.isNotEmpty() else audioCache.save(path, bytes)
             return ok
+        }
+
+        fun downloadAudio(
+            score: ScoreMeta,
+            kind: String,
+        ) {
+            viewModelScope.launch(ioDispatcher) {
+                val ok = downloadAudioNow(score, kind)
+                withContext(Dispatchers.Main) {
+                    if (ok) audioCacheTick++ else error = "音频下载失败，请检查网络后重试"
+                }
+            }
         }
 
         fun coverUriOf(score: ScoreMeta): String? = source?.coverUri(score)
@@ -281,7 +301,7 @@ class LibraryViewModel
 
         suspend fun ensureTimeline(score: ScoreMeta): Boolean {
             if (timelines.containsKey(score.id)) return true
-            if (parseErrors.containsKey(score.id)) return false
+            parseErrors.remove(score.id)
             scoreDownloading = score.id
             return try {
                 val xml = withContext(ioDispatcher) { source?.scoreXml(score) ?: "" }
@@ -290,17 +310,19 @@ class LibraryViewModel
                     return false
                 }
                 scoreXmlCache[score.id] = xml
-                when (val parsed = parser.parseString(xml)) {
+                when (val parsed = withContext(ioDispatcher) { parser.parseString(xml) }) {
                     is Outcome.Success -> {
                         timelines[score.id] = parsed.value
                         true
                     }
                     is Outcome.Failure -> {
+                        source?.invalidate(score.id)
                         parseErrors[score.id] = parsed.error.toUserMessage(context)
                         false
                     }
                 }
-            } catch (e: IOException) {
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
                 Timber.e(e, "ensureTimeline: 下载失败 ${score.id}")
                 parseErrors[score.id] = context.getString(R.string.error_network)
                 false

@@ -53,6 +53,7 @@ def test_上传确认发布闭环():
     assert scores.status_code == 200
     assert len(scores.json()["items"]) >= 1
 
+    assert client.post(f"/api/scores/{score['id']}/publish", headers=headers).status_code == 200
     build = client.post("/api/releases/build", headers=headers, json={"notes": "首个版本"})
     assert build.status_code == 200, build.text
     release = build.json()
@@ -71,9 +72,7 @@ def test_上传确认发布闭环():
 def test_封面上传预览与在线取图闭环():
     headers = login()
 
-    created = client.post(
-        "/api/scores", headers=headers, json={"title": "封面测试曲"}
-    )
+    created = client.post("/api/scores", headers=headers, json={"title": "封面测试曲"})
     assert created.status_code == 200, created.text
     score = created.json()
     score_id = score["id"]
@@ -113,10 +112,18 @@ def test_封面上传预览与在线取图闭环():
     assert preview.headers["content-type"].startswith("image/jpeg")
     assert preview.content == jpeg_bytes
 
-    # 发布后：公开取图 200、目录带 coverPath
+    xml = client.post(
+        f"/api/scores/{score_id}/files",
+        headers=headers,
+        data={"kind": "score"},
+        files={"file": ("score.musicxml", FIXTURE.read_bytes(), "application/xml")},
+    )
+    assert xml.status_code == 200, xml.text
+    # 发布并打包后：公开取图 200、目录带 coverPath
     pub = client.post(f"/api/scores/{score_id}/publish", headers=headers)
     assert pub.status_code == 200, pub.text
 
+    assert client.post("/api/releases/build", headers=headers, json={}).status_code == 200
     pub_cover = client.get(f"/app/scores/{score_id}/cover")
     assert pub_cover.status_code == 200
     assert pub_cover.content == jpeg_bytes
@@ -149,9 +156,7 @@ def test_未知API路径不会被前端回退吞掉():
 def test_前端history路由回退到index(tmp_path, monkeypatch):
     from app import main
 
-    (tmp_path / "index.html").write_text(
-        "<!doctype html><title>admin</title>", encoding="utf-8"
-    )
+    (tmp_path / "index.html").write_text("<!doctype html><title>admin</title>", encoding="utf-8")
     monkeypatch.setattr(main, "_WEB_DIST", tmp_path)
 
     for path in ("/scores", "/scores/demo", "/releases"):
@@ -191,14 +196,10 @@ def test_修改密码后旧密码失效并可改回():
     )
     assert changed.status_code == 200, changed.text
 
-    old = client.post(
-        "/api/auth/login", json={"username": "admin", "password": "admin123"}
-    )
+    old = client.post("/api/auth/login", json={"username": "admin", "password": "admin123"})
     assert old.status_code == 401
 
-    relogin = client.post(
-        "/api/auth/login", json={"username": "admin", "password": "newpass123"}
-    )
+    relogin = client.post("/api/auth/login", json={"username": "admin", "password": "newpass123"})
     assert relogin.status_code == 200, relogin.text
     new_headers = {"Authorization": "Bearer " + relogin.json()["token"]}
 
@@ -209,7 +210,5 @@ def test_修改密码后旧密码失效并可改回():
     )
     assert restored.status_code == 200, restored.text
 
-    again = client.post(
-        "/api/auth/login", json={"username": "admin", "password": "admin123"}
-    )
+    again = client.post("/api/auth/login", json={"username": "admin", "password": "admin123"})
     assert again.status_code == 200

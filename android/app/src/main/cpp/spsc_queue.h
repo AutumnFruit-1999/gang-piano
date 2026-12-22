@@ -23,6 +23,8 @@ struct AudioEventData {
     uint8_t velocity;
     uint8_t reserved;
     int32_t frameOffset;
+    int64_t targetFrame = 0;
+    uint64_t generation = 0;
 };
 
 static constexpr uint8_t EVENT_NOTE_ON = 0;
@@ -43,6 +45,13 @@ public:
         }
         buffer_[w] = event;
         writePos_.store(nextW, std::memory_order_release);
+        return true;
+    }
+
+    bool peek(AudioEventData& out) const {
+        const size_t r = readPos_.load(std::memory_order_relaxed);
+        if (r == writePos_.load(std::memory_order_acquire)) return false;
+        out = buffer_[r];
         return true;
     }
 

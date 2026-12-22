@@ -189,6 +189,46 @@ class SampleAccurateSchedulerTest {
         sink.assertClickWithin(strong = false, expectedFrame = 48000, toleranceFrames = 48)
     }
 
+    @Test
+    fun `overlapping pitch does not stop retrigger at old note end`() {
+        val scheduler =
+            SampleAccurateScheduler(
+                sampleRate,
+                listOf(note(0, 500, 60), note(100, 800, 60)),
+                emptyList(),
+                120.0,
+            )
+        val events = scheduler.advance(48000, 1f)
+        val offs = events.filterIsInstance<AudioEvent.NoteOff>().map { it.frameOffset }
+        assertEquals(listOf(4800, 43200), offs)
+    }
+
+    @Test
+    fun `short note within one buffer is released after its note on`() {
+        val scheduler =
+            SampleAccurateScheduler(
+                sampleRate,
+                listOf(note(0, 2, 60)),
+                emptyList(),
+                120.0,
+            )
+        val events = scheduler.advance(480, 1f)
+        assertTrue(events[0] is AudioEvent.NoteOn)
+        assertTrue(events[1] is AudioEvent.NoteOff)
+        assertEquals(96, events[1].frameOffset)
+    }
+
+    @Test
+    fun `seek into sustained note restores it then releases at original end`() {
+        val scheduler = SampleAccurateScheduler(sampleRate, listOf(note(0, 1000, 60)), emptyList(), 120.0)
+        scheduler.seekTo(500)
+        val events = scheduler.advance(48000, 1f)
+        assertTrue(events.first() is AudioEvent.NoteOn)
+        assertEquals(0, events.first().frameOffset)
+        assertTrue(events.last() is AudioEvent.NoteOff)
+        assertEquals(24000, events.last().frameOffset)
+    }
+
     // --- seek ---
 
     @Test

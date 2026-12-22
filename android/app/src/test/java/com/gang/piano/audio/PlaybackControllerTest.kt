@@ -82,6 +82,87 @@ class PlaybackControllerTest {
     }
 
     @Test
+    fun `recording source prepares seeks changes speed and pauses real player`() =
+        runTest(testDispatcher) {
+            val player = io.mockk.mockk<com.gang.piano.data.audio.RecordedAudioPort>(relaxed = true)
+            io.mockk.every { player.error() } returns null
+            io.mockk.every { player.interrupted() } returns false
+            io.mockk.every { player.positionMs() } returns 1200L
+            val resolver =
+                object : AudioResolver {
+                    override suspend fun uriFor(kind: AudioTrackKind): Outcome<String> =
+                        Outcome.Success("file:///demo.m4a")
+                }
+            val playback = PlaybackController(engine, testDispatcher, player)
+            playback.load(dummyTimeline, resolver)
+            playback.setAudioSource(com.gang.piano.domain.AudioSource.DEMO)
+            playback.setSpeed(.75f)
+            playback.seekTo(1000)
+            playback.play()
+            runCurrent()
+            io.mockk.coVerify { player.prepare("file:///demo.m4a") }
+            engine.advanceFrames(2400)
+            advanceTimeBy(32)
+            runCurrent()
+            io.mockk.verify {
+                player.play()
+                player.seekTo(1000)
+                player.setSpeed(.75f)
+            }
+            assertEquals(1200L, playback.playheadMs.value)
+            assertTrue(
+                engine.submitted.flatMap { it.second }.none { it is com.gang.piano.domain.audio.AudioEvent.NoteOn },
+            )
+            playback.pause()
+            io.mockk.verify { player.pause() }
+            assertEquals(PlaybackState.Paused, playback.state.value)
+            assertTrue(!engine.isRunning())
+            playback.release()
+        }
+
+    @Test
+    fun `scheduled notes have absolute future native frame origin`() =
+        runTest(testDispatcher) {
+            controller.load(dummyTimeline, dummyResolver)
+            controller.play()
+            runCurrent()
+            assertTrue(engine.submitted.isNotEmpty())
+            assertEquals(1920L, engine.submitted.first().first)
+            assertTrue(
+                engine.submitted
+                    .first()
+                    .second
+                    .any { it is com.gang.piano.domain.audio.AudioEvent.NoteOn },
+            )
+            controller.pause()
+        }
+
+    @Test
+    fun `single measure loop wins over finished at track end`() =
+        runTest(testDispatcher) {
+            controller.load(dummyTimeline.copy(durationMs = 2000), dummyResolver)
+            controller.setLoop(0, 2000)
+            controller.play()
+            runCurrent()
+            engine.advanceFrames(100000)
+            advanceTimeBy(32)
+            runCurrent()
+            assertEquals(PlaybackState.Playing, controller.state.value)
+            assertEquals(0L, controller.playheadMs.value)
+            controller.pause()
+        }
+
+    @Test
+    fun `missing soundfont fails instead of silent playback`() =
+        runTest(testDispatcher) {
+            controller.load(dummyTimeline, dummyResolver)
+            controller.setAudioSource(com.gang.piano.domain.AudioSource.SF2)
+            controller.play()
+            runCurrent()
+            assertTrue(controller.state.value is PlaybackState.Failed)
+        }
+
+    @Test
     fun `initial state is Idle`() {
         assertEquals(PlaybackState.Idle, controller.state.value)
         assertEquals(0L, controller.playheadMs.value)
@@ -296,14 +377,14 @@ class PlaybackControllerTest {
             engine.advanceFrames(48000)
             advanceTimeBy(50)
             runCurrent()
-            assertEquals(1000L, controller.playheadMs.value)
+            assertEquals(960L, controller.playheadMs.value)
 
             // 半速时渲染 1 秒帧数只推进半秒谱面
             controller.setSpeed(0.5f)
             engine.advanceFrames(48000)
             advanceTimeBy(50)
             runCurrent()
-            assertEquals(1500L, controller.playheadMs.value)
+            assertEquals(1440L, controller.playheadMs.value)
             controller.pause()
         }
 

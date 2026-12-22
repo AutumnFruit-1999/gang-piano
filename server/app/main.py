@@ -15,13 +15,15 @@ import sqlite3
 import tempfile
 import uuid
 import zipfile
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, closing
 from pathlib import Path
 
+import anyio
 import uvicorn
 from fastapi import APIRouter, Body, Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, Response
+from fastapi.routing import APIRoute
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from app.audio import AudioError, normalize_bitrate, probe_audio, transcode_to_m4a
@@ -35,6 +37,7 @@ from app.db import (
     SOUNDFONT_DIR,
     UPLOADS_DIR,
     AdminUser,
+    AuthSession,
     ImportJob,
     Release,
     ReleaseDeleted,
@@ -44,7 +47,6 @@ from app.db import (
     SessionLocal,
     Setting,
     ValidationResult,
-    engine,
     init_db,
     now_iso,
 )
@@ -61,22 +63,24 @@ from app.schemas import (
     PatchSettingsRequest,
     ResolveValidationRequest,
 )
+from app.storage import maintenance_lock, restore_staged, snapshot_directory, write_snapshot
 from app.validator import validate_score
 
 SESSION_TTL_SECONDS = int(os.environ.get("SESSION_TTL", "86400"))  # 默认 24 小时
 
-# token → (username, created_at_timestamp)
-TOKENS: dict[str, tuple[str, float]] = {}
 
-
-def _clean_expired_sessions():
-    """清理过期会话"""
+def _session_user(token):
     import time
 
-    now = time.time()
-    expired = [t for t, (_, ts) in TOKENS.items() if now - ts > SESSION_TTL_SECONDS]
-    for t in expired:
-        del TOKENS[t]
+    if not token:
+        return None
+    with SessionLocal() as session:
+        row = session.get(AuthSession, sha256_of(token.encode()))
+        if row is None or row.expires_at <= time.time():
+            return None
+        return row.username
+
+
 security = HTTPBearer(auto_error=False)
 
 
@@ -126,7 +130,27 @@ app.add_middleware(
     allow_methods=["GET", "POST", "PATCH", "DELETE"],
     allow_headers=["Authorization", "Content-Type", "X-Requested-With"],
 )
-api = APIRouter(prefix="/api")
+_maintenance_limiter = anyio.CapacityLimiter(1)
+
+
+class MaintenanceRoute(APIRoute):
+    def get_route_handler(self):
+        handler = super().get_route_handler()
+
+        async def serialized(request):
+            if request.method in {"GET", "HEAD", "OPTIONS"} and request.url.path != "/api/backup/export":
+                return await handler(request)
+
+            def locked():
+                with maintenance_lock():
+                    return anyio.from_thread.run(handler, request)
+
+            return await anyio.to_thread.run_sync(locked, limiter=_maintenance_limiter)
+
+        return serialized
+
+
+api = APIRouter(prefix="/api", route_class=MaintenanceRoute)
 
 
 def _extract_token(request: Request, credentials: HTTPAuthorizationCredentials | None) -> str | None:
@@ -140,16 +164,9 @@ def require_login(
     request: Request,
     credentials: HTTPAuthorizationCredentials | None = Depends(security),
 ):
-    import time
-
-    _clean_expired_sessions()
-    token = _extract_token(request, credentials)
-    if token is None or token not in TOKENS:
-        raise HTTPException(status_code=401, detail="请先登录")
-    username, created_at = TOKENS[token]
-    if time.time() - created_at > SESSION_TTL_SECONDS:
-        del TOKENS[token]
-        raise HTTPException(status_code=401, detail="会话已过期，请重新登录")
+    username = _session_user(_extract_token(request, credentials))
+    if username is None:
+        raise HTTPException(status_code=401, detail="会话已过期或尚未登录，请重新登录")
     return username
 
 
@@ -272,7 +289,7 @@ def _range_response(data, request, media_type, download_name=None):
             return Response(status_code=416, headers={"Content-Range": f"bytes */{size}"})
         end = min(end, size - 1)
         return Response(
-            content=data[start:end + 1],
+            content=data[start : end + 1],
             status_code=206,
             media_type=media_type,
             headers={
@@ -343,9 +360,7 @@ def _resolve_cover_file(session, score) -> Path:
     """封面落盘路径。未设置封面、文件记录缺失、文件丢失分别报明确错误，不静默兜底。"""
     if not score.cover_path:
         raise HTTPException(status_code=404, detail="该曲目没有封面")
-    row = session.query(ScoreFile).filter_by(
-        score_id=score.id, path=score.cover_path
-    ).first()
+    row = session.query(ScoreFile).filter_by(score_id=score.id, path=score.cover_path).first()
     if row is None:
         raise HTTPException(status_code=404, detail="封面文件记录不存在")
     source = FILES_DIR / row.path
@@ -401,15 +416,22 @@ def login(payload: LoginRequest, request: Request, response: Response):
 
         if not user.password_hash.startswith("$2"):
             # 旧 SHA-256 hash 验证通过，升级为 bcrypt。
-            user.password_hash = _bcrypt.hashpw(
-                payload.password.encode("utf-8"), _bcrypt.gensalt()
-            ).decode("utf-8")
+            user.password_hash = _bcrypt.hashpw(payload.password.encode("utf-8"), _bcrypt.gensalt()).decode("utf-8")
             session.commit()
 
     import time
 
     token = secrets.token_urlsafe(32)
-    TOKENS[token] = (payload.username, time.time())
+    with SessionLocal() as session:
+        session.query(AuthSession).filter(AuthSession.expires_at <= time.time()).delete()
+        session.add(
+            AuthSession(
+                token_hash=sha256_of(token.encode()),
+                username=payload.username,
+                expires_at=int(time.time()) + SESSION_TTL_SECONDS,
+            )
+        )
+        session.commit()
 
     # 设置 HttpOnly Cookie — Web 端使用 Cookie 认证
     response.set_cookie(
@@ -434,7 +456,9 @@ def logout(
 ):
     token = _extract_token(request, credentials)
     if token:
-        TOKENS.pop(token, None)
+        with SessionLocal() as session:
+            session.query(AuthSession).filter_by(token_hash=sha256_of(token.encode())).delete()
+            session.commit()
     response.delete_cookie(COOKIE_NAME, path="/")
     return {"ok": True}
 
@@ -464,19 +488,19 @@ def change_password(
             raise HTTPException(status_code=400, detail="当前密码错误")
         if payload.current_password == payload.new_password:
             raise HTTPException(status_code=400, detail="新密码不能与当前密码相同")
-        admin.password_hash = _bcrypt.hashpw(
-            new_password_bytes, _bcrypt.gensalt()
-        ).decode("utf-8")
+        admin.password_hash = _bcrypt.hashpw(new_password_bytes, _bcrypt.gensalt()).decode("utf-8")
         session.commit()
 
     # 改密后让该用户所有旧会话立即失效，前端需重新登录。
-    for token in [t for t, (name, _) in TOKENS.items() if name == user]:
-        TOKENS.pop(token, None)
+    with SessionLocal() as session:
+        session.query(AuthSession).filter_by(username=user).delete()
+        session.commit()
     response.delete_cookie(COOKIE_NAME, path="/")
     return {"ok": True}
 
 
 # ------------------------------------------------------------------ 导入
+
 
 @api.post("/import/upload-batch")
 async def import_upload_batch(
@@ -618,6 +642,7 @@ def confirm_job(job_id: str, _user: str = Depends(require_login)):
         raw_bytes = source.read_bytes()
         if is_midi:
             from .midi_to_musicxml import convert as midi_to_xml
+
             title_hint = parsed.get("title") or "未命名曲目"
             try:
                 xml_text = midi_to_xml(raw_bytes, title_hint)
@@ -674,6 +699,7 @@ def delete_job(job_id: str, _user: str = Depends(require_login)):
 
 
 # ------------------------------------------------------------------ 曲目
+
 
 @api.get("/scores")
 def list_scores(
@@ -793,6 +819,19 @@ def publish_score(score_id: str, _user: str = Depends(require_login)):
         score = session.get(Score, score_id)
         if score is None:
             raise HTTPException(status_code=404, detail="曲目不存在")
+        score_file = session.query(ScoreFile).filter_by(score_id=score_id, path=score.score_path).first()
+        if score_file is None or not (FILES_DIR / score.score_path).is_file():
+            raise HTTPException(status_code=400, detail="发布前必须上传有效谱面文件")
+        try:
+            parsed = inspect_xml((FILES_DIR / score.score_path).read_text("utf-8-sig"), fallback_title=score.title)
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=f"谱面校验失败：{exc}") from exc
+        score.bpm = int(parsed.get("bpm", score.bpm))
+        score.duration_sec = int(round(parsed.get("duration_sec", score.duration_sec)))
+        score.pitch_low = int(parsed.get("pitch_low", score.pitch_low))
+        score.pitch_high = int(parsed.get("pitch_high", score.pitch_high))
+        score.has_fingering = bool(parsed.get("has_fingering", score.has_fingering))
+        score.has_pedal = bool(parsed.get("has_pedal", score.has_pedal))
         score.status = "published"
         score.updated_at = now_iso()
         session.commit()
@@ -835,10 +874,7 @@ def list_score_files(score_id: str, _user: str = Depends(require_login)):
         if session.get(Score, score_id) is None:
             raise HTTPException(status_code=404, detail="曲目不存在")
         files = session.query(ScoreFile).filter_by(score_id=score_id).all()
-        return [
-            {"path": f.path, "kind": f.kind, "sha256": f.sha256, "size": f.size}
-            for f in files
-        ]
+        return [{"path": f.path, "kind": f.kind, "sha256": f.sha256, "size": f.size} for f in files]
 
 
 @api.post("/scores/{score_id}/files")
@@ -1046,22 +1082,9 @@ def stream_audio(
     score_id: str,
     track: str,
     request: Request,
-    token: str | None = None,
+    _user: str = Depends(require_login),
 ):
-    """试听：支持 Range。认证优先级：Cookie > Bearer header > query token（兼容旧版）。"""
-    # Cookie 认证（Web 端 <audio src> 自动带 Cookie）
-    cookie_token = request.cookies.get(COOKIE_NAME)
-    authorized = cookie_token is not None and cookie_token in TOKENS
-    if not authorized:
-        # Bearer header 认证（Android / API 客户端）
-        header = request.headers.get("authorization", "")
-        authorized = header.startswith("Bearer ") and header[7:] in TOKENS
-    if not authorized and token:
-        # query token 兼容（即将弃用）
-        authorized = token in TOKENS
-    if not authorized:
-        raise HTTPException(status_code=401, detail="请先登录")
-
+    """试听与其余 API 使用同一会话校验，不接受 URL 中的令牌。"""
     if track not in TRACKS:
         raise HTTPException(status_code=404, detail="音轨不存在")
 
@@ -1114,13 +1137,12 @@ def stream_audio(
 
 # ------------------------------------------------------------------ 预览
 
+
 def _score_xml(session, score_id):
     score = session.get(Score, score_id)
     if score is None:
         raise HTTPException(status_code=404, detail="曲目不存在")
-    row = session.query(ScoreFile).filter_by(
-        score_id=score_id, path=score.score_path
-    ).first()
+    row = session.query(ScoreFile).filter_by(score_id=score_id, path=score.score_path).first()
     if row is None:
         raise HTTPException(status_code=400, detail="曲目还没有谱面文件")
     source = FILES_DIR / row.path
@@ -1178,6 +1200,7 @@ def preview_timeline(score_id: str, _user: str = Depends(require_login)):
 
 # ------------------------------------------------------------------ 校验与修正
 
+
 def _validation_dict(row):
     return {
         "id": row.id,
@@ -1197,9 +1220,7 @@ def validate_score_endpoint(score_id: str, _user: str = Depends(require_login)):
         score = session.get(Score, score_id)
         if score is None:
             raise HTTPException(status_code=404, detail="曲目不存在")
-        row = session.query(ScoreFile).filter_by(
-            score_id=score_id, path=score.score_path
-        ).first()
+        row = session.query(ScoreFile).filter_by(score_id=score_id, path=score.score_path).first()
         if row is None:
             raise HTTPException(status_code=400, detail="曲目还没有谱面文件")
         source = FILES_DIR / row.path
@@ -1274,9 +1295,11 @@ def validation_summary(_user: str = Depends(require_login)):
 
 # ------------------------------------------------------------------ 打包
 
+
 def _build_catalog(session, version):
-    scores = session.query(Score).filter(Score.status != "archived").all()
-    available = {row.path for row in session.query(ScoreFile).all()}
+    scores = session.query(Score).filter(Score.status == "published").all()
+    score_ids = {row.id for row in scores}
+    available = {row.path for row in session.query(ScoreFile).filter(ScoreFile.score_id.in_(score_ids)).all()}
     entries = []
     for score in scores:
         # catalog 只能引用真实存在的文件，否则 App 合并后会整库读取失败
@@ -1324,6 +1347,10 @@ def build_release(
     payload: dict | None = Body(default=None),
     _user: str = Depends(require_login),
 ):
+    return _build_release(payload or {})
+
+
+def _build_release(payload, restore_id=None):
     notes = str((payload or {}).get("notes", ""))
     force_full = bool((payload or {}).get("full", False))
     with SessionLocal() as session:
@@ -1333,17 +1360,41 @@ def build_release(
         version = base_version + 1
         version_name = _version_name(version)
 
-        file_rows = session.query(ScoreFile).order_by(ScoreFile.path).all()
-        files = {}
-        owner = {}
-        for row in file_rows:
-            target = FILES_DIR / row.path
-            if not target.is_file():
-                raise HTTPException(status_code=500, detail=f"曲目文件缺失：{row.path}")
-            files[row.path] = target.read_bytes()
-            owner[row.path] = row.score_id
+        files, owner = {}, {}
+        catalog = {}
+        if restore_id is None:
+            published_ids = [row.id for row in session.query(Score).filter_by(status="published")]
+            file_rows = (
+                session.query(ScoreFile).filter(ScoreFile.score_id.in_(published_ids)).order_by(ScoreFile.path).all()
+            )
+            files = {}
+            owner = {}
+            for row in file_rows:
+                target = FILES_DIR / row.path
+                if not target.is_file():
+                    raise HTTPException(status_code=500, detail=f"曲目文件缺失：{row.path}")
+                files[row.path] = target.read_bytes()
+                owner[row.path] = row.score_id
 
-        catalog = _build_catalog(session, version)
+            catalog = _build_catalog(session, version)
+        if restore_id is not None:
+            restored = session.get(Release, restore_id)
+            if restored is None:
+                raise HTTPException(status_code=404, detail="版本不存在")
+            catalog = _decode(restored.manifest_json, {}).get("catalog")
+            if not catalog or not snapshot_directory(restored.version_code).is_dir():
+                raise HTTPException(status_code=409, detail="旧版没有完整在线快照，请先导入旧版完整曲库后重新发布")
+            files, owner = {}, {}
+            for row in restored.files:
+                if row.path == "catalog.json":
+                    continue
+                resource = snapshot_directory(restored.version_code) / row.path
+                files[row.path] = resource.read_bytes()
+                owner[row.path] = row.score_id
+            catalog = {**catalog, "versionCode": version}
+        for entry in catalog["scores"]:
+            related = {path: sha256_of(data) for path, data in files.items() if owner.get(path) == entry["id"]}
+            entry["contentVersion"] = sha256_of(json.dumps(related, sort_keys=True).encode())
         catalog_bytes = json.dumps(catalog, ensure_ascii=False, indent=2).encode("utf-8")
         files["catalog.json"] = catalog_bytes
         owner["catalog.json"] = ""
@@ -1356,19 +1407,12 @@ def build_release(
         else:
             previous = {f.path: f.sha256 for f in last.files}
             previous_owner = {f.path: f.score_id for f in last.files}
-            changed = {
-                path: data
-                for path, data in files.items()
-                if previous.get(path) != sha256_of(data)
-            }
+            changed = {path: data for path, data in files.items() if previous.get(path) != sha256_of(data)}
             removed = sorted(set(previous) - set(files))
             groups = {}
             for path in removed:
                 groups.setdefault(previous_owner.get(path, ""), []).append(path)
-            deleted = [
-                {"scoreId": score_id, "paths": paths}
-                for score_id, paths in sorted(groups.items())
-            ]
+            deleted = [{"scoreId": score_id, "paths": paths} for score_id, paths in sorted(groups.items())]
             pack = build_patch_pack(
                 LIBRARY_ID,
                 last.version_code,
@@ -1396,9 +1440,7 @@ def build_release(
         with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as archive:
             for path, data in zip_payload.items():
                 archive.writestr(path, data)
-            archive.writestr(
-                "pack.json", json.dumps(pack, ensure_ascii=False, indent=2).encode("utf-8")
-            )
+            archive.writestr("pack.json", json.dumps(pack, ensure_ascii=False, indent=2).encode("utf-8"))
 
         manifest = build_manifest(
             LIBRARY_ID,
@@ -1412,37 +1454,38 @@ def build_release(
         # 清单里带上包类型，App 才能在「强制全量」时走整库替换而不是逐曲合并。
         manifest["type"] = release_type
 
-        previous_manifest_path = LIBRARY_DIR / "manifest.json"
-        previous_manifest = {}
-        if previous_manifest_path.is_file():
-            previous_manifest = _decode(previous_manifest_path.read_text("utf-8"), {}) or {}
+        previous_manifest = _decode(last.manifest_json, {}).get("manifest", {}) if last else {}
         score_versions = dict(previous_manifest.get("scoreVersions") or {})
         if last is None or force_full:
-            touched = {row.score_id for row in file_rows if row.score_id}
+            touched = {entry["id"] for entry in catalog["scores"]}
         else:
-            touched = {
-                owner[path]
-                for path in changed
-                if owner.get(path)
-            }
+            touched = {owner[path] for path in changed if owner.get(path)}
+        previous_entries = {
+            entry["id"]: entry
+            for entry in (_decode(last.manifest_json, {}).get("catalog", {}).get("scores", []) if last else [])
+        }
+
+        def meaningful(entry):
+            return {k: v for k, v in entry.items() if k != "updatedAt"}
+
+        touched.update(
+            entry["id"]
+            for entry in catalog["scores"]
+            if meaningful(entry) != meaningful(previous_entries.get(entry["id"], {}))
+        )
+        removed_ids = set(previous_entries) - {entry["id"] for entry in catalog["scores"]}
         for score_id in touched:
             score_versions[score_id] = version
         manifest["scoreVersions"] = score_versions
         manifest["changedScores"] = sorted(touched)
-        manifest["deletedScores"] = sorted(
-            {item["scoreId"] for item in deleted if item["scoreId"]}
-        )
+        manifest["deletedScores"] = sorted({item["scoreId"] for item in deleted if item["scoreId"]} | removed_ids)
 
         # 每首变更曲目单独打一个包：只含该曲文件，catalog 仍是完整快照，
         # 这样 App 可以逐曲下载，最后用同一个 PackMerger 一次性合并。
         score_packages = dict(previous_manifest.get("scorePackages") or {})
         score_base = last.version_code if last else 0
         for score_id in sorted(touched):
-            payload = {
-                path: data
-                for path, data in files.items()
-                if owner.get(path) == score_id
-            }
+            payload = {path: data for path, data in files.items() if owner.get(path) == score_id}
             if not payload:
                 continue
             payload["catalog.json"] = catalog_bytes
@@ -1479,13 +1522,9 @@ def build_release(
             score_packages.pop(stale_id, None)
         manifest["scorePackages"] = score_packages
 
-        (LIBRARY_DIR / "manifest.json").write_text(
-            json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8"
-        )
+        write_snapshot(version, files)
 
-        snapshot = json.dumps(
-            {"pack": pack, "catalog": catalog, "manifest": manifest}, ensure_ascii=False
-        )
+        snapshot = json.dumps({"pack": pack, "catalog": catalog, "manifest": manifest}, ensure_ascii=False)
         release = Release(
             version_code=version,
             version_name=version_name,
@@ -1527,6 +1566,9 @@ def build_release(
             active.value = str(release.id)
         session.commit()
         session.refresh(release)
+        temporary_manifest = LIBRARY_DIR / "manifest.json.tmp"
+        temporary_manifest.write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
+        temporary_manifest.replace(LIBRARY_DIR / "manifest.json")
         result = release_dict(release)
         result["size"] = len(zip_path.read_bytes())
         return result
@@ -1598,32 +1640,12 @@ def download_release(release_id: int, _user: str = Depends(require_login)):
 
 @api.post("/releases/{release_id}/rollback")
 def rollback_release(release_id: int, _user: str = Depends(require_login)):
-    with SessionLocal() as session:
-        release = session.get(Release, release_id)
-        if release is None:
-            raise HTTPException(status_code=404, detail="版本不存在")
-        snapshot = _decode(release.manifest_json, {})
-        manifest = snapshot.get("manifest")
-        if not manifest:
-            raise HTTPException(status_code=500, detail="该版本没有可用的 manifest 快照")
-        (LIBRARY_DIR / "manifest.json").write_text(
-            json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8"
-        )
-        setting = session.query(Setting).filter_by(key="current_version").first()
-        if setting is None:
-            session.add(Setting(key="current_version", value=str(release.version_code)))
-        else:
-            setting.value = str(release.version_code)
-        active = session.query(Setting).filter_by(key="active_release_id").first()
-        if active is None:
-            session.add(Setting(key="active_release_id", value=str(release.id)))
-        else:
-            active.value = str(release.id)
-        session.commit()
-    return {"ok": True, "versionCode": release.version_code, "activeReleaseId": release.id}
+    result = _build_release({"full": True, "notes": f"恢复版本 {release_id} 的内容"}, restore_id=release_id)
+    return {"ok": True, "versionCode": result["versionCode"], "activeReleaseId": result["id"]}
 
 
 # ------------------------------------------------------------------ 备份
+
 
 @api.get("/backup/export")
 def backup_export(_user: str = Depends(require_login)):
@@ -1637,6 +1659,9 @@ def backup_export(_user: str = Depends(require_login)):
             source.backup(target)
             target.close()
             source.close()
+            with closing(sqlite3.connect(snapshot_db)) as sanitized:
+                sanitized.execute("DELETE FROM auth_sessions")
+                sanitized.commit()
         with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
             if snapshot_db.is_file():
                 archive.write(snapshot_db, "piano.db")
@@ -1648,6 +1673,14 @@ def backup_export(_user: str = Depends(require_login)):
                     archive.write(path, "files/" + path.relative_to(FILES_DIR).as_posix())
             for path in sorted(PACKAGES_DIR.glob("*.zip")):
                 archive.write(path, "packages/" + path.name)
+            for folder, prefix in [
+                (SOUNDFONT_DIR, "soundfont"),
+                (UPLOADS_DIR, "uploads"),
+                (LIBRARY_DIR / "snapshots", "snapshots"),
+            ]:
+                for path in sorted(folder.rglob("*")):
+                    if path.is_file():
+                        archive.write(path, prefix + "/" + path.relative_to(folder).as_posix())
 
     return Response(
         content=buffer.getvalue(),
@@ -1666,35 +1699,16 @@ async def backup_import(
     try:
         with zipfile.ZipFile(io.BytesIO(data)) as archive:
             names = archive.namelist()
+            if len(names) > 20000 or sum(info.file_size for info in archive.infolist()) > 2 * 1024**3:
+                raise ValueError("备份解压大小或文件数超限")
+            if any(Path(name).is_absolute() or ".." in Path(name).parts or "\\" in name for name in names):
+                raise ValueError("备份包含非法路径")
             if "piano.db" not in names:
                 raise ValueError("备份缺少 piano.db")
             with tempfile.TemporaryDirectory(prefix="piano-restore-") as tmp:
                 root = Path(tmp)
                 archive.extractall(root)
-                source_db = root / "piano.db"
-                if not source_db.read_bytes().startswith(b"SQLite format 3\x00"):
-                    raise ValueError("piano.db 不是有效的 SQLite 数据库")
-
-                source_conn = sqlite3.connect(source_db)
-                score_count = source_conn.execute("SELECT COUNT(*) FROM scores").fetchone()[0]
-                source_conn.close()
-
-                target_conn = sqlite3.connect(DB_PATH)
-                restore_conn = sqlite3.connect(source_db)
-                restore_conn.backup(target_conn)
-                restore_conn.close()
-                target_conn.close()
-                engine.dispose()
-
-                files_source = root / "files"
-                if files_source.is_dir():
-                    shutil.copytree(files_source, FILES_DIR, dirs_exist_ok=True)
-                manifest_source = root / "library" / "manifest.json"
-                if manifest_source.is_file():
-                    (LIBRARY_DIR / "manifest.json").write_bytes(manifest_source.read_bytes())
-                packages_source = root / "packages"
-                if packages_source.is_dir():
-                    shutil.copytree(packages_source, PACKAGES_DIR, dirs_exist_ok=True)
+                score_count = restore_staged(root)
     except (zipfile.BadZipFile, ValueError, sqlite3.Error, OSError) as exc:
         raise HTTPException(status_code=400, detail=f"备份文件无效：{exc}") from exc
 
@@ -1702,6 +1716,7 @@ async def backup_import(
 
 
 # ------------------------------------------------------------------ 设置
+
 
 @api.get("/settings")
 def get_settings(_user: str = Depends(require_login)):
@@ -1728,15 +1743,16 @@ app.include_router(api)
 
 # ------------------------------------------------------------------ App 静态服务
 
+
 @app.get("/library/health")
 def library_health():
-    with SessionLocal() as session:
-        release = session.query(Release).order_by(Release.version_code.desc()).first()
+    snapshot, version = _active_snapshot()
+    manifest = snapshot.get("manifest", {})
     return {
         "ok": True,
         "libraryId": LIBRARY_ID,
-        "versionCode": release.version_code if release else 0,
-        "versionName": release.version_name if release else "",
+        "versionCode": version or 0,
+        "versionName": manifest.get("latestVersionName", ""),
     }
 
 
@@ -1744,115 +1760,67 @@ def library_health():
 # 这些接口供 App 直接访问（无需管理员登录），实现"在线曲库"功能。
 # App 启动时拉取 catalog → 展示列表 → 用户点击时按需下载谱面/音频。
 
+
+def _active_snapshot():
+    with SessionLocal() as session:
+        setting = session.get(Setting, "active_release_id")
+        release = session.get(Release, int(setting.value)) if setting else None
+        if release is None:
+            return {"catalog": {"scores": []}}, None
+        return _decode(release.manifest_json, {}), release.version_code
+
+
+def _published_resource(score_id, key, track=None, version=None):
+    if version is None:
+        snapshot, version = _active_snapshot()
+    else:
+        with SessionLocal() as session:
+            release = session.query(Release).filter_by(version_code=version).first()
+            if release is None:
+                raise HTTPException(status_code=404, detail="发布版本不存在")
+            snapshot = _decode(release.manifest_json, {})
+    entry = next((item for item in snapshot.get("catalog", {}).get("scores", []) if item["id"] == score_id), None)
+    if entry is None:
+        raise HTTPException(status_code=404, detail="曲目不在当前发布版本中")
+    relative = (entry.get("audio") or {}).get(track) if track else entry.get(key)
+    if not relative:
+        raise HTTPException(status_code=404, detail="该曲目没有这个资源")
+    root = snapshot_directory(version).resolve()
+    path = (root / relative).resolve()
+    if not path.is_relative_to(root) or not path.is_file():
+        raise HTTPException(status_code=404, detail="发布资源缺失，请重新发布完整曲库")
+    return path
+
+
 @app.get("/app/catalog")
 def app_catalog():
-    """返回所有已发布曲目的元数据（不含文件内容），供 App 在线浏览。"""
-    with SessionLocal() as session:
-        scores = (
-            session.query(Score)
-            .filter(Score.status == "published")
-            .order_by(Score.sort_weight, Score.id)
-            .all()
-        )
-        items = []
-        for s in scores:
-            audio_raw = _decode(s.audio_json, {})
-            tags = _decode(s.tags_json, [])
-            items.append({
-                "id": s.id,
-                "title": s.title,
-                "composer": s.composer or "",
-                "arranger": s.arranger or "",
-                "difficulty": s.difficulty or "beginner",
-                "keySignature": s.key_signature or "",
-                "timeSignature": s.time_signature or "",
-                "bpm": s.bpm or 120,
-                "durationSec": s.duration_sec or 0,
-                "pitchRange": {
-                    "low": s.pitch_low or 21,
-                    "high": s.pitch_high or 108,
-                },
-                "tags": tags,
-                "scorePath": s.score_path or "",
-                "coverPath": s.cover_path or "",
-                "hasFingering": bool(s.has_fingering),
-                "hasPedal": bool(s.has_pedal),
-                "copyright": s.copyright or "",
-                "audio": audio_raw,
-                "updatedAt": s.updated_at or "",
-            })
-        return {"scores": items}
+    return _active_snapshot()[0].get("catalog", {"scores": []})
 
 
 @app.get("/app/scores/{score_id}/xml")
-def app_score_xml(score_id: str):
-    """按需下载单曲谱面 MusicXML。"""
-    with SessionLocal() as session:
-        score = session.get(Score, score_id)
-        if score is None or score.status != "published":
-            raise HTTPException(status_code=404, detail="曲目不存在或未发布")
-        row = session.query(ScoreFile).filter_by(
-            score_id=score_id, path=score.score_path
-        ).first()
-        if row is None:
-            raise HTTPException(status_code=404, detail="谱面文件不存在")
-    source = FILES_DIR / row.path
-    if not source.is_file():
-        raise HTTPException(status_code=500, detail="谱面文件丢失")
-    return Response(
-        content=source.read_bytes(),
-        media_type="application/xml",
-        headers={"Content-Disposition": f'attachment; filename="{score_id}.musicxml"'},
-    )
+def app_score_xml(score_id: str, version: int | None = None):
+    return FileResponse(_published_resource(score_id, "scorePath", version=version), media_type="application/xml")
 
 
 @app.get("/app/scores/{score_id}/cover")
-def app_score_cover(score_id: str):
-    """按需下载单曲封面图（App 在线曲库展示用，无封面返回 404，前端走占位图）。"""
-    with SessionLocal() as session:
-        score = session.get(Score, score_id)
-        if score is None or score.status != "published":
-            raise HTTPException(status_code=404, detail="曲目不存在或未发布")
-        source = _resolve_cover_file(session, score)
-    return FileResponse(
-        str(source),
-        media_type=_cover_media_type(source.name),
-        filename=source.name,
-    )
+def app_score_cover(score_id: str, version: int | None = None):
+    path = _published_resource(score_id, "coverPath", version=version)
+    return FileResponse(path, media_type=_cover_media_type(path.name))
 
 
 @app.get("/app/scores/{score_id}/audio/{track}")
-def app_score_audio(score_id: str, track: str, request: Request):
-    """按需下载/流式播放单曲音频（支持 Range）。track: demo / accompaniment / metronome"""
+def app_score_audio(score_id: str, track: str, request: Request, version: int | None = None):
     if track not in ("demo", "accompaniment", "metronome"):
         raise HTTPException(status_code=400, detail="无效音轨")
-    with SessionLocal() as session:
-        score = session.get(Score, score_id)
-        if score is None or score.status != "published":
-            raise HTTPException(status_code=404, detail="曲目不存在或未发布")
-        audio = _decode(score.audio_json, {})
-        path = audio.get(track)
-        if not path:
-            raise HTTPException(status_code=404, detail=f"没有{track}音频")
-        row = session.query(ScoreFile).filter_by(score_id=score_id, path=path).first()
-    if row is None:
-        raise HTTPException(status_code=404, detail="音频文件记录不存在")
-    source = FILES_DIR / row.path
-    if not source.is_file():
-        raise HTTPException(status_code=404, detail="音频文件丢失")
-    return _range_response(
-        source.read_bytes(), request, "audio/mp4", download_name=f"{score_id}-{track}.m4a"
-    )
+    return FileResponse(_published_resource(score_id, "audio", track, version=version), media_type="audio/mp4")
 
 
 @app.get("/library/manifest.json")
 def library_manifest():
-    path = LIBRARY_DIR / "manifest.json"
-    if not path.is_file():
-        return JSONResponse(
-            status_code=404, content={"detail": "还没有发布过曲库包"}
-        )
-    return FileResponse(path, media_type="application/json")
+    manifest = _active_snapshot()[0].get("manifest")
+    if not manifest:
+        raise HTTPException(status_code=404, detail="还没有发布过曲库包")
+    return manifest
 
 
 @app.get("/library/scores/{filename}")
@@ -1863,9 +1831,7 @@ def library_score_package(filename: str, request: Request):
     path = PACKAGES_DIR / name
     if not path.is_file():
         raise HTTPException(status_code=404, detail="单曲包不存在")
-    return _range_response(
-        path.read_bytes(), request, "application/zip", download_name=name
-    )
+    return FileResponse(path, media_type="application/zip", filename=name)
 
 
 @app.get("/library/packages/{filename}")
@@ -1876,13 +1842,12 @@ def library_package(filename: str, request: Request):
     path = PACKAGES_DIR / name
     if not path.is_file():
         raise HTTPException(status_code=404, detail="曲库包不存在")
-    return _range_response(
-        path.read_bytes(), request, "application/zip", download_name=name
-    )
+    return FileResponse(path, media_type="application/zip", filename=name)
 
 
 # ------------------------------------------------------------------ SoundFont 音色文件
 # App 启动时下载 SF2 钢琴音色，放在 data/soundfont/ 目录下。
+
 
 @app.get("/app/soundfonts")
 def app_soundfont_list():
@@ -1895,13 +1860,15 @@ def app_soundfont_list():
             desc = {}
             if desc_file.is_file():
                 desc = _decode(desc_file.read_text("utf-8"), {}) or {}
-            items.append({
-                "filename": f.name,
-                "size": f.stat().st_size,
-                "label": desc.get("label", f.stem),
-                "description": desc.get("description", ""),
-                "downloadUrl": f"/app/soundfont/{f.name}",
-            })
+            items.append(
+                {
+                    "filename": f.name,
+                    "size": f.stat().st_size,
+                    "label": desc.get("label", f.stem),
+                    "description": desc.get("description", ""),
+                    "downloadUrl": f"/app/soundfont/{f.name}",
+                }
+            )
     return {"soundfonts": items}
 
 
@@ -1965,6 +1932,7 @@ SYNTH_CACHE = FILES_DIR / "synth"
 def _default_sf2() -> Path:
     """选择默认 SF2 音色。跳过无法被 fluidsynth 加载的文件。"""
     import struct
+
     for name in ("fluidr3-gm.sf2", "piano.sf2", "salamander-grand.sf2"):
         p = SOUNDFONT_DIR / name
         if not p.is_file():
@@ -2006,9 +1974,7 @@ def synthesize_score(
         score = session.get(Score, score_id)
         if score is None:
             raise HTTPException(status_code=404, detail="曲目不存在")
-        row = session.query(ScoreFile).filter_by(
-            score_id=score_id, path=score.score_path
-        ).first()
+        row = session.query(ScoreFile).filter_by(score_id=score_id, path=score.score_path).first()
         if row is None:
             raise HTTPException(status_code=400, detail="曲目还没有谱面文件")
         source = FILES_DIR / row.path
@@ -2047,41 +2013,9 @@ def synthesize_score(
 
 
 @app.get("/app/scores/{score_id}/synth")
-def app_score_synth(score_id: str, request: Request):
-    """App 端下载合成音频（无需登录）。如果还没合成过，实时生成。"""
-    from app.synthesizer import SynthError, synthesize
-
-    SYNTH_CACHE.mkdir(parents=True, exist_ok=True)
-    output = SYNTH_CACHE / f"{score_id}.m4a"
-
-    if not output.is_file():
-        # 实时合成
-        with SessionLocal() as session:
-            score = session.get(Score, score_id)
-            if score is None or score.status != "published":
-                raise HTTPException(status_code=404, detail="曲目不存在或未发布")
-            row = session.query(ScoreFile).filter_by(
-                score_id=score_id, path=score.score_path
-            ).first()
-            if row is None:
-                raise HTTPException(status_code=404, detail="谱面文件不存在")
-            source = FILES_DIR / row.path
-            if not source.is_file():
-                raise HTTPException(status_code=500, detail="谱面文件丢失")
-            xml_text = source.read_text("utf-8")
-
-        sf2_path = _default_sf2()
-        try:
-            print(f"[Synth] 实时合成: {score_id} with {sf2_path.name}", flush=True)
-            synthesize(xml_text, sf2_path, output)
-            print(f"[Synth] 完成: {output.stat().st_size / 1024:.0f}KB", flush=True)
-        except SynthError as exc:
-            raise HTTPException(status_code=500, detail=str(exc)) from exc
-
-    return _range_response(
-        output.read_bytes(), request, "audio/mp4",
-        download_name=f"{score_id}-synth.m4a"
-    )
+def app_score_synth(score_id: str, version: int | None = None):
+    """Compatibility endpoint: serve only the released demo track."""
+    return FileResponse(_published_resource(score_id, "audio", "demo", version=version), media_type="audio/mp4")
 
 
 init_db()

@@ -4,10 +4,15 @@
  * - 认证通过 HttpOnly Cookie（server login 时 Set-Cookie）
  * - Cookie 由浏览器自动管理，JS 无法读取（防 XSS）
  * - <audio src> 也自动带 Cookie，不再需要 query token
- * - 仍保留 Authorization header 作为 fallback（兼容测试环境）
+ * - 会话过期统一通知认证状态
  */
 
 const BASE = '/api'
+let sessionExpired: (() => void) | undefined
+export function onSessionExpired(handler: () => void) { sessionExpired = handler }
+function handleUnauthorized(status: number) {
+  if (status === 401) sessionExpired?.()
+}
 
 export class ApiError extends Error {
   constructor(
@@ -24,12 +29,6 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
     ...(options.headers as Record<string, string>),
   }
 
-  // fallback: 测试环境或非同源请求可能需要 Bearer
-  const token = localStorage.getItem('piano-admin-token')
-  if (token) {
-    headers['Authorization'] = `Bearer ${token}`
-  }
-
   if (options.body && typeof options.body === 'string') {
     headers['Content-Type'] = 'application/json'
   }
@@ -41,6 +40,7 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   })
 
   if (!res.ok) {
+    handleUnauthorized(res.status)
     let detail = `HTTP ${res.status}`
     try {
       const json = await res.json()
@@ -68,9 +68,6 @@ function uploadWithProgress<T>(
     xhr.open('POST', `${BASE}${path}`)
     xhr.withCredentials = true
 
-    const token = localStorage.getItem('piano-admin-token')
-    if (token) xhr.setRequestHeader('Authorization', `Bearer ${token}`)
-
     if (onProgress) {
       xhr.upload.addEventListener('progress', (e) => {
         if (e.lengthComputable) onProgress(Math.round((e.loaded / e.total) * 100))
@@ -81,6 +78,7 @@ function uploadWithProgress<T>(
       if (xhr.status >= 200 && xhr.status < 300) {
         resolve(JSON.parse(xhr.responseText))
       } else {
+        handleUnauthorized(xhr.status)
         let detail = `HTTP ${xhr.status}`
         try {
           detail = JSON.parse(xhr.responseText).detail || detail

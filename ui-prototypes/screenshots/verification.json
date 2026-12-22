@@ -1,0 +1,498 @@
+{
+  "checks": [
+    {
+      "theme": "paper",
+      "route": "library",
+      "viewport": 1440,
+      "overflow": false,
+      "mainVisible": true
+    },
+    {
+      "theme": "paper",
+      "route": "detail",
+      "viewport": 1440,
+      "overflow": false,
+      "mainVisible": true
+    },
+    {
+      "theme": "paper",
+      "route": "practice",
+      "viewport": 1440,
+      "overflow": false,
+      "mainVisible": true
+    },
+    {
+      "theme": "paper",
+      "route": "score",
+      "viewport": 1440,
+      "overflow": false,
+      "mainVisible": true
+    },
+    {
+      "theme": "paper",
+      "route": "player",
+      "viewport": 1440,
+      "overflow": false,
+      "mainVisible": true
+    },
+    {
+      "theme": "paper",
+      "route": "settings",
+      "viewport": 1440,
+      "overflow": false,
+      "mainVisible": true
+    },
+    {
+      "theme": "paper",
+      "route": "favorites",
+      "viewport": 1440,
+      "overflow": false,
+      "mainVisible": true
+    },
+    {
+      "theme": "paper",
+      "route": "downloads",
+      "viewport": 1440,
+      "overflow": false,
+      "mainVisible": true
+    },
+    {
+      "theme": "paper",
+      "route": "library",
+      "viewport": 1024,
+      "overflow": false
+    },
+    {
+      "theme": "paper",
+      "route": "detail",
+      "viewport": 1024,
+      "overflow": false
+    },
+    {
+      "theme": "paper",
+      "route": "practice",
+      "viewport": 1024,
+      "overflow": false
+    },
+    {
+      "theme": "paper",
+      "route": "score",
+      "viewport": 1024,
+      "overflow": false
+    },
+    {
+      "theme": "paper",
+      "route": "player",
+      "viewport": 1024,
+      "overflow": false
+    },
+    {
+      "theme": "paper",
+      "route": "settings",
+      "viewport": 1024,
+      "overflow": false
+    },
+    {
+      "theme": "paper",
+      "route": "library",
+      "viewport": 768,
+      "overflow": false
+    },
+    {
+      "theme": "paper",
+      "route": "detail",
+      "viewport": 768,
+      "overflow": false
+    },
+    {
+      "theme": "paper",
+      "route": "practice",
+      "viewport": 768,
+      "overflow": false
+    },
+    {
+      "theme": "paper",
+      "route": "score",
+      "viewport": 768,
+      "overflow": false
+    },
+    {
+      "theme": "paper",
+      "route": "player",
+      "viewport": 768,
+      "overflow": false
+    },
+    {
+      "theme": "paper",
+      "route": "settings",
+      "viewport": 768,
+      "overflow": false
+    },
+    {
+      "theme": "paper",
+      "route": "library",
+      "viewport": 390,
+      "overflow": false
+    },
+    {
+      "theme": "paper",
+      "route": "detail",
+      "viewport": 390,
+      "overflow": false
+    },
+    {
+      "theme": "paper",
+      "route": "practice",
+      "viewport": 390,
+      "overflow": false
+    },
+    {
+      "theme": "paper",
+      "route": "score",
+      "viewport": 390,
+      "overflow": false
+    },
+    {
+      "theme": "paper",
+      "route": "player",
+      "viewport": 390,
+      "overflow": false
+    },
+    {
+      "theme": "paper",
+      "route": "settings",
+      "viewport": 390,
+      "overflow": false
+    },
+    {
+      "theme": "night",
+      "route": "library",
+      "viewport": 1440,
+      "overflow": false,
+      "mainVisible": true
+    },
+    {
+      "theme": "night",
+      "route": "detail",
+      "viewport": 1440,
+      "overflow": false,
+      "mainVisible": true
+    },
+    {
+      "theme": "night",
+      "route": "practice",
+      "viewport": 1440,
+      "overflow": false,
+      "mainVisible": true
+    },
+    {
+      "theme": "night",
+      "route": "score",
+      "viewport": 1440,
+      "overflow": false,
+      "mainVisible": true
+    },
+    {
+      "theme": "night",
+      "route": "player",
+      "viewport": 1440,
+      "overflow": false,
+      "mainVisible": true
+    },
+    {
+      "theme": "night",
+      "route": "settings",
+      "viewport": 1440,
+      "overflow": false,
+      "mainVisible": true
+    },
+    {
+      "theme": "night",
+      "route": "favorites",
+      "viewport": 1440,
+      "overflow": false,
+      "mainVisible": true
+    },
+    {
+      "theme": "night",
+      "route": "downloads",
+      "viewport": 1440,
+      "overflow": false,
+      "mainVisible": true
+    },
+    {
+      "theme": "night",
+      "route": "library",
+      "viewport": 1024,
+      "overflow": false
+    },
+    {
+      "theme": "night",
+      "route": "detail",
+      "viewport": 1024,
+      "overflow": false
+    },
+    {
+      "theme": "night",
+      "route": "practice",
+      "viewport": 1024,
+      "overflow": false
+    },
+    {
+      "theme": "night",
+      "route": "score",
+      "viewport": 1024,
+      "overflow": false
+    },
+    {
+      "theme": "night",
+      "route": "player",
+      "viewport": 1024,
+      "overflow": false
+    },
+    {
+      "theme": "night",
+      "route": "settings",
+      "viewport": 1024,
+      "overflow": false
+    },
+    {
+      "theme": "night",
+      "route": "library",
+      "viewport": 768,
+      "overflow": false
+    },
+    {
+      "theme": "night",
+      "route": "detail",
+      "viewport": 768,
+      "overflow": false
+    },
+    {
+      "theme": "night",
+      "route": "practice",
+      "viewport": 768,
+      "overflow": false
+    },
+    {
+      "theme": "night",
+      "route": "score",
+      "viewport": 768,
+      "overflow": false
+    },
+    {
+      "theme": "night",
+      "route": "player",
+      "viewport": 768,
+      "overflow": false
+    },
+    {
+      "theme": "night",
+      "route": "settings",
+      "viewport": 768,
+      "overflow": false
+    },
+    {
+      "theme": "night",
+      "route": "library",
+      "viewport": 390,
+      "overflow": false
+    },
+    {
+      "theme": "night",
+      "route": "detail",
+      "viewport": 390,
+      "overflow": false
+    },
+    {
+      "theme": "night",
+      "route": "practice",
+      "viewport": 390,
+      "overflow": false
+    },
+    {
+      "theme": "night",
+      "route": "score",
+      "viewport": 390,
+      "overflow": false
+    },
+    {
+      "theme": "night",
+      "route": "player",
+      "viewport": 390,
+      "overflow": false
+    },
+    {
+      "theme": "night",
+      "route": "settings",
+      "viewport": 390,
+      "overflow": false
+    },
+    {
+      "theme": "garden",
+      "route": "library",
+      "viewport": 1440,
+      "overflow": false,
+      "mainVisible": true
+    },
+    {
+      "theme": "garden",
+      "route": "detail",
+      "viewport": 1440,
+      "overflow": false,
+      "mainVisible": true
+    },
+    {
+      "theme": "garden",
+      "route": "practice",
+      "viewport": 1440,
+      "overflow": false,
+      "mainVisible": true
+    },
+    {
+      "theme": "garden",
+      "route": "score",
+      "viewport": 1440,
+      "overflow": false,
+      "mainVisible": true
+    },
+    {
+      "theme": "garden",
+      "route": "player",
+      "viewport": 1440,
+      "overflow": false,
+      "mainVisible": true
+    },
+    {
+      "theme": "garden",
+      "route": "settings",
+      "viewport": 1440,
+      "overflow": false,
+      "mainVisible": true
+    },
+    {
+      "theme": "garden",
+      "route": "favorites",
+      "viewport": 1440,
+      "overflow": false,
+      "mainVisible": true
+    },
+    {
+      "theme": "garden",
+      "route": "downloads",
+      "viewport": 1440,
+      "overflow": false,
+      "mainVisible": true
+    },
+    {
+      "theme": "garden",
+      "route": "library",
+      "viewport": 1024,
+      "overflow": false
+    },
+    {
+      "theme": "garden",
+      "route": "detail",
+      "viewport": 1024,
+      "overflow": false
+    },
+    {
+      "theme": "garden",
+      "route": "practice",
+      "viewport": 1024,
+      "overflow": false
+    },
+    {
+      "theme": "garden",
+      "route": "score",
+      "viewport": 1024,
+      "overflow": false
+    },
+    {
+      "theme": "garden",
+      "route": "player",
+      "viewport": 1024,
+      "overflow": false
+    },
+    {
+      "theme": "garden",
+      "route": "settings",
+      "viewport": 1024,
+      "overflow": false
+    },
+    {
+      "theme": "garden",
+      "route": "library",
+      "viewport": 768,
+      "overflow": false
+    },
+    {
+      "theme": "garden",
+      "route": "detail",
+      "viewport": 768,
+      "overflow": false
+    },
+    {
+      "theme": "garden",
+      "route": "practice",
+      "viewport": 768,
+      "overflow": false
+    },
+    {
+      "theme": "garden",
+      "route": "score",
+      "viewport": 768,
+      "overflow": false
+    },
+    {
+      "theme": "garden",
+      "route": "player",
+      "viewport": 768,
+      "overflow": false
+    },
+    {
+      "theme": "garden",
+      "route": "settings",
+      "viewport": 768,
+      "overflow": false
+    },
+    {
+      "theme": "garden",
+      "route": "library",
+      "viewport": 390,
+      "overflow": false
+    },
+    {
+      "theme": "garden",
+      "route": "detail",
+      "viewport": 390,
+      "overflow": false
+    },
+    {
+      "theme": "garden",
+      "route": "practice",
+      "viewport": 390,
+      "overflow": false
+    },
+    {
+      "theme": "garden",
+      "route": "score",
+      "viewport": 390,
+      "overflow": false
+    },
+    {
+      "theme": "garden",
+      "route": "player",
+      "viewport": 390,
+      "overflow": false
+    },
+    {
+      "theme": "garden",
+      "route": "settings",
+      "viewport": 390,
+      "overflow": false
+    }
+  ],
+  "errors": [],
+  "interactionChecks": "passed"
+}

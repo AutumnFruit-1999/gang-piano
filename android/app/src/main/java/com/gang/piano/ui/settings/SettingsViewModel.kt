@@ -200,16 +200,12 @@ class SettingsViewModel
         /** 清理所有缓存。 */
         fun clearCache() {
             viewModelScope.launch(Dispatchers.IO) {
-                val importedDir = File(context.filesDir, "imported")
-                val cacheDir = context.cacheDir
-                importedDir.deleteRecursively()
-                cacheDir.deleteRecursively()
+                val targets = listOf("online-library", "audio-cache", "score-cache").map { File(context.filesDir, it) }
+                val success = targets.all { !it.exists() || it.deleteRecursively() }
                 withContext(Dispatchers.Main) {
-                    cacheSizeBytes = 0L
-                    // 导入包目录已删，版本号留着会让曲库来源指向不存在的包
-                    if (settings.importedVersion != 0) {
-                        updateSettings { it.copy(importedVersion = 0) }
-                    }
+                    if (!success) connectionTestResult = "部分缓存清理失败，请稍后重试"
+                    onLibraryNeedsReload?.invoke()
+                    refreshCacheSize()
                 }
             }
         }
@@ -217,11 +213,11 @@ class SettingsViewModel
         /** 重算缓存大小。进入设置页、下载音色、导入曲库包后都要刷新，否则显示的是进程启动时的旧值。 */
         fun refreshCacheSize() {
             viewModelScope.launch(Dispatchers.IO) {
-                val importedSize = File(context.filesDir, "imported").walkBottomUp().sumOf { it.length() }
-                val cacheSize = context.cacheDir.walkBottomUp().sumOf { it.length() }
-                withContext(Dispatchers.Main) {
-                    cacheSizeBytes = importedSize + cacheSize
-                }
+                val cacheSize =
+                    listOf("online-library", "audio-cache", "score-cache").sumOf { name ->
+                        File(context.filesDir, name).walkTopDown().filter { it.isFile }.sumOf { it.length() }
+                    }
+                withContext(Dispatchers.Main) { cacheSizeBytes = cacheSize }
             }
         }
 

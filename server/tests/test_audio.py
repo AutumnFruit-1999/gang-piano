@@ -45,9 +45,17 @@ def new_score(headers):
 def make_wav(path, seconds=1):
     subprocess.run(
         [
-            "ffmpeg", "-y", "-loglevel", "error",
-            "-f", "lavfi", "-i", f"sine=frequency=440:duration={seconds}",
-            "-ar", "44100", str(path),
+            "ffmpeg",
+            "-y",
+            "-loglevel",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            f"sine=frequency=440:duration={seconds}",
+            "-ar",
+            "44100",
+            str(path),
         ],
         check=True,
     )
@@ -129,14 +137,14 @@ def test_试听支持Range请求():
     size = r.json()["size"]
     token = login_token()
 
-    full = client.get(f"/api/scores/{score['id']}/audio/metronome/stream?token={token}")
+    full = client.get(f"/api/scores/{score['id']}/audio/metronome/stream", headers={"Authorization": "Bearer " + token})
     assert full.status_code == 200
     assert full.headers["content-type"].startswith("audio/mp4")
     assert len(full.content) == size
 
     part = client.get(
-        f"/api/scores/{score['id']}/audio/metronome/stream?token={token}",
-        headers={"Range": "bytes=0-99"},
+        f"/api/scores/{score['id']}/audio/metronome/stream",
+        headers={"Authorization": "Bearer " + token, "Range": "bytes=0-99"},
     )
     assert part.status_code == 206
     assert len(part.content) == 100

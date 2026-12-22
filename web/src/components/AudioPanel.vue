@@ -13,6 +13,7 @@ import {
 import type { UploadFileInfo } from 'naive-ui'
 import type { Score } from '@/api'
 import { api } from '@/api'
+import { useScore } from '@/composables/useScores'
 import { useQueryClient } from '@tanstack/vue-query'
 
 const props = defineProps<{
@@ -20,6 +21,7 @@ const props = defineProps<{
 }>()
 
 const message = useMessage()
+const { data: refreshedScore } = useScore(() => props.score.id)
 
 
 const trackOptions = [
@@ -36,7 +38,7 @@ const qc = useQueryClient()
 const uploading = ref(false)
 
 const audioInfo = computed(() => {
-  const audio = props.score.audio as Record<string, unknown> | null
+  const audio = (refreshedScore.value ?? props.score).audio as Record<string, unknown> | null
   if (!audio) return {}
   return audio
 })
@@ -82,7 +84,7 @@ async function handleUpload() {
     message.success(`${selectedTrack.value} 音轨上传成功`)
     fileList.value = []
     uploadProgress.value = 100
-    qc.invalidateQueries({ queryKey: ['scores'] })
+    await Promise.all([qc.invalidateQueries({ queryKey: ['scores'] }), qc.invalidateQueries({ queryKey: ['score', props.score.id] })])
   } catch (err) {
     message.error((err as Error).message || '上传失败')
     uploadProgress.value = 0

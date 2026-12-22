@@ -6,18 +6,18 @@ import androidx.compose.ui.graphics.Color
 import com.gang.piano.domain.HandColorScheme
 
 // ── 品牌色 ───────────────────────────────────────────────
-val BrandRed = Color(0xFFC20C0C)
-val BrandRedAccent = Color(0xFFE03A3A)
-val BrandRedContainer = Color(0xFFFFE5E5)
-val OnBrandRedContainer = Color(0xFF7A0707)
+val BrandRed = Color(0xFFA24E39)
+val BrandRedAccent = Color(0xFFA9533D)
+val BrandRedContainer = Color(0xFFF1E3D9)
+val OnBrandRedContainer = Color(0xFF713B2A)
 
 // ── 中性色 ───────────────────────────────────────────────
-val PaperColor = Color(0xFFFDFBF7)
-val InkColor = Color(0xFF1B1B1F)
-val MutedColor = Color(0xFF6B6B72)
+val PaperColor = Color(0xFFF5F2EA)
+val InkColor = Color(0xFF30372F)
+val MutedColor = Color(0xFF676D60)
 
 // ── 语义色（图形档 ≥ 3:1，文字档 ≥ 4.5:1） ─────────────
-val SuccessColor = Color(0xFF16A34A)
+val SuccessColor = Color(0xFF168542)
 val SuccessTextColor = Color(0xFF0D6E31)
 val WarningColor = Color(0xFFF59E0B)
 val WarningTextColor = Color(0xFF92610A)
@@ -28,16 +28,16 @@ val InfoTextColor = Color(0xFF1D4ED8)
 
 // ── 手部配色（独立于品牌色，仅用于音符） ────────────────
 
-/** 右手蓝、左手橙，是一对色弱友好的对比色（默认配色）。 */
-val RightHandColor = Color(0xFF1D6FF2)
-val LeftHandColor = Color(0xFFE8642B)
+/** 琴房配色：右手赭色，左手青色。 */
+val RightHandColor = Color(0xFFAC7440)
+val LeftHandColor = Color(0xFF4E8185)
 
 /**
  * 同一个语义色拆成"图形"和"文字"两档。
  * 图形只需 3:1，文字要 4.5:1。
  */
-val LeftHandText = Color(0xFFC2410C)
-val RightHandText = Color(0xFF1A63D8)
+val LeftHandText = Color(0xFF38686C)
+val RightHandText = Color(0xFF855124)
 
 data class HandColors(
     val right: Color,
@@ -48,7 +48,7 @@ data class HandColors(
 val HandColorScheme.colors: HandColors
     get() =
         when (this) {
-            HandColorScheme.BLUE_ORANGE -> HandColors(Color(0xFF1D6FF2), Color(0xFFE8642B))
+            HandColorScheme.BLUE_ORANGE -> HandColors(Color(0xFFAC7440), Color(0xFF4E8185))
             HandColorScheme.GREEN_PURPLE -> HandColors(Color(0xFF16A34A), Color(0xFF9333EA))
             HandColorScheme.RED_TEAL -> HandColors(Color(0xFFDC2626), Color(0xFF0D9488))
         }
@@ -64,30 +64,32 @@ internal val LightScheme =
         onSecondaryContainer = OnBrandRedContainer,
         background = PaperColor,
         onBackground = InkColor,
-        surface = Color.White,
+        surface = Color(0xFFFCFAF5),
+        outline = Color(0xFF929781),
+        outlineVariant = Color(0xFFDEDED2),
         onSurface = InkColor,
-        surfaceVariant = Color(0xFFF1EEE8),
+        surfaceVariant = Color(0xFFEEECE3),
         onSurfaceVariant = MutedColor,
         error = ErrorColor,
         onError = Color.White,
     )
 
 /** 暗色主题的 primary：比 BrandRedAccent 稍亮以满足 WCAG AA 4.5:1 对比度。 */
-private val DarkPrimary = Color(0xFFE54444)
+private val DarkPrimary = Color(0xFFE2AA8F)
 
 internal val DarkScheme =
     darkColorScheme(
         primary = DarkPrimary,
         onPrimary = Color(0xFF1A0505),
-        secondary = Color(0xFFFF8A8A),
+        secondary = Color(0xFFDAB799),
         onSecondary = Color(0xFF340505),
-        secondaryContainer = Color(0xFF5C1515),
+        secondaryContainer = Color(0xFF53392D),
         onSecondaryContainer = Color(0xFFFFDADA),
-        background = Color(0xFF121212),
+        background = Color(0xFF1F2520),
         onBackground = Color(0xFFE8E8EA),
-        surface = Color(0xFF1E1E1E),
+        surface = Color(0xFF282F28),
         onSurface = Color(0xFFE8E8EA),
-        surfaceVariant = Color(0xFF2A2A2A),
+        surfaceVariant = Color(0xFF343D33),
         onSurfaceVariant = Color(0xFFA8ADB8),
         error = Color(0xFFFF6B6B),
         onError = Color(0xFF340505),

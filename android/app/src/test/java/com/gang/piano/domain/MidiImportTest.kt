@@ -186,12 +186,11 @@ class MidiImportTest {
             MusicXmlParser()
                 .parseString(MidiToMusicXml.convert(MidiParser.parse(bytes).getOrFail(), "碎拍").getOrFail().xml)
                 .getOrFail()
-        assertEquals(2, timeline.notes.size)
+        assertEquals(1, timeline.notes.size)
         assertEquals(0L, timeline.notes[0].startMs)
-        assertEquals(500L, timeline.notes[0].durationMs)
-        assertEquals(500L, timeline.notes[1].startMs)
-        assertEquals(125L, timeline.notes[1].durationMs)
-        assertEquals(625L, timeline.durationMs)
+        assertEquals(625L, timeline.notes[0].durationMs)
+        // XML pads the last bar with rests; playback includes that final bar.
+        assertEquals(2000L, timeline.durationMs)
     }
 
     @Test

@@ -10,6 +10,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -27,6 +28,8 @@ import com.gang.piano.domain.audio.originalBpmInt
 import com.gang.piano.domain.audio.speedForBpm
 import com.gang.piano.ui.library.LibraryViewModel
 import com.gang.piano.ui.playback.LibraryAudioResolver
+import com.gang.piano.ui.practice.LoopRangePicker
+import com.gang.piano.ui.practice.PracticeTools
 import com.gang.piano.ui.practice.PracticeViewModel
 import com.gang.piano.ui.settings.SettingsViewModel
 import com.gang.piano.ui.theme.Space
@@ -52,13 +55,19 @@ fun ScoreScreen(
     }
 
     val lifecycleOwner = LocalLifecycleOwner.current
-    LaunchedEffect(lifecycleOwner) {
-        practiceVm.observeLifecycle(lifecycleOwner)
+    DisposableEffect(lifecycleOwner) {
+        val remove = practiceVm.observeLifecycle(lifecycleOwner)
+        onDispose {
+            practiceVm.persistLatestSnapshot()
+            remove()
+        }
     }
 
     val playbackState by practiceVm.controller.state.collectAsState()
     val playhead by practiceVm.controller.playheadMs.collectAsState()
     val speed by practiceVm.controller.speed.collectAsState()
+    val audioSource by practiceVm.controller.audioSource.collectAsState()
+    val metronome by practiceVm.controller.metronomeEnabled.collectAsState()
 
     val playing = playbackState is PlaybackState.Playing
     val currentMeasure = timeline.measureIndexAt(playhead)
@@ -73,6 +82,33 @@ fun ScoreScreen(
         mutableStateOf(if (saved.hasRecord) saved.pedal else settingsVm.settings.pedalDefault)
     }
     var handMode by remember { mutableStateOf(saved.handMode) }
+    var loopA by remember { mutableStateOf(saved.loopStart.takeIf { it >= 0 }) }
+    var loopB by remember { mutableStateOf(saved.loopEnd.takeIf { it >= 0 }) }
+    var loopPickerOpen by remember { mutableStateOf(false) }
+    LaunchedEffect(score.id) { practiceVm.setLoop(timeline, loopA, loopB) }
+    LaunchedEffect(playhead, speed, audioSource, handMode, metronome, fingeringVisible, pedalVisible, loopA, loopB) {
+        practiceVm.updateSnapshot(
+            score.id,
+            saved.copy(
+                lastMeasure = currentMeasure,
+                playheadMs = playhead,
+                speed = speed,
+                audioSource = audioSource,
+                handMode = handMode,
+                metronome = metronome,
+                fingering = fingeringVisible,
+                pedal = pedalVisible,
+                loopStart = loopA ?: -1,
+                loopEnd = loopB ?: -1,
+            ),
+        )
+    }
+    LaunchedEffect(playing) { if (!playing) practiceVm.persistLatestSnapshot() }
+    LaunchedEffect(handMode) { practiceVm.controller.setHandMode(handMode) }
+    LaunchedEffect(settingsVm.settings.audioOffsetMs, score.audio.offsetMs) {
+        practiceVm.controller.setOffsets(settingsVm.settings.audioOffsetMs, score.audio.offsetMs)
+    }
+
     var doublePage by remember { mutableStateOf(false) }
     var rendering by remember { mutableStateOf(true) }
     var renderError by remember { mutableStateOf<String?>(null) }
@@ -88,11 +124,37 @@ fun ScoreScreen(
             onToggleDark = { dark = !dark },
         )
 
+        PracticeTools(
+            handMode,
+            audioSource,
+            metronome,
+            loopA != null && loopB != null,
+            onHand = { handMode = it },
+            onSource = { practiceVm.controller.setAudioSource(it) },
+            onMetronome = { practiceVm.controller.setMetronome(it) },
+            onLoop = { loopPickerOpen = !loopPickerOpen },
+        )
+        if (loopPickerOpen) {
+            LoopRangePicker(loopA, loopB, timeline.measures.size, onLoopChange = { a, b ->
+                loopA = a
+                loopB = b
+                practiceVm.setLoop(timeline, a, b)
+            })
+        }
+        if (playbackState is PlaybackState.Failed) {
+            Text(
+                "播放失败，请检查音轨或切换合成音色后重试。",
+                color = MaterialTheme.colorScheme.error,
+                modifier = Modifier.padding(horizontal = Space.lg),
+            )
+        }
+
         // 谱面
         Box(Modifier.weight(1f).fillMaxWidth()) {
             ScoreWebView(
                 xml = libraryVm.scoreXmlOf(score),
                 currentMeasure = currentMeasure,
+                handMode = handMode,
                 fingeringVisible = fingeringVisible,
                 pedalVisible = pedalVisible,
                 dark = dark,

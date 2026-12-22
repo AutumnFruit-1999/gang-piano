@@ -1,3 +1,4 @@
+import { watch } from 'vue'
 import { createRouter, createWebHistory } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 
@@ -37,8 +38,16 @@ const router = createRouter({
   ],
 })
 
-router.beforeEach((to) => {
+let watchingAuth = false
+router.beforeEach(async (to) => {
   const auth = useAuthStore()
+  if (!watchingAuth) {
+    watchingAuth = true
+    watch(() => auth.isLoggedIn, (loggedIn) => {
+      if (!loggedIn && !router.currentRoute.value.meta.public) void router.replace({ name: 'login' })
+    })
+  }
+  await auth.restoreSession()
   if (!to.meta.public && !auth.isLoggedIn) {
     return { name: 'login' }
   }

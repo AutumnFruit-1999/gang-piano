@@ -61,7 +61,18 @@ class NativeAudioEngine
          * 批量提交事件。将 [AudioEvent] 列表编码到 DirectByteBuffer 一次传入 C++。
          * 返回成功提交的事件数。
          */
-        override fun submitEvents(events: List<AudioEvent>): Int {
+        override fun submitEvents(events: List<AudioEvent>): Int = encodeAndSubmit(events, null)
+
+        override fun submitEventsAt(
+            events: List<AudioEvent>,
+            startFrame: Long,
+        ): Int = encodeAndSubmit(events, startFrame)
+
+        @Synchronized
+        private fun encodeAndSubmit(
+            events: List<AudioEvent>,
+            startFrame: Long?,
+        ): Int {
             if (events.isEmpty()) return 0
 
             eventBuffer.clear()
@@ -94,7 +105,11 @@ class NativeAudioEngine
                 count++
             }
             eventBuffer.flip()
-            return nativeSubmitEvents(eventBuffer, count)
+            return if (startFrame == null) {
+                nativeSubmitEvents(eventBuffer, count)
+            } else {
+                nativeSubmitEventsAt(eventBuffer, count, startFrame)
+            }
         }
 
         /** 发送 AllNotesOff 事件。 */
@@ -106,10 +121,17 @@ class NativeAudioEngine
          * 加载 SoundFont 文件。必须在 [start] 之前或 [stop] 之后调用。
          * @return font ID (>=0) on success, -1 on failure.
          */
-        override fun loadSoundFont(path: String): Int = nativeLoadSoundFont(path)
+        private var soundFontReady = false
+
+        override fun hasSoundFont(): Boolean = soundFontReady
+
+        override fun loadSoundFont(path: String): Int = nativeLoadSoundFont(path).also { soundFontReady = it >= 0 }
 
         /** 卸载所有 SoundFont。必须在 [stop] 之后调用。 */
-        override fun unloadSoundFonts() = nativeUnloadSoundFonts()
+        override fun unloadSoundFonts() {
+            nativeUnloadSoundFonts()
+            soundFontReady = false
+        }
 
         /** 当前活跃音符数（根据 synthMode 返回对应合成器的值）。 */
         override fun activeVoiceCount(): Int = nativeActiveVoiceCount()
@@ -147,6 +169,12 @@ class NativeAudioEngine
         private external fun nativeSubmitEvents(
             buffer: ByteBuffer,
             count: Int,
+        ): Int
+
+        private external fun nativeSubmitEventsAt(
+            buffer: ByteBuffer,
+            count: Int,
+            startFrame: Long,
         ): Int
 
         private external fun nativeLoadSoundFont(path: String): Int

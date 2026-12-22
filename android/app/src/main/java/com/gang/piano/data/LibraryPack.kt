@@ -93,6 +93,8 @@ data class ScoreMeta(
     val tags: List<String> = emptyList(),
     val coverPath: String? = null,
     val scorePath: String,
+    val updatedAt: String = "",
+    val contentVersion: String = "",
     val midiPath: String? = null,
     val audio: AudioSet = AudioSet(),
     val hasFingering: Boolean = false,

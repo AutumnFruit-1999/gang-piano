@@ -32,10 +32,9 @@ def ensure_release():
             headers=headers,
             files={"file": ("ode-to-joy.musicxml", FIXTURE.read_bytes(), "application/xml")},
         )
-        client.post(f"/api/import/jobs/{upload.json()['id']}/confirm", headers=headers)
-    build = client.post(
-        "/api/releases/build", headers=headers, json={"notes": "单曲包测试", "full": True}
-    )
+        confirmed = client.post(f"/api/import/jobs/{upload.json()['id']}/confirm", headers=headers)
+        assert client.post(f"/api/scores/{confirmed.json()['id']}/publish", headers=headers).status_code == 200
+    build = client.post("/api/releases/build", headers=headers, json={"notes": "单曲包测试", "full": True})
     assert build.status_code == 200, build.text
     return json.loads(manifest.read_text("utf-8"))
 

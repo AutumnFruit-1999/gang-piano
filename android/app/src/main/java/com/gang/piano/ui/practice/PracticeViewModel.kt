@@ -1,6 +1,9 @@
 package com.gang.piano.ui.practice
 
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.LifecycleOwner
@@ -11,6 +14,7 @@ import com.gang.piano.data.audio.TrackInfo
 import com.gang.piano.data.local.AppDatabase
 import com.gang.piano.data.local.toEntity
 import com.gang.piano.data.local.toModel
+import com.gang.piano.di.IoDispatcher
 import com.gang.piano.domain.PracticeState
 import com.gang.piano.domain.ScoreTimeline
 import com.gang.piano.domain.audio.AudioResolver
@@ -18,6 +22,7 @@ import com.gang.piano.domain.audio.PlaybackMode
 import com.gang.piano.domain.audio.PlaybackState
 import com.gang.piano.domain.audio.originalBpmInt
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -39,13 +44,45 @@ class PracticeViewModel
     constructor(
         database: AppDatabase,
         val controller: PlaybackController,
+        @IoDispatcher private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     ) : ViewModel() {
         private val practiceDao = database.practiceStates()
         private val practiceStates = mutableStateMapOf<String, PracticeState>()
         private var loaded = false
+        var recordsReady by mutableStateOf(false)
+            private set
+        private val sessionBase = mutableMapOf<String, Long>()
+        private val writer = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + ioDispatcher)
+        private val writes =
+            kotlinx.coroutines.channels.Channel<Pair<String, PracticeState>>(
+                kotlinx.coroutines.channels.Channel.UNLIMITED,
+            )
+
+        @Suppress("TooGenericExceptionCaught") // A failed database write must not discard subsequent queued records.
+        private fun startWriter() {
+            writer.launch {
+                for ((id, state) in writes) {
+                    try {
+                        practiceDao.upsert(state.toEntity(id))
+                    } catch (
+                        e: Exception,
+                    ) {
+                        timber.log.Timber.e(e, "保存练习记录失败")
+                    }
+                }
+                writer.coroutineContext[kotlinx.coroutines.Job]?.cancel()
+            }
+        }
+
+        init {
+            startWriter()
+        }
+
+        fun practicedBaseOf(id: String): Long = sessionBase[id] ?: practiceStateOf(id).practicedMs
 
         /** 当前已装载的 scoreId，重复进入同一首不重新 load。 */
         private var loadedScoreId: String? = null
+        private var loadedTimeline: ScoreTimeline? = null
 
         /** 最新一帧的练习快照，三个保存触发点取它落盘。 */
         private var latestSnapshot: Pair<String, PracticeState>? = null
@@ -54,10 +91,9 @@ class PracticeViewModel
             if (loaded) return
             loaded = true
             viewModelScope.launch {
-                val states = withContext(Dispatchers.IO) { practiceDao.all() }
-                for (entity in states) {
-                    practiceStates[entity.scoreId] = entity.toModel()
-                }
+                val states = withContext(ioDispatcher) { practiceDao.all() }
+                for (entity in states) practiceStates[entity.scoreId] = entity.toModel()
+                recordsReady = true
             }
         }
 
@@ -76,7 +112,10 @@ class PracticeViewModel
             timeline: ScoreTimeline,
             audioResolver: AudioResolver,
         ) {
-            if (loadedScoreId == scoreId) {
+            if (loadedScoreId == scoreId &&
+                loadedTimeline === timeline &&
+                controller.trackInfo.value?.scoreId == scoreId
+            ) {
                 controller.setMode(PlaybackMode.PRACTICE)
                 return
             }
@@ -88,11 +127,21 @@ class PracticeViewModel
                     timeline.durationMs,
                     bpm = originalBpmInt(timeline.bpm),
                 )
+            controller.pause()
+            persistLatestSnapshot()
+            latestSnapshot = null
+            sessionBase[scoreId] = practiceStateOf(scoreId).practicedMs
             controller.load(timeline, audioResolver, info)
+            val saved = practiceStateOf(scoreId)
+            controller.setSpeed(saved.speed)
+            controller.setAudioSource(saved.audioSource)
+            controller.setMetronome(saved.metronome)
+            controller.seekTo(saved.playheadMs.coerceIn(0, timeline.durationMs))
             controller.setMode(PlaybackMode.PRACTICE)
             // 未播放的待机画面：音符悬在半空（与倒计时期间一致），而不是贴着键盘
             controller.primeLeadIn()
             loadedScoreId = scoreId
+            loadedTimeline = timeline
         }
 
         /**
@@ -106,7 +155,10 @@ class PracticeViewModel
             timeline: ScoreTimeline,
             audioResolver: AudioResolver,
         ) {
-            if (loadedScoreId == scoreId) {
+            if (loadedScoreId == scoreId &&
+                loadedTimeline === timeline &&
+                controller.trackInfo.value?.scoreId == scoreId
+            ) {
                 controller.setMode(PlaybackMode.PRACTICE)
                 return
             }
@@ -118,9 +170,19 @@ class PracticeViewModel
                     timeline.durationMs,
                     bpm = originalBpmInt(timeline.bpm),
                 )
+            controller.pause()
+            persistLatestSnapshot()
+            latestSnapshot = null
+            sessionBase[scoreId] = practiceStateOf(scoreId).practicedMs
             controller.load(timeline, audioResolver, info)
+            val saved = practiceStateOf(scoreId)
+            controller.setSpeed(saved.speed)
+            controller.setAudioSource(saved.audioSource)
+            controller.setMetronome(saved.metronome)
+            controller.seekTo(saved.playheadMs.coerceIn(0, timeline.durationMs))
             controller.setMode(PlaybackMode.PRACTICE)
             loadedScoreId = scoreId
+            loadedTimeline = timeline
         }
 
         // ---- 播放便捷方法 ----
@@ -143,6 +205,7 @@ class PracticeViewModel
         /**
          * 设置 AB 循环（小节索引 → 毫秒转换）。
          */
+        @Suppress("ReturnCount") // Invalid or absent loop bounds clear the active loop.
         fun setLoop(
             timeline: ScoreTimeline,
             startMeasure: Int?,
@@ -152,9 +215,10 @@ class PracticeViewModel
                 controller.setLoop(null, null)
                 return
             }
+            if (timeline.measures.isEmpty()) return
             val a = startMeasure.coerceIn(0, timeline.measures.lastIndex)
             val b = endMeasure.coerceIn(0, timeline.measures.lastIndex)
-            if (a >= b) {
+            if (a > b) {
                 controller.setLoop(null, null)
                 return
             }
@@ -170,31 +234,40 @@ class PracticeViewModel
             scoreId: String,
             state: PracticeState,
         ) {
-            latestSnapshot = scoreId to state
+            if (loadedScoreId == scoreId) latestSnapshot = scoreId to state
         }
 
         /** 进后台 / 暂停 / onCleared 时持久化最新快照。 */
         internal fun persistLatestSnapshot() {
-            val (id, state) = latestSnapshot ?: return
-            persist(id, state.copy(updatedAt = System.currentTimeMillis()))
+            val id = loadedScoreId ?: return
+            val state = latestSnapshot?.takeIf { it.first == id }?.second ?: practiceStateOf(id)
+            persist(
+                id,
+                state.copy(
+                    playheadMs = controller.playheadMs.value.coerceAtLeast(0),
+                    practicedMs = practicedBaseOf(id) + controller.practicedMs.value,
+                    speed = controller.speed.value,
+                    audioSource = controller.audioSource.value,
+                    metronome = controller.metronomeEnabled.value,
+                    updatedAt = System.currentTimeMillis(),
+                ),
+            )
         }
 
         /**
          * 注册生命周期观察者：ON_STOP 时自动暂停并保存。
          * 在 composable 里调用一次，不要每次重组都注册。
          */
-        fun observeLifecycle(owner: LifecycleOwner) {
-            owner.lifecycle.addObserver(
+        fun observeLifecycle(owner: LifecycleOwner): () -> Unit {
+            val observer =
                 LifecycleEventObserver { _, event ->
                     if (event == Lifecycle.Event.ON_STOP) {
-                        val state = controller.state.value
-                        if (state is PlaybackState.Playing || state is PlaybackState.CountingIn) {
-                            controller.pause()
-                        }
+                        controller.pause()
                         persistLatestSnapshot()
                     }
-                },
-            )
+                }
+            owner.lifecycle.addObserver(observer)
+            return { owner.lifecycle.removeObserver(observer) }
         }
 
         private fun persist(
@@ -202,7 +275,7 @@ class PracticeViewModel
             state: PracticeState,
         ) {
             practiceStates[id] = state
-            viewModelScope.launch(Dispatchers.IO) { practiceDao.upsert(state.toEntity(id)) }
+            writes.trySend(id to state)
         }
 
         fun savePracticeState(
@@ -246,12 +319,15 @@ class PracticeViewModel
                     audioSource = preset.audioSource,
                     handMode = preset.handMode,
                     speed = preset.speed,
+                    updatedAt = System.currentTimeMillis(),
                 ),
             )
         }
 
         override fun onCleared() {
-            super.onCleared()
+            controller.pause()
             persistLatestSnapshot()
+            writes.close()
+            super.onCleared()
         }
     }

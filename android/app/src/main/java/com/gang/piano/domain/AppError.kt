@@ -57,6 +57,10 @@ sealed interface ParseReason {
         ) : MusicXml
 
         /** 谱面里没有 `part` 节点。 */
+        data class UnsupportedFeature(
+            val feature: String,
+        ) : MusicXml
+
         data object NoPart : MusicXml
 
         /** 谱面里没有 `measure` 节点，多半是空文件。 */
