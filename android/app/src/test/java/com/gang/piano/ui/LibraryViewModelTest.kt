@@ -9,10 +9,14 @@ import com.gang.piano.data.MissingServerConfig
 import com.gang.piano.data.PackManifest
 import com.gang.piano.data.ScoreMeta
 import com.gang.piano.data.SettingsStore
+import com.gang.piano.domain.Difficulty
 import com.gang.piano.domain.Settings
 import com.gang.piano.domain.repository.PracticeRepository
 import com.gang.piano.domain.repository.UserScoreRepository
+import com.gang.piano.ui.library.Entry
 import com.gang.piano.ui.library.LibraryViewModel
+import com.gang.piano.ui.library.Sort
+import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.Dispatchers
@@ -22,6 +26,7 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -84,6 +89,89 @@ class LibraryViewModelTest {
 
     private fun createVm(): LibraryViewModel =
         LibraryViewModel(context, sourceFactory, practiceRepo, userScoreRepo, settingsStore, testDispatcher)
+
+    private fun onlineSource(): LibrarySource =
+        mockk<LibrarySource>().also { source ->
+            every { sourceFactory.create(any()) } answers {
+                if (firstArg<Settings>().updateUrl.isBlank()) throw MissingServerConfig()
+                source
+            }
+            every { source.load() } returns loadResult
+            every { source.online } returns true
+            every { source.isCached(any()) } returns false
+        }
+
+    @Test
+    fun `library preferences then repeated refresh preserve server connection`() =
+        runTest(testDispatcher) {
+            var persisted = Settings(updateUrl = "https://piano.example")
+            every { settingsStore.load() } answers { persisted }
+            coEvery { settingsStore.update(any()) } answers {
+                firstArg<(Settings) -> Settings>()(persisted).also { updated -> persisted = updated }
+            }
+            onlineSource()
+            val vm = createVm()
+
+            repeat(3) {
+                vm.saveLibraryPrefs(Entry.ALL, setOf(Difficulty.entries.first()), Sort.entries.first(), true)
+                vm.reload()
+                assertEquals("https://piano.example", persisted.updateUrl)
+                assertNotNull(vm.scoreById("s1"))
+                assertTrue(vm.isOnlineMode)
+                assertFalse(vm.needsServerConfig)
+                assertNull(vm.error)
+            }
+        }
+
+    @Test
+    fun `initial preferences reflect persisted settings`() =
+        runTest(testDispatcher) {
+            val persisted =
+                Settings(
+                    updateUrl = "https://piano.example",
+                    librarySort = Sort.entries.last().key,
+                    libraryDifficulties = setOf(Difficulty.entries.first().key),
+                    libraryListMode = true,
+                )
+            every { settingsStore.load() } returns persisted
+            onlineSource()
+
+            val vm = createVm()
+
+            assertEquals(persisted, vm.initialLibraryPrefs)
+            assertFalse(vm.needsServerConfig)
+        }
+
+    @Test
+    fun `library preferences preserve settings changed since last reload`() =
+        runTest(testDispatcher) {
+            var persisted = Settings(updateUrl = "https://old.example")
+            every { settingsStore.load() } answers { persisted }
+            coEvery { settingsStore.update(any()) } answers {
+                firstArg<(Settings) -> Settings>()(persisted).also { updated -> persisted = updated }
+            }
+            onlineSource()
+            val vm = createVm()
+            persisted =
+                persisted.copy(
+                    updateUrl = "https://new.example",
+                    importedVersion = 7,
+                    sf2Filename = "grand.sf2",
+                    audioOffsetMs = 120,
+                )
+            val before = persisted
+
+            vm.saveLibraryPrefs(Entry.RECENT, emptySet(), Sort.entries.first(), true)
+
+            assertEquals(
+                before.copy(
+                    libraryEntry = Entry.RECENT.key,
+                    librarySort = Sort.entries.first().key,
+                    libraryListMode = true,
+                ),
+                persisted,
+            )
+        }
 
     @Test
     fun `reload - successful load sets library and clears error`() =

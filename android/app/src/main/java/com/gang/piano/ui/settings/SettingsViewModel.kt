@@ -99,7 +99,7 @@ class SettingsViewModel
             val prev = settings
             val next = block(prev)
             settings = next
-            viewModelScope.launch { settingsRepo.update { next } }
+            viewModelScope.launch { settingsRepo.update(block) }
 
             if (prev.updateUrl.trim() != next.updateUrl.trim()) {
                 urlReloadJob?.cancel()

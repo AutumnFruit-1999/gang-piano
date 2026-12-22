@@ -23,4 +23,7 @@ class SettingsStore(
     fun load(): Settings = runBlocking { repo.load() }
 
     fun save(s: Settings) = runBlocking { repo.save(s) }
+
+    /** Only change the requested fields, using the latest persisted settings atomically. */
+    suspend fun update(transform: (Settings) -> Settings): Settings = repo.updateAndGet(transform)
 }

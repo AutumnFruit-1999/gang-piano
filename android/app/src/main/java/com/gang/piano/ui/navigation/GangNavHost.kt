@@ -283,11 +283,8 @@ private fun LibraryRoute(
         else -> {
             val library = libraryVm.library
             if (library == null) {
-                GangEmptyState(
-                    title = stringResource(R.string.app_library_empty_title),
-                    body = stringResource(R.string.app_library_empty_body),
-                    actionLabel = stringResource(R.string.app_action_retry),
-                    onAction = { libraryVm.reload() },
+                com.gang.piano.ui.error.ServerSetupGuide(
+                    onGoSettings = { navController.navigate(Routes.SETTINGS) },
                 )
             } else {
                 LibraryScreen(

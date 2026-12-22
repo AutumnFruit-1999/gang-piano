@@ -25,8 +25,7 @@ import com.gang.piano.ui.theme.Space
 /**
  * 未配服务器引导页。
  *
- * 触发：LibraryUiState.NeedsConfig（B2 已定义）。
- * 不再显示"曲库为空"——那是 B2 删掉的 EmptyLibrarySource 留下的误导文案。
+ * 未配置服务器、无法创建曲库源时显示，引导用户进入设置。
  */
 @Composable
 fun ServerSetupGuide(

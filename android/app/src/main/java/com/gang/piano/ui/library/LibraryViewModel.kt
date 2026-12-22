@@ -100,16 +100,18 @@ class LibraryViewModel
             sort: Sort,
             listMode: Boolean,
         ) {
-            val next =
-                settingsSnapshot.copy(
-                    libraryEntry = entry.key,
-                    libraryDifficulties = difficulties.mapTo(mutableSetOf()) { it.key },
-                    libraryTags = emptySet(),
-                    librarySort = sort.key,
-                    libraryListMode = listMode,
-                )
-            settingsSnapshot = next
-            viewModelScope.launch(ioDispatcher) { settingsStore.save(next) }
+            viewModelScope.launch {
+                settingsSnapshot =
+                    settingsStore.update { current ->
+                        current.copy(
+                            libraryEntry = entry.key,
+                            libraryDifficulties = difficulties.mapTo(mutableSetOf()) { it.key },
+                            libraryTags = emptySet(),
+                            librarySort = sort.key,
+                            libraryListMode = listMode,
+                        )
+                    }
+            }
         }
 
         val favorites = mutableStateListOf<String>()
@@ -155,10 +157,11 @@ class LibraryViewModel
             reloadJob?.cancel()
             loading = true
             error = null
-            val settings = settingsStore.load()
             reloadJob =
                 viewModelScope.launch {
                     try {
+                        val settings = withContext(ioDispatcher) { settingsStore.load() }
+                        settingsSnapshot = settings
                         val currentSource =
                             withContext(ioDispatcher) {
                                 CompositeLibrarySource(sourceFactory.create(settings), userScoreStore)
@@ -198,6 +201,7 @@ class LibraryViewModel
                         library = result
                     } catch (e: MissingServerConfig) {
                         source = null
+                        isOnlineMode = false
                         library = null
                         Timber.i("reload: 未配置服务器")
                     } catch (e: Exception) {
